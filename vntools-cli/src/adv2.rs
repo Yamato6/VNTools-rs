@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use overflow_adv2::graphic::{self, Picture};
-use overflow_adv2::{Entry, Image, Pack, PixelFormat, audio};
+use overflow_adv2::{Entry, Image, Pack, PixelFormat, Script, audio, script};
 
 use crate::{safe_file_name, wav};
 
@@ -45,6 +45,16 @@ pub enum Command {
         #[arg(long)]
         wav: bool,
     },
+    /// Disassemble compiled scripts (.obj), or every script in a pack.
+    Disasm {
+        /// .obj files, or a .DAT pack (SCRIPT.DAT).
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// Write one <name>.txt per script into this folder instead of
+        /// printing to the terminal.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Convert extracted files: images to PNG, audio to WAV.
     Convert {
         /// Image or audio files, as extracted from the packs.
@@ -69,6 +79,7 @@ pub fn run(command: Command) -> Result<(), String> {
             wav,
         } => extract(&pack, &output, filter.as_deref(), raw, Targets { png, wav }),
         Command::Convert { files, output } => convert(&files, &output),
+        Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
     }
 }
 
@@ -245,6 +256,51 @@ fn convert(files: &[PathBuf], output: &Path) -> Result<(), String> {
     );
     if failed > 0 {
         return Err(format!("{failed} files could not be converted"));
+    }
+    Ok(())
+}
+
+fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
+    if let Some(dir) = output {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut count = 0usize;
+    let mut emit = |name: &str, data: &[u8]| -> Result<(), String> {
+        let parsed = Script::parse(data).map_err(|e| format!("{name}: {e}"))?;
+        let listing = script::disassemble(&parsed);
+        match output {
+            Some(dir) => {
+                let target = dir.join(format!("{name}.txt"));
+                fs::write(&target, listing).map_err(|e| format!("{}: {e}", target.display()))?;
+            }
+            None => println!("; {name}\n{listing}"),
+        }
+        count += 1;
+        Ok(())
+    };
+    for input in inputs {
+        if extension(&input.to_string_lossy()) == "dat" {
+            let mut pack = open(input)?;
+            let entries = pack.entries().to_vec();
+            for entry in entries.iter().filter(|e| extension(&e.name) == "obj") {
+                let Some(name) = safe_file_name(&entry.name) else {
+                    eprintln!("skipping unsafe member name {:?}", entry.name);
+                    continue;
+                };
+                let data = pack.read(entry).map_err(|e| e.to_string())?;
+                emit(name, &data)?;
+            }
+        } else {
+            let data = fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+            let name = input
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            emit(&name, &data)?;
+        }
+    }
+    if let Some(dir) = output {
+        println!("disassembled {count} scripts to {}", dir.display());
     }
     Ok(())
 }

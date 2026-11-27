@@ -91,8 +91,9 @@ impl Trailer {
 pub struct Entry {
     /// File name, decoded from Shift-JIS.
     pub name: String,
-    /// The four bytes in front of the name. Byte 2 is the compression flag;
-    /// the others are not understood yet (scripts use bytes 0, 1 and 3).
+    /// The four bytes in front of the name. Byte 2 is the compression flag.
+    /// For scripts, bytes 0-1 are the script id (little-endian, see
+    /// [`crate::script::Script::id`]) and byte 3 is 1; elsewhere they are 0.
     pub header: [u8; HEADER_SIZE],
     /// Offset of the member data from the start of the pack.
     pub offset: u32,

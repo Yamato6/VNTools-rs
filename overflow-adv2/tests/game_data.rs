@@ -183,3 +183,64 @@ fn pure_mail_every_sound_decodes() {
         );
     }
 }
+
+#[test]
+fn pure_mail_every_script_disassembles() {
+    use overflow_adv2::script::{self, Opcode, Operand};
+
+    // Engine functions registered by PMAIL.EXE (calls to 0x401300).
+    const SYS: &[u8] = &[
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x07, 0x08, 0x09, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+        0x17, 0x18, 0x19, 0x20, 0x21, 0x22, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x40, 0x41, 0x45,
+        0x50, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x70, 0x73, 0x74, 0x75, 0x80, 0x83, 0x84, 0x85,
+        0x88, 0x89, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xB0, 0xB1, 0xB2, 0xB3, 0xC0, 0xC1, 0xC2, 0xC3,
+        0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xE0, 0xE1, 0xE2, 0xF0, 0xF1, 0xF2,
+        0xF3,
+    ];
+
+    let Some(path) = pack_path("SCRIPT.DAT") else {
+        eprintln!("ADV2_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut instructions = 0usize;
+    let mut functions = 0usize;
+    for entry in &entries {
+        let name = &entry.name;
+        let data = pack.read(entry).unwrap();
+        let s = script::Script::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(s.id.to_le_bytes(), entry.header[..2], "{name}: id");
+        assert_eq!(s.version, 3, "{name}");
+        for (pc, ins) in s.code.iter().enumerate() {
+            let op = ins
+                .op()
+                .unwrap_or_else(|| panic!("{name}:{pc}: opcode {ins:?}"));
+            match ins.operand() {
+                Operand::Unknown { .. } => panic!("{name}:{pc}: mode {ins:?}"),
+                Operand::Pool(n) | Operand::Expression(n) => {
+                    assert!(usize::from(n) < s.pool.len(), "{name}:{pc}: pool {n}")
+                }
+                Operand::Pair(n, _) if op == Opcode::Sys => {
+                    assert!(SYS.contains(&n), "{name}:{pc}: sys {n:#x}")
+                }
+                _ => {}
+            }
+            if let Some(target) = ins.jump_target(pc) {
+                assert!(target <= s.code.len(), "{name}:{pc}: jump to {target}");
+            }
+        }
+        for f in &s.functions {
+            let begin = s.code[usize::from(f.start) - 1];
+            assert_eq!(begin.op(), Some(Opcode::Begin), "{name}");
+            assert_eq!(begin.operand(), Operand::High(f.index), "{name}");
+            let end = s.code[usize::from(f.end) - 1];
+            assert_eq!(end.op(), Some(Opcode::End), "{name}");
+        }
+        assert!(!script::disassemble(&s).is_empty());
+        instructions += s.code.len();
+        functions += s.functions.len();
+    }
+    assert_eq!(functions, 26);
+    assert_eq!(instructions, 758_906);
+}

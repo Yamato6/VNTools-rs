@@ -93,10 +93,9 @@ Header bytes:
 
 | Byte | Meaning |
 |---|---|
-| 0 | ❓ varies per script (`.obj`), 0 elsewhere |
-| 1 | ❓ 0, 1 or 2 in scripts, 0 elsewhere |
+| 0–1 | ✅ `.obj`: script id (`u16`, also at the end of the file); 0 elsewhere |
 | 2 | ✅ `1` = member is LZSS-compressed, `0` = stored |
-| 3 | ❓ 1 in scripts, 0 elsewhere |
+| 3 | ❓ 1 in scripts, 0 elsewhere (maybe the format version byte) |
 
 Members are stored back to back: entry *n+1* starts at offset *n* + packed
 size *n*, and the last one ends exactly where the index starts.
@@ -250,12 +249,118 @@ Raw BGR24. `PMAIL.EXE` passes each size to its blit routine (`0x40df50`).
 8-bit staff roll pages, 608 pixels wide. Some rows start with eight `FF`
 pixels at the left edge; they may mark scroll stops (**unverified**).
 
-## Scripts (`.obj`) ❓
+## Scripts (`.obj`) ✅ (bytecode) · 🟡 (engine functions)
 
-Compiled bytecode. Decompressed `start.obj` begins with a table of
-`(u16, u16)` pairs, followed by code and Shift-JIS strings such as
-`edhi01`…`edhi10` (ending names). Not analysed yet; the interpreter lives
-in `PMAIL.EXE`.
+Compiled bytecode for a stack machine in `PMAIL.EXE`: the loader is at
+`0x4011e0`, the interpreter (one instruction per call) at `0x401f30`.
+Implementation: `src/script.rs`; all 385 scripts (758 906 instructions)
+parse and disassemble (`tests/game_data.rs`).
+
+### File layout
+
+```
+u16  pool_end        offset of the function table
+u16  pool_count
+(u16 offset, u16 length) × pool_count
+...  pool data       NUL-terminated Shift-JIS strings
+u32  table_size      4 + 8 × functions
+function × n         exported functions
+u32 × k              instructions
+u16  id              script id
+u16  version         3 in every file
+```
+
+* The script id equals bytes 0–1 of the pack entry header (bytes 2–3 are
+  the compression flag and 1), so the "unknown" header bytes of `.obj`
+  entries are now explained.
+* The loader skips an optional 32-byte header that starts with
+  `STACKFile:`; no shipped file has it.
+* Function entry (8 bytes): `u8` global function number, `u8` 0,
+  `i16` parameter count, `u16` entry point (the instruction after the
+  function's `begin`), `u16` one past its `end`. On load, the engine
+  copies them into a global table of 42-byte records (`0x459d0c`), which
+  is what `usr` calls. Only `pmail.obj` exports functions (26 of them);
+  it is the shared library of the game.
+
+### Instructions
+
+Each instruction is a little-endian `u32`:
+
+```
+bits 24–31  opcode
+bits 16–23  operand mode
+bits  0–15  operand
+```
+
+| Opcode | Mnemonic | Meaning |
+|---|---|---|
+| `00` | `halt` | stop the script |
+| `01` | `jmp` | jump (relative operand) |
+| `02` | `jt` | jump if the accumulator is non-zero |
+| `03` | `jf` | jump if the accumulator is zero |
+| `04` | `ret` | return from a `usr` function |
+| `05` | `sys` | call engine function *n* with *k* arguments (mode `04`: high byte *n*, low byte *k*) |
+| `06` | `usr` | call script function *n* (mode `02`, high byte) |
+| `07` | `begin` | start of function *n* (no-op) |
+| `08` | `end` | end of a function (no-op) |
+| `09` | `text` | add the string in the accumulator to the message log (a 128-entry ring at `0x45c70c`) |
+| `0A` | `cleartext` | reset that log |
+| `10` | `store` | store the accumulator into a variable |
+| `11` | `load` | load the operand into the accumulator |
+| `20` | `push` | push the accumulator |
+| `21` | `pop` | pop *n* values (callers pop the arguments after `sys`/`usr`) |
+
+Operand modes (`0x401fbc`):
+
+| Mode | Operand |
+|---|---|
+| `00`, `01` | the constants 0 and 1 |
+| `02` | high byte of the operand |
+| `03` | 16-bit number |
+| `04` | two bytes (high, low) |
+| `05` | value of the expression in pool entry *n* |
+| `10`, `11` | jump forward / backward *n* instructions, counted from the next one |
+| `20` | variable *n* |
+| `40`–`45` | stack slot *n*: even modes count down from the top, odd ones up (`0x4013e0`, `0x401430`) |
+| `80` | pool entry *n* (a string) |
+
+Variables (`0x401480`, `0x4014d0`) are 16-bit ids; bits 12–15 give the
+type: `0` bit, `1` `i8`, `2` `u8`, `3` `i16`, `4` `u16`, `5` engine
+variable (read and written through callbacks).
+
+### Expressions
+
+Mode `05` evaluates a pool string with `0x4019a0`: tokens separated by
+spaces in **postfix** order, e.g. `$12388 7 ==` or `16 48 $12301 * +`.
+`$n` is variable *n*; `$H0`, `$N0` and similar appear inside message
+text and are expanded by the text renderer. Operators: `* / % + - >> <<
+>>> <<< > < >= <= == != & ^ | && ||` and parentheses. A `0xFF` byte
+followed by `I` and a digit (`\xFFI4`) is used inside functions; it looks
+like a reference to parameter *n* (**unverified**). The disassembler
+prints bytes that are not valid Shift-JIS as `\xNN`.
+
+### Engine functions (`sys`)
+
+The engine registers 76 functions in a 256-entry table at `0x459900`
+(`0x401300(n, handler)`); the scripts use 60 of them. Arguments are the
+top *k* stack values, oldest first. Purposes that are clear from the
+scripts:
+
+| `sys` | Arguments | Purpose |
+|---|---|---|
+| `01` | — | show the message queued with `text` |
+| `05` | character, name | set the speaker (`'【$N0】'`, empty for narration) |
+| `10` | file name | continue in another script (`'pm709k1.OBJ'`) |
+| `12` | text | set the in-game date (`'７月９日'`) |
+| `15` | text | developer warning (`'シナリオファイルがまだありません'`) |
+| `30` | name | background or event CG (`.crgb` / `.anim` stem) |
+| `31` | expressions, name, … | character sprite (`.char` stem) |
+| `60` | name, volume | sound effect (`'SE01'`) |
+
+Others seen with recognisable arguments: `21` (milliseconds?), `34`
+(text box), `a0`–`a4` (chat window lines), `b0`–`b3` and `c0`–`c3` (mail
+window), `d6` (gallery registration with a voice file name), `d7`
+(a script name). The rest are still unknown.
 
 ## Audio (`.adp4`, `.adps`) ✅
 

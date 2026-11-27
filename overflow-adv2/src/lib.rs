@@ -9,7 +9,9 @@ pub mod graphic;
 pub mod image;
 pub mod lzss;
 pub mod pack;
+pub mod script;
 
 pub use anim::Anim;
 pub use image::{Image, ImageError, PixelFormat};
 pub use pack::{Entry, Pack, PackError};
+pub use script::Script;

@@ -175,7 +175,7 @@ fn crgb_delta(index: u16) -> u32 {
 ///
 /// | First byte | Bytes | Meaning |
 /// |---|---|---|
-/// | `00..=7F` | 2 | big-endian 15-bit index: add [`crgb_delta`] to the colour (plain 32-bit add, so components borrow from each other), emit it |
+/// | `00..=7F` | 2 | big-endian 15-bit index: add `crgb_delta` to the colour (plain 32-bit add, so components borrow from each other), emit it |
 /// | `80..=BF` | 1 | emit the colour `n - 0x7F` times (1..=64) |
 /// | `C0..=FE` | 1 + 3·k | `k = n - 0xBF` literal `B, G, R` pixels (1..=63); the last one becomes the colour |
 /// | `FF` | 1 | end of image |
