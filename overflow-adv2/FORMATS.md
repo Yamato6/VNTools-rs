@@ -246,8 +246,13 @@ Raw BGR24. `PMAIL.EXE` passes each size to its blit routine (`0x40df50`).
 
 ### `.rol`
 
-8-bit staff roll pages, 608 pixels wide. Some rows start with eight `FF`
-pixels at the left edge; they may mark scroll stops (**unverified**).
+Staff roll pages (`Roll_00`–`Roll_11`, with four variants of page 3),
+608 bytes per row, bottom-up. Each row is eight bytes whose first is
+non-zero on rows with nothing to draw, then 200 pixels of three equal
+bytes. The ending's staff roll (`0x411260`, drawing at `0x410df0`)
+skips marked rows and subtracts each pixel's value from the picture
+behind, inside a 200 × 460 window at (556, 70), scrolling one pixel
+every 13 ms.
 
 ## Scripts (`.obj`) ✅ (bytecode) · 🟡 (engine functions)
 
@@ -359,8 +364,19 @@ scripts:
 
 Others seen with recognisable arguments: `21` (milliseconds?), `34`
 (text box), `a0`–`a4` (chat window lines), `b0`–`b3` and `c0`–`c3` (mail
-window), `d6` (gallery registration with a voice file name), `d7`
-(a script name). The rest are still unknown.
+window), `d7` (a script name). Found in their handlers (`19` at `0x422530`,
+`64` `0x424050`, `74` `0x4246f0`, `89` `0x424190`, `d3` `0x422090`, `d6`
+`0x421fc0`):
+
+| `sys` | Arguments | Purpose |
+|---|---|---|
+| `19` | text | branch label, shown in the window title (`%s - [%s][%s]`) |
+| `64`, `74` | time code 0–4 | fade out the sound effect, the music |
+| `89` | character, date (`MMDD`) | the calendar's voice, `V<c><kind><c>00<nn>` |
+| `d3` | heroine, music track | the ending's staff roll |
+| `d6` | heroine, picture, voice, — | record a memory for that heroine's staff roll (her last 12) |
+
+`d0`–`d2` and `d4` belong to the extras menu (`extra.obj`).
 
 ## Audio (`.adp4`, `.adps`) ✅
 
