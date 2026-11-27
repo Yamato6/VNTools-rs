@@ -13,7 +13,7 @@ VNTools-rs ships **no game data**.
 
 | Crate | Engine | Games | Formats |
 |---|---|---|---|
-| [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG) |
+| [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV) |
 
 ## Command line
 
@@ -24,6 +24,7 @@ vntools adv2 info    "<game>/PACK/GRAPHIC.DAT"
 vntools adv2 list    "<game>/PACK/SCRIPT.DAT" --filter start
 vntools adv2 extract "<game>/PACK/SCRIPT.DAT" --output extracted/script
 vntools adv2 extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --png
+vntools adv2 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
 ```
 
 Each engine is a subcommand; `vntools <engine> --help` lists what it can

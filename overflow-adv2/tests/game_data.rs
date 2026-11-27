@@ -127,3 +127,59 @@ fn pure_mail_overlay_frame_matches_base_image() {
         );
     }
 }
+
+/// Mean absolute difference between neighbouring samples relative to the
+/// mean amplitude. Real audio at 44.1 kHz is smooth (about 0.1-0.2);
+/// a wrong nibble order or table gives noise (above 1).
+fn roughness(samples: impl Iterator<Item = i16> + Clone) -> f64 {
+    let (mut amp, mut diff, mut prev, mut n) = (0f64, 0f64, 0i32, 0f64);
+    for s in samples {
+        let s = i32::from(s);
+        amp += f64::from(s.abs());
+        diff += f64::from((s - prev).abs());
+        prev = s;
+        n += 1.0;
+    }
+    if amp == 0.0 { 0.0 } else { diff / amp.max(n) }
+}
+
+#[test]
+fn pure_mail_every_sound_decodes() {
+    use overflow_adv2::audio;
+
+    for pack_name in ["SOUND.DAT", "VOICE.DAT"] {
+        let Some(path) = pack_path(pack_name) else {
+            eprintln!("ADV2_GAME_DIR not set, skipping");
+            return;
+        };
+        let mut pack = Pack::open(&path).unwrap();
+        let entries = pack.entries().to_vec();
+        let mut rough = 0usize;
+        for entry in &entries {
+            let data = pack.read(entry).unwrap();
+            let name = entry.name.to_ascii_lowercase();
+            let r = if name.ends_with(".adp4") {
+                let samples =
+                    audio::decode_adp4(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                let total = u32::from_le_bytes(data[..4].try_into().unwrap()) as usize;
+                assert_eq!(samples.len(), total * 2, "{}", entry.name);
+                roughness(samples.iter().copied())
+            } else {
+                assert!(name.ends_with(".adps"), "{}", entry.name);
+                let music =
+                    audio::decode_adps(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                assert!(!music.looped.is_empty(), "{}", entry.name);
+                roughness(music.looped.iter().step_by(2).copied())
+            };
+            if r > 0.6 {
+                rough += 1;
+            }
+        }
+        // Some sound effects are noise (15 of 544, all quiet `se*` files);
+        // a decoding bug would hit nearly every file.
+        assert!(
+            rough * 20 < entries.len(),
+            "{pack_name}: {rough} rough files"
+        );
+    }
+}

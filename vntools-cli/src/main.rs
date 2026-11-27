@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 mod adv2;
+mod wav;
 
 #[derive(Parser)]
 #[command(version, about)]

@@ -257,10 +257,73 @@ Compiled bytecode. Decompressed `start.obj` begins with a table of
 `edhi01`…`edhi10` (ending names). Not analysed yet; the interpreter lives
 in `PMAIL.EXE`.
 
-## Audio (`.adp4`, `.adps`) ❓
+## Audio (`.adp4`, `.adps`) ✅
 
-Stored uncompressed in the packs. The extensions suggest 4-bit ADPCM
-(`adps` is probably the stereo variant). Not analysed yet.
+Both formats are a 4-bit ADPCM decoded by `PMAIL.EXE` itself (no codec
+DLL). Output goes through `waveOut` as **44 100 Hz, 16-bit stereo**; one
+nibble is one sample at that rate, and mono sounds are written to both
+channels. Members are stored uncompressed in the packs.
+
+| Extension | Pack | Count | Content |
+|---|---|---|---|
+| `.adp4` | SOUND.DAT | 515 | mono sound effects (147 `se*`) and voices (368) |
+| `.adp4` | VOICE.DAT | 15 429 | mono voices |
+| `.adps` | SOUND.DAT | 29 | stereo music (`mm001`…), intro + loop |
+
+The EXE also asks for `MM%03d.P16S` and `MM%03d.SMFD` before `.ADPS`;
+the DVD ships neither.
+
+Implementation: `src/audio.rs`. All 15 973 files decode
+(`tests/game_data.rs`).
+
+### ADPCM
+
+Tables in `PMAIL.EXE`: deltas at `0x44cff8`, next state at `0x44e5f8`,
+both `88 × 16` `i32`, indexed by `state · 16 + nibble`. The state works
+like IMA ADPCM, but the step sizes are the engine's own:
+
+* bit 3 of the nibble is the sign; bits 0–2 pick one of eight increasing
+  deltas for the current state (the table for nibbles 8–15 is the same
+  values negated);
+* the state then moves by `−1, −1, −1, −1, +2, +4, +6, +8` (by bits 0–2),
+  clamped to 0–87;
+* the sample is clamped to 16 bits (the mono decoder uses −32 767 as the
+  minimum, the stereo one −32 768).
+
+Each channel starts with state 0 and sample 0.
+
+### `.adp4` (`0x41f1c0`)
+
+```
+u32  length      sum of all run lengths (bytes of ADPCM; 2 samples each)
+runs ...
+```
+
+Run-length coded so silence costs nothing:
+
+* A flag byte is read whenever the previous eight flags are used up; its
+  bits, **least significant first**, give the type of the next eight runs:
+  `1` = silence, `0` = ADPCM.
+* Each run starts with its length minus one: one byte `1nnnnnnn`, or two
+  bytes `0nnnnnnn nnnnnnnn` (big-endian, 15 bits).
+* Silence: `2 · length` zero samples; the decoder state resets.
+* ADPCM: `length` bytes, each **XORed with a key** that starts at 0 and
+  increases by one (wrapping) after every data byte of the file. The low
+  nibble is the earlier sample.
+
+### `.adps` (`0x41f892`, MMX build of the same loop)
+
+```
+u32  a           size of block 1 (intro)
+u32  b           size of block 2 (loop)
+block 1: u32 n = a − 4, then n bytes
+block 2: u32 n = b − 4, then n bytes
+```
+
+`8 + a + b` is the file size. Block data is plain ADPCM (no runs, no XOR):
+byte pairs `(left, right)`, low nibbles first, so each pair gives two
+stereo frames. The engine plays block 1 once and then repeats block 2
+(`0x41fb80`); 19 of the 29 tracks have an empty intro.
 
 ## Video ✅ (identified)
 

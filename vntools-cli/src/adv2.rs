@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use overflow_adv2::graphic::{self, Picture};
-use overflow_adv2::{Entry, Image, Pack, PixelFormat};
+use overflow_adv2::{Entry, Image, Pack, PixelFormat, audio};
 
-use crate::safe_file_name;
+use crate::{safe_file_name, wav};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -36,15 +36,18 @@ pub enum Command {
         #[arg(short, long)]
         filter: Option<String>,
         /// Write members as stored, without LZSS decompression.
-        #[arg(long, conflicts_with = "png")]
+        #[arg(long, conflicts_with_all = ["png", "wav"])]
         raw: bool,
-        /// Convert images to PNG (other members are written unchanged).
+        /// Convert images to PNG.
         #[arg(long)]
         png: bool,
+        /// Convert audio (.adp4, .adps) to WAV.
+        #[arg(long)]
+        wav: bool,
     },
-    /// Convert extracted image files (.crgb, .char, .anim, .img, ...) to PNG.
+    /// Convert extracted files: images to PNG, audio to WAV.
     Convert {
-        /// Image files, as extracted from GRAPHIC.DAT.
+        /// Image or audio files, as extracted from the packs.
         #[arg(required = true)]
         files: Vec<PathBuf>,
         /// Output folder (created if missing).
@@ -63,7 +66,8 @@ pub fn run(command: Command) -> Result<(), String> {
             filter,
             raw,
             png,
-        } => extract(&pack, &output, filter.as_deref(), raw, png),
+            wav,
+        } => extract(&pack, &output, filter.as_deref(), raw, Targets { png, wav }),
         Command::Convert { files, output } => convert(&files, &output),
     }
 }
@@ -124,12 +128,34 @@ fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+/// Which conversions `extract` applies.
+#[derive(Clone, Copy)]
+struct Targets {
+    png: bool,
+    wav: bool,
+}
+
+impl Targets {
+    const ALL: Self = Self {
+        png: true,
+        wav: true,
+    };
+
+    fn wants(self, name: &str) -> bool {
+        (self.png && graphic::is_graphic(name)) || (self.wav && is_audio(name))
+    }
+}
+
+fn is_audio(name: &str) -> bool {
+    matches!(extension(name).as_str(), "adp4" | "adps")
+}
+
 fn extract(
     path: &Path,
     output: &Path,
     filter: Option<&str>,
     raw: bool,
-    png: bool,
+    targets: Targets,
 ) -> Result<(), String> {
     let mut pack = open(path)?;
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
@@ -157,10 +183,9 @@ fn extract(
         }
         .map_err(|e| e.to_string())?;
         written += 1;
-        if png && graphic::is_graphic(name) {
-            match graphic::decode(name, &data) {
-                Ok(pictures) => {
-                    write_pictures(output, name, &pictures)?;
+        if targets.wants(name) {
+            match convert_one(output, name, &data) {
+                Ok(()) => {
                     converted += 1;
                     continue;
                 }
@@ -178,11 +203,11 @@ fn extract(
         selected.len(),
         output.display()
     );
-    if png {
-        println!("converted {converted} images to PNG");
+    if targets.png || targets.wav {
+        println!("converted {converted} members");
     }
     if failed > 0 {
-        println!("{failed} images could not be converted");
+        println!("{failed} members could not be converted");
     }
     if skipped > 0 {
         println!("skipped {skipped} members with unsafe names");
@@ -199,8 +224,13 @@ fn convert(files: &[PathBuf], output: &Path) -> Result<(), String> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        match graphic::decode(&name, &data) {
-            Ok(pictures) => write_pictures(output, &name, &pictures)?,
+        let result = if Targets::ALL.wants(&name) {
+            convert_one(output, &name, &data)
+        } else {
+            Err("not an image or audio format this tool converts".to_owned())
+        };
+        match result {
+            Ok(()) => {}
             Err(e) => {
                 eprintln!("{}: {e}", path.display());
                 failed += 1;
@@ -217,6 +247,48 @@ fn convert(files: &[PathBuf], output: &Path) -> Result<(), String> {
         return Err(format!("{failed} files could not be converted"));
     }
     Ok(())
+}
+
+/// Converts one image or audio file into `output`.
+fn convert_one(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
+    if is_audio(name) {
+        write_audio(output, name, data)
+    } else {
+        let pictures = graphic::decode(name, data).map_err(|e| e.to_string())?;
+        write_pictures(output, name, &pictures)
+    }
+}
+
+/// Writes `<name>.wav`. Music (`.adps`) becomes intro + loop in one file,
+/// with the loop marked in a `smpl` chunk.
+fn write_audio(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
+    let (samples, channels, sample_loop) = if extension(name) == "adps" {
+        let music = audio::decode_adps(data).map_err(|e| e.to_string())?;
+        let start = (music.intro.len() / 2) as u32;
+        let frames = ((music.intro.len() + music.looped.len()) / 2) as u32;
+        let mut samples = music.intro;
+        samples.extend_from_slice(&music.looped);
+        let sample_loop = (frames > start).then(|| wav::Loop {
+            start,
+            end: frames - 1,
+        });
+        (samples, 2, sample_loop)
+    } else {
+        let samples = audio::decode_adp4(data).map_err(|e| e.to_string())?;
+        (samples, 1, None)
+    };
+    let target = output.join(format!("{name}.wav"));
+    let file = fs::File::create(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+    let mut out = std::io::BufWriter::new(file);
+    wav::write(
+        &mut out,
+        &samples,
+        channels,
+        audio::SAMPLE_RATE,
+        sample_loop,
+    )
+    .and_then(|()| std::io::Write::flush(&mut out))
+    .map_err(|e| format!("{}: {e}", target.display()))
 }
 
 /// Writes `<name>.png`, or `<name>.<label>.png` for each animation frame.

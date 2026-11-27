@@ -4,6 +4,7 @@
 //! Format notes live in `FORMATS.md` next to this crate.
 
 pub mod anim;
+pub mod audio;
 pub mod graphic;
 pub mod image;
 pub mod lzss;

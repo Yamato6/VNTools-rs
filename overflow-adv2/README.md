@@ -9,7 +9,7 @@ such as **Pure Mail** (2001).
 | LZSS (`DecodeLz`) | ✅ decode |
 | Images (`.crgb`, `.char`, `.anim`, `.img`, `.edg`, `.cgg`, `.cgm`, `.dib`, `.alp*`, `.msk`, `.map`, `.rol`) | ✅ decode, export to PNG |
 | Scripts (`.obj`) | ❓ |
-| Audio (`.adp4`, `.adps`) | ❓ |
+| Audio (`.adp4`, `.adps`) | ✅ decode, export to WAV |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -20,12 +20,18 @@ vntools adv2 info    "<game>/PACK/GRAPHIC.DAT"
 vntools adv2 list    "<game>/PACK/SCRIPT.DAT" --filter start
 vntools adv2 extract "<game>/PACK/SCRIPT.DAT" --output extracted/script [--raw]
 vntools adv2 extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --png
+vntools adv2 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
 vntools adv2 convert extracted/graphic/TITL01.IMG extracted/graphic/mouse.anim --output png
 ```
 
 `extract` decompresses LZSS members; `--raw` writes them as stored.
-`--png` converts every image to PNG and writes other members unchanged;
-`convert` does the same for files that are already extracted.
+`--png` converts every image to PNG and `--wav` every sound to WAV; other
+members are written unchanged. `convert` does the same for files that
+are already extracted.
+
+Sounds become 44 100 Hz 16-bit WAV files (`NAME.adp4.wav`, mono). Music
+(`.adps`) is written as intro followed by the loop, with the loop marked
+in a `smpl` chunk so players that support it can repeat it.
 
 PNG names keep the original extension (`HIRO03_1.cgg.png`) because
 several formats share a stem. Each animation frame becomes its own PNG:
@@ -49,8 +55,8 @@ for picture in graphic::decode(&entry.name, &data)? {
 ```
 
 The codecs can also be used on their own: `image::decode_crgb`,
-`image::decode_char`, `image::decode_bgr`, `image::decode_gray` and
-`anim::Anim`.
+`image::decode_char`, `image::decode_bgr`, `image::decode_gray`,
+`anim::Anim`, `audio::decode_adp4` and `audio::decode_adps`.
 
 ## Tests with real data
 
