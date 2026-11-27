@@ -3,7 +3,12 @@
 //!
 //! Format notes live in `FORMATS.md` next to this crate.
 
+pub mod anim;
+pub mod graphic;
+pub mod image;
 pub mod lzss;
 pub mod pack;
 
+pub use anim::Anim;
+pub use image::{Image, ImageError, PixelFormat};
 pub use pack::{Entry, Pack, PackError};

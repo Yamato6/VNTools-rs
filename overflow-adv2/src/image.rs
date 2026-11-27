@@ -1,0 +1,444 @@
+//! Pixel codecs used by the graphics in `GRAPHIC.DAT`.
+//!
+//! None of the formats carries a header: the engine knows every size up
+//! front. All of them store rows **bottom-up** (like a BMP without its
+//! headers) and pixels as `B, G, R`. Decoded [`Image`]s are always top-down
+//! and in `R, G, B(, A)` order.
+//!
+//! * [`decode_crgb`]: opaque 24-bit image, RLE plus delta coding
+//!   (`LoadRgb` in the CPU DLLs).
+//! * [`decode_char`]: 24-bit sprite with alpha, run-length coded per row
+//!   (`DecodeChr`).
+//! * [`decode_bgr`] / [`decode_gray`]: uncompressed 24-bit and 8-bit pixels.
+
+use thiserror::Error;
+
+/// Width of the game screen. Full-screen images (`.crgb`, `.char`, masks)
+/// use it.
+pub const SCREEN_WIDTH: u32 = 800;
+/// Height of the game screen.
+pub const SCREEN_HEIGHT: u32 = 600;
+
+/// Errors produced while decoding an image.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ImageError {
+    /// The data ended in the middle of the image.
+    #[error("image data ended early ({0})")]
+    Truncated(&'static str),
+    /// The data decodes to more pixels than the image holds.
+    #[error("image data overflows a {width}x{height} image")]
+    Overflow { width: u32, height: u32 },
+    /// The stream ended cleanly but did not fill the image.
+    #[error("image data fills {pixels} of {expected} pixels")]
+    Underflow { pixels: usize, expected: usize },
+    /// An uncompressed image has the wrong number of bytes.
+    #[error("expected {expected} bytes of pixels, found {actual}")]
+    BadSize { expected: usize, actual: usize },
+    /// The dimensions of the image cannot be worked out from its name and
+    /// size.
+    #[error("unknown image dimensions for {name:?} ({size} bytes)")]
+    UnknownSize { name: String, size: usize },
+    /// The file name does not belong to a known image format.
+    #[error("{0:?} is not a known image format")]
+    UnknownFormat(String),
+    /// An `.anim` file is malformed.
+    #[error("bad animation: {0}")]
+    BadAnim(String),
+}
+
+/// Layout of the pixels of an [`Image`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PixelFormat {
+    /// 8-bit `R, G, B`.
+    Rgb8,
+    /// 8-bit `R, G, B, A`, straight (not premultiplied) alpha.
+    Rgba8,
+    /// One 8-bit channel (masks, alpha maps, hit maps).
+    Gray8,
+}
+
+impl PixelFormat {
+    /// Bytes per pixel.
+    pub fn bytes_per_pixel(self) -> usize {
+        match self {
+            Self::Rgb8 => 3,
+            Self::Rgba8 => 4,
+            Self::Gray8 => 1,
+        }
+    }
+}
+
+/// A decoded image, rows top-down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub format: PixelFormat,
+    /// `width * height * bytes_per_pixel` bytes, rows top-down.
+    pub pixels: Vec<u8>,
+}
+
+impl Image {
+    fn row_bytes(&self) -> usize {
+        self.width as usize * self.format.bytes_per_pixel()
+    }
+
+    /// The pixel bytes of row `y` (0 = top).
+    pub fn row(&self, y: u32) -> &[u8] {
+        let len = self.row_bytes();
+        let start = y as usize * len;
+        &self.pixels[start..start + len]
+    }
+}
+
+fn pixel_count(width: u32, height: u32) -> usize {
+    width as usize * height as usize
+}
+
+/// Turns rows of `bpp`-byte pixels stored bottom-up into top-down order.
+fn flip_rows(pixels: &mut [u8], row_len: usize) {
+    if row_len == 0 {
+        return;
+    }
+    let rows = pixels.len() / row_len;
+    for y in 0..rows / 2 {
+        let (top, bottom) = pixels.split_at_mut((rows - 1 - y) * row_len);
+        top[y * row_len..(y + 1) * row_len].swap_with_slice(&mut bottom[..row_len]);
+    }
+}
+
+/// Swaps `B, G, R` into `R, G, B` in every pixel.
+fn bgr_to_rgb(pixels: &mut [u8], bpp: usize) {
+    for px in pixels.chunks_exact_mut(bpp) {
+        px.swap(0, 2);
+    }
+}
+
+/// Decodes an uncompressed bottom-up `B, G, R` image (`.dib`, `.edg`,
+/// `.cgg`, `.cgm`, `.img` and the raw frames of `.anim` files).
+pub fn decode_bgr(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
+    let expected = pixel_count(width, height) * 3;
+    if data.len() != expected {
+        return Err(ImageError::BadSize {
+            expected,
+            actual: data.len(),
+        });
+    }
+    let mut pixels = data.to_vec();
+    bgr_to_rgb(&mut pixels, 3);
+    flip_rows(&mut pixels, width as usize * 3);
+    Ok(Image {
+        width,
+        height,
+        format: PixelFormat::Rgb8,
+        pixels,
+    })
+}
+
+/// Decodes an uncompressed bottom-up 8-bit image (`.alpf`, `.alpa`,
+/// `.alpm`, `.msk`, `.map`, `.rol`).
+pub fn decode_gray(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
+    let expected = pixel_count(width, height);
+    if data.len() != expected {
+        return Err(ImageError::BadSize {
+            expected,
+            actual: data.len(),
+        });
+    }
+    let mut pixels = data.to_vec();
+    flip_rows(&mut pixels, width as usize);
+    Ok(Image {
+        width,
+        height,
+        format: PixelFormat::Gray8,
+        pixels,
+    })
+}
+
+/// The packed delta for a 15-bit `.crgb` index: three signed 5-bit
+/// components (`-16..=15`) for red, green and blue, combined as
+/// `((r * 256) + g) * 256 + b`. The engine precomputes these in a table
+/// (`LOCPU.DLL` `0x10001140`).
+fn crgb_delta(index: u16) -> u32 {
+    let component = |shift: u16| {
+        let v = i32::from((index >> shift) & 0x1F);
+        if v > 15 { v - 32 } else { v }
+    };
+    let (r, g, b) = (component(10), component(5), component(0));
+    (((r << 8) + g) << 8).wrapping_add(b) as u32
+}
+
+/// Decodes a `.crgb` image (`LoadRgb`, `LOCPU.DLL` `0x10001260`).
+///
+/// The stream is a sequence of commands; the current colour is a 32-bit
+/// value whose low three bytes are `B, G, R`:
+///
+/// | First byte | Bytes | Meaning |
+/// |---|---|---|
+/// | `00..=7F` | 2 | big-endian 15-bit index: add [`crgb_delta`] to the colour (plain 32-bit add, so components borrow from each other), emit it |
+/// | `80..=BF` | 1 | emit the colour `n - 0x7F` times (1..=64) |
+/// | `C0..=FE` | 1 + 3·k | `k = n - 0xBF` literal `B, G, R` pixels (1..=63); the last one becomes the colour |
+/// | `FF` | 1 | end of image |
+pub fn decode_crgb(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
+    let total = pixel_count(width, height);
+    let mut out: Vec<u8> = Vec::with_capacity(total * 3);
+    let mut colour: u32 = 0;
+    let mut pos = 0usize;
+    let overflow = ImageError::Overflow { width, height };
+
+    let emit = |out: &mut Vec<u8>, colour: u32, count: usize| {
+        if out.len() / 3 + count > total {
+            return false;
+        }
+        let bytes = colour.to_le_bytes();
+        for _ in 0..count {
+            out.extend_from_slice(&bytes[..3]);
+        }
+        true
+    };
+
+    loop {
+        let &op = data
+            .get(pos)
+            .ok_or(ImageError::Truncated("missing end marker"))?;
+        pos += 1;
+        match op {
+            0x00..=0x7F => {
+                let &lo = data.get(pos).ok_or(ImageError::Truncated("delta"))?;
+                pos += 1;
+                colour = colour.wrapping_add(crgb_delta(u16::from_be_bytes([op, lo])));
+                if !emit(&mut out, colour, 1) {
+                    return Err(overflow);
+                }
+            }
+            0x80..=0xBF => {
+                if !emit(&mut out, colour, usize::from(op - 0x7F)) {
+                    return Err(overflow);
+                }
+            }
+            0xC0..=0xFE => {
+                let count = usize::from(op - 0xBF);
+                let raw = data
+                    .get(pos..pos + count * 3)
+                    .ok_or(ImageError::Truncated("literal pixels"))?;
+                pos += count * 3;
+                for px in raw.chunks_exact(3) {
+                    colour = u32::from_le_bytes([px[0], px[1], px[2], 0]);
+                    if !emit(&mut out, colour, 1) {
+                        return Err(overflow);
+                    }
+                }
+            }
+            0xFF => break,
+        }
+    }
+
+    if out.len() != total * 3 {
+        return Err(ImageError::Underflow {
+            pixels: out.len() / 3,
+            expected: total,
+        });
+    }
+    bgr_to_rgb(&mut out, 3);
+    flip_rows(&mut out, width as usize * 3);
+    Ok(Image {
+        width,
+        height,
+        format: PixelFormat::Rgb8,
+        pixels: out,
+    })
+}
+
+/// Converts a `.char` alpha byte (`0..=0x7E`) to 8-bit alpha.
+///
+/// The SIMD builds of `DecodeChr` blend with weights from a table
+/// (`MMX.DLL` `0x100024b0`): source weight `2 * (a + 1)` out of 256, so the
+/// opacity is `(a + 1) / 128`.
+pub fn char_alpha(a: u8) -> u8 {
+    ((u32::from(a) + 1) * 255).div_ceil(128).min(255) as u8
+}
+
+/// Decodes a `.char` sprite (`DecodeChr`, `LOCPU.DLL` `0x100023f0`).
+///
+/// Each row (bottom-up) is a list of commands ending in `FF`:
+///
+/// | First byte | Bytes | Meaning |
+/// |---|---|---|
+/// | `00..=7E` | 1 + 3 | one pixel `B, G, R` with alpha [`char_alpha`]`(n)` |
+/// | `7F..=9E` | 1 + 3 | `n - 0x7E` opaque pixels (1..=32) of one `B, G, R` colour |
+/// | `9F..=FE` | 1 | skip `n - 0x9E` transparent pixels (1..=96) |
+/// | `FF` | 1 | end of row; the rest of the row is transparent |
+///
+/// After the last row the file may hold up to three zero bytes of padding.
+pub fn decode_char(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
+    let row_len = width as usize * 4;
+    let mut pixels = vec![0u8; pixel_count(width, height) * 4];
+    let mut pos = 0usize;
+    let overflow = ImageError::Overflow { width, height };
+
+    for row in pixels
+        .chunks_exact_mut(row_len.max(1))
+        .take(height as usize)
+    {
+        let mut x = 0usize;
+        loop {
+            let &op = data.get(pos).ok_or(ImageError::Truncated("row"))?;
+            pos += 1;
+            let (count, alpha) = match op {
+                0xFF => break,
+                0x9F..=0xFE => {
+                    x += usize::from(op - 0x9E);
+                    if x > width as usize {
+                        return Err(overflow);
+                    }
+                    continue;
+                }
+                0x7F..=0x9E => (usize::from(op - 0x7E), 0xFF),
+                0x00..=0x7E => (1, char_alpha(op)),
+            };
+            let bgr = data
+                .get(pos..pos + 3)
+                .ok_or(ImageError::Truncated("pixel colour"))?;
+            pos += 3;
+            if x + count > width as usize {
+                return Err(overflow);
+            }
+            for px in row[x * 4..(x + count) * 4].chunks_exact_mut(4) {
+                px.copy_from_slice(&[bgr[2], bgr[1], bgr[0], alpha]);
+            }
+            x += count;
+        }
+    }
+    flip_rows(&mut pixels, row_len);
+    Ok(Image {
+        width,
+        height,
+        format: PixelFormat::Rgba8,
+        pixels,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crgb_delta_components() {
+        assert_eq!(crgb_delta(0), 0);
+        // +1 blue, +1 green, +1 red.
+        assert_eq!(crgb_delta(0b00001_00001_00001), 0x0001_0101);
+        // -1 blue only: a plain 32-bit add of -1.
+        assert_eq!(crgb_delta(0b00000_00000_11111), u32::MAX);
+        // -16 red, +15 green, -16 blue.
+        assert_eq!(
+            crgb_delta(0b10000_01111_10000),
+            ((-16i32 << 16) + (15 << 8) - 16) as u32
+        );
+    }
+
+    #[test]
+    fn crgb_commands() {
+        // 2x2 image, bottom row first.
+        let data = [
+            0xC0, 10, 20, 30, // literal (B,G,R) = (10,20,30)
+            0x04, 0x21, // delta +1/+1/+1 -> (11,21,31)
+            0x81, // repeat twice
+            0xFF,
+        ];
+        let img = decode_crgb(&data, 2, 2).unwrap();
+        assert_eq!(img.format, PixelFormat::Rgb8);
+        // Top row is the second stored row: two repeats of (11,21,31).
+        assert_eq!(img.row(0), &[31, 21, 11, 31, 21, 11]);
+        assert_eq!(img.row(1), &[30, 20, 10, 31, 21, 11]);
+    }
+
+    #[test]
+    fn crgb_delta_borrows_between_components() {
+        // Blue 0 minus 1 borrows from green, as the engine's 32-bit add does.
+        let data = [0xC0, 0, 5, 0, 0x00, 0x1F, 0xFF];
+        let img = decode_crgb(&data, 2, 1).unwrap();
+        assert_eq!(img.pixels, [0, 5, 0, 0, 4, 0xFF]);
+    }
+
+    #[test]
+    fn crgb_size_errors() {
+        assert_eq!(
+            decode_crgb(&[0x81, 0xFF], 1, 1),
+            Err(ImageError::Overflow {
+                width: 1,
+                height: 1
+            })
+        );
+        assert_eq!(
+            decode_crgb(&[0xFF], 1, 1),
+            Err(ImageError::Underflow {
+                pixels: 0,
+                expected: 1
+            })
+        );
+        assert!(matches!(
+            decode_crgb(&[0x80], 1, 1),
+            Err(ImageError::Truncated(_))
+        ));
+    }
+
+    #[test]
+    fn char_rows() {
+        // 4x2 sprite, bottom row first.
+        let data = [
+            0xA0, // skip 2
+            0x80, 1, 2, 3,    // 2 opaque pixels (B,G,R) = (1,2,3)
+            0xFF, // end of bottom row
+            0x7E, 4, 5, 6,    // one pixel, alpha 0x7E
+            0xFF, // end of top row; rest transparent
+            0, 0, // padding
+        ];
+        let img = decode_char(&data, 4, 2).unwrap();
+        assert_eq!(img.format, PixelFormat::Rgba8);
+        assert_eq!(
+            img.row(0),
+            &[6, 5, 4, 254, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            img.row(1),
+            &[0, 0, 0, 0, 0, 0, 0, 0, 3, 2, 1, 255, 3, 2, 1, 255]
+        );
+    }
+
+    #[test]
+    fn char_alpha_scale() {
+        assert_eq!(char_alpha(0), 2);
+        assert_eq!(char_alpha(0x3F), 128);
+        assert_eq!(char_alpha(0x7E), 254);
+    }
+
+    #[test]
+    fn char_errors() {
+        assert_eq!(
+            decode_char(&[0x80, 0, 0, 0, 0xFF], 1, 1),
+            Err(ImageError::Overflow {
+                width: 1,
+                height: 1
+            })
+        );
+        assert!(matches!(
+            decode_char(&[0xFF], 1, 2),
+            Err(ImageError::Truncated(_))
+        ));
+    }
+
+    #[test]
+    fn raw_images_flip_and_swap() {
+        let img = decode_bgr(&[1, 2, 3, 4, 5, 6], 1, 2).unwrap();
+        assert_eq!(img.pixels, [6, 5, 4, 3, 2, 1]);
+        let img = decode_gray(&[1, 2, 3, 4, 5, 6], 3, 2).unwrap();
+        assert_eq!(img.pixels, [4, 5, 6, 1, 2, 3]);
+        assert_eq!(
+            decode_gray(&[0; 5], 3, 2),
+            Err(ImageError::BadSize {
+                expected: 6,
+                actual: 5
+            })
+        );
+    }
+}

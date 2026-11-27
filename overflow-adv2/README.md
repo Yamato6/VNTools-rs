@@ -7,8 +7,7 @@ such as **Pure Mail** (2001).
 |---|---|
 | `.DAT` packs (`GRAPHIC`, `SCRIPT`, `SOUND`, `VOICE`) | ✅ read, list, extract |
 | LZSS (`DecodeLz`) | ✅ decode |
-| `.dib` images | ✅ understood (raw BGR24, bottom-up), no converter yet |
-| Other images (`.crgb`, `.char`, `.anim`, …) | ❓ |
+| Images (`.crgb`, `.char`, `.anim`, `.img`, `.edg`, `.cgg`, `.cgm`, `.dib`, `.alp*`, `.msk`, `.map`, `.rol`) | ✅ decode, export to PNG |
 | Scripts (`.obj`) | ❓ |
 | Audio (`.adp4`, `.adps`) | ❓ |
 
@@ -20,9 +19,38 @@ Format details: [FORMATS.md](FORMATS.md).
 vntools adv2 info    "<game>/PACK/GRAPHIC.DAT"
 vntools adv2 list    "<game>/PACK/SCRIPT.DAT" --filter start
 vntools adv2 extract "<game>/PACK/SCRIPT.DAT" --output extracted/script [--raw]
+vntools adv2 extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --png
+vntools adv2 convert extracted/graphic/TITL01.IMG extracted/graphic/mouse.anim --output png
 ```
 
 `extract` decompresses LZSS members; `--raw` writes them as stored.
+`--png` converts every image to PNG and writes other members unchanged;
+`convert` does the same for files that are already extracted.
+
+PNG names keep the original extension (`HIRO03_1.cgg.png`) because
+several formats share a stem. Each animation frame becomes its own PNG:
+`NAME.anim.t00_1.png` (track 0, slot 1) for overlays and
+`NAME.anim.003.png` for sequences. Raw overlay frames cover only their
+rectangle; the screen position is stored in a `vntools:position` text
+chunk (`x,y`).
+
+## Library
+
+```rust
+use overflow_adv2::{graphic, Pack};
+
+let mut pack = Pack::open("PACK/GRAPHIC.DAT")?;
+let entry = pack.find("TITL01.IMG").unwrap().clone();
+let data = pack.read(&entry)?;
+for picture in graphic::decode(&entry.name, &data)? {
+    // picture.image: width, height, format (Rgb8 / Rgba8 / Gray8),
+    // pixels top-down.
+}
+```
+
+The codecs can also be used on their own: `image::decode_crgb`,
+`image::decode_char`, `image::decode_bgr`, `image::decode_gray` and
+`anim::Anim`.
 
 ## Tests with real data
 

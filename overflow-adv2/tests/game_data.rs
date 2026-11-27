@@ -70,3 +70,60 @@ fn pure_mail_every_script_decodes() {
     }
     assert!(pack.find("START.OBJ").is_some());
 }
+
+#[test]
+fn pure_mail_every_graphic_decodes() {
+    use overflow_adv2::graphic;
+
+    let Some(path) = pack_path("GRAPHIC.DAT") else {
+        eprintln!("ADV2_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut pictures = 0usize;
+    for entry in &entries {
+        assert!(graphic::is_graphic(&entry.name), "{}", entry.name);
+        let data = pack.read(entry).unwrap();
+        let decoded =
+            graphic::decode(&entry.name, &data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+        assert!(!decoded.is_empty(), "{}", entry.name);
+        pictures += decoded.len();
+    }
+    // 2359 files; the 620 animations hold 2037 frames between them.
+    assert_eq!(pictures, 2359 - 620 + 2037);
+}
+
+/// The first frame of a character's blink animation is a copy of the
+/// base picture under it, which pins down the frame orientation and the
+/// meaning of the track rectangle.
+#[test]
+fn pure_mail_overlay_frame_matches_base_image() {
+    use overflow_adv2::graphic;
+
+    let Some(path) = pack_path("GRAPHIC.DAT") else {
+        eprintln!("ADV2_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let mut load = |name: &str| {
+        let entry = pack.find(name).unwrap().clone();
+        let data = pack.read(&entry).unwrap();
+        graphic::decode(name, &data).unwrap()
+    };
+    let base = load("HIRO03_1.CRGB").remove(0).image;
+    let frames = load("HIRO03_1.ANIM");
+    let frame = &frames[0];
+    assert_eq!(frame.label, "t00_1");
+    let (x, y) = frame.position.unwrap();
+    assert_eq!((x, y), (568, 216));
+    for row in 0..frame.image.height {
+        let start = x as usize * 3;
+        let end = start + frame.image.width as usize * 3;
+        assert_eq!(
+            frame.image.row(row),
+            &base.row(y + row)[start..end],
+            "row {row}"
+        );
+    }
+}

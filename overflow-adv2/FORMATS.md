@@ -112,16 +112,143 @@ size *n*, and the last one ends exactly where the index starts.
 
 Implementation: `src/pack.rs`.
 
-## Graphics 🟡
+## Graphics ✅
 
-* `.dib` ✅: raw 24-bit BGR pixels, bottom-up rows, no header (like a BMP
-  without its headers). `hiro17.DIB` is 2 328 000 bytes = 800 × 970 × 3;
-  the width of 800 is confirmed visually, the height is derived.
-* `.crgb`, `.char`, `.anim`, `.edg`, `.cgg`, `.cgm`, `.img`, `.alp*`,
-  `.map`, `.msk`, `.rol` ❓: not analysed yet. `DecodeChr`, `LoadChr`,
-  `LoadRgb` and `LoadMapChr` in the CPU DLLs are the starting point.
-  `.alpf` members are exactly 30 000 bytes and `.cgg`/`.cgm` exactly
-  57 600 bytes each, which suggests fixed-size masks or tables.
+No graphics file has a header: the engine knows every size in advance.
+Common rules:
+
+* The screen is **800 × 600**.
+* Rows are stored **bottom-up** and pixels as **`B, G, R`**, like a BMP
+  without its headers. This holds for every format below, including the
+  8-bit ones.
+* `GRAPHIC.DAT` members are LZSS-compressed in the pack; the formats below
+  describe the data after decompression.
+
+| Extension | Count | Encoding | Size |
+|---|---|---|---|
+| `.crgb` | 632 | RLE + delta, opaque | 800 × 600 |
+| `.char` | 395 | RLE with alpha | 800 × 600 |
+| `.anim` | 620 | header + raw or `.char` frames | see below |
+| `.edg` | 234 | raw BGR24 | 460 × 345 (reduced event CGs) |
+| `.cgg`, `.cgm` | 165 each | raw BGR24 | 160 × 120 (gallery thumbnails; `cgg` is a darker copy) |
+| `.img` | 73 | raw BGR24 | per file, see below |
+| `.dib` | 1 | raw BGR24 | 800 wide (`hiro17.DIB` is 800 × 970) |
+| `.alpf` | 50 | raw 8-bit | 200 × 150 |
+| `.alpa` | 1 | raw 8-bit | 250 × 200 |
+| `.alpm` | 3 | raw 8-bit | 800 × 600 (transition masks) |
+| `.msk` | 1 | raw 8-bit | 800 × 600 |
+| `.map` | 4 | raw 8-bit | 800 × 600 (menu click regions) |
+| `.rol` | 15 | raw 8-bit | 608 wide (staff roll) |
+
+Every one of the 2 359 files decodes with these rules
+(`tests/game_data.rs`).
+
+Implementation: `src/image.rs` (codecs), `src/anim.rs`, and
+`src/graphic.rs` (picks the decoder and size from the file name).
+
+### CPU DLL entry points
+
+The exports are thin `stdcall` wrappers around internal `cdecl` routines.
+In `LOCPU.DLL`:
+
+| Export | Wrapper | Routine | Purpose |
+|---|---|---|---|
+| `LoadRgb` | `0x10001970` | `0x10001260` | decode `.crgb` |
+| `DecodeChr` | `0x100018c0` | `0x100023f0` | draw a `.char` (alpha pass at `0x10002570`) |
+| `LoadChr` | `0x10001890` | `0x10001190` | clip, then `DecodeChr` |
+| `SkipLineChr` | `0x10001950` | `0x10001220` | skip `.char` rows |
+| `DecodeMapChr` | `0x100019c0` | `0x10001360` | draw a `.char` shape into an 8-bit map in one colour |
+| `LoadMapChr` | `0x10001990` | `0x100012e0` | clip, then `DecodeMapChr` |
+| `AddRgbChr` | `0x100018f0` | `0x10002800` | ❓ |
+| `SubRgbChr` | `0x10001920` | `0x10002750` | ❓ |
+
+### `.crgb` (`LoadRgb`)
+
+A command stream that ends with `FF`. The current colour is a 32-bit
+value whose low three bytes are `B, G, R`; it starts at 0.
+
+| First byte | Length | Meaning |
+|---|---|---|
+| `00`–`7F` | 2 | big-endian 15-bit index *i*: colour += `delta[i]`, emit the colour |
+| `80`–`BF` | 1 | emit the colour `n − 0x7F` times (1–64) |
+| `C0`–`FE` | 1 + 3k | `k = n − 0xBF` literal `B, G, R` pixels (1–63); the last becomes the colour |
+| `FF` | 1 | end |
+
+`delta[i]` (table built by `LOCPU.DLL` `0x10001140`) splits *i* into three
+signed 5-bit fields, `r = i >> 10`, `g = i >> 5`, `b = i` (each `& 0x1F`;
+values above 15 minus 32), and packs them as `((r · 256) + g) · 256 + b`.
+The add is a plain 32-bit add, so a negative component borrows from the
+one above it; the decoder must do the same.
+
+All 632 files decode to exactly 480 000 pixels and use every byte.
+
+### `.char` (`DecodeChr`)
+
+A sprite with alpha, one command list per row; each row ends with `FF`:
+
+| First byte | Length | Meaning |
+|---|---|---|
+| `00`–`7E` | 1 + 3 | one pixel `B, G, R` with alpha *a* = the byte |
+| `7F`–`9E` | 1 + 3 | `n − 0x7E` opaque pixels (1–32), all of one `B, G, R` colour |
+| `9F`–`FE` | 1 | skip `n − 0x9E` transparent pixels (1–96) |
+| `FF` | 1 | end of row; the rest of the row is transparent |
+
+The number of rows comes from the caller (600 for every shipped file).
+Files are padded with up to three zero bytes to a multiple of four.
+
+Alpha: the SIMD DLLs blend with weight tables built at `MMX.DLL`
+`0x100024b0`: `out = (dst · (256 − 2(a+1)) + src · 2(a+1)) >> 8`, an
+opacity of `(a + 1) / 128`. `LOCPU.DLL` approximates it with five levels
+(thresholds `0x1A`, `0x34`, `0x4D`, `0x67`). The exporter writes
+`alpha = ceil((a + 1) · 255 / 128)`.
+
+### `.anim`
+
+Two layouts. Both start with a `u32` count.
+
+**Overlay** (character eye and mouth animations; 1 668-byte header). The
+count is the number of tracks; each track is a `0x60`-byte record, the
+first one at offset 4:
+
+| Offset | Size | Field |
+|---|---|---|
+| `0x00` | 4 | ❓ 2–9 (timing?) |
+| `0x04` | 4 × 8 | frame offsets from the start of the file; slot 0 is always 0 (the base picture shows) |
+| `0x24` | 4 × 8 | frame sizes |
+| `0x44` | 4 | ❓ always 0 |
+| `0x48` | 4 × 4 | left, top, right, bottom (inclusive, screen coordinates from the top) |
+| `0x58` | 4 × 2 | width, height |
+
+A frame of exactly `width × height × 3` bytes is raw bottom-up BGR24 for
+the track rectangle; any other frame is a full-screen `.char`. (Of 1 818
+overlay frames, 1 059 are raw and 759 are `.char`.) The first frame of
+`HIRO03_1.ANIM` is identical to the same rectangle of `HIRO03_1.CRGB`,
+which confirms the orientation and the coordinates.
+
+**Sequence** (cursors, buttons, the boot screen; 8 324-byte header). The
+count is the number of frames, followed by `(offset, size)` pairs. Every
+frame (219 in total) is a full-screen `.char`. A file is a sequence when
+its first offset is 8 324.
+
+### `.img`
+
+Raw BGR24. `PMAIL.EXE` passes each size to its blit routine (`0x40df50`).
+
+| Files | Size |
+|---|---|
+| `TITL01`–`TITL03` (+`a`–`g`) | 423 × 55 |
+| `cgd00`–`cgd07` | 160 × 120 |
+| `n000`–`n109`, `n10s` | 14 × 14 |
+| `mnum0`–`mnum9` | 11 × 10 |
+| `mnum_a`, `mnum_p` | 24 × 10 |
+| `mailmes_c`, `mailmes_d`, `mailmes_u` | 273 × 12, 273 × 18, 273 × 50 |
+| `ok`, `error` | 98 × 28 (identical files, not referenced by the EXE; size found by inspection) |
+| `pass_c`, `pass_o` | 97 × 27 (same) |
+
+### `.rol`
+
+8-bit staff roll pages, 608 pixels wide. Some rows start with eight `FF`
+pixels at the left edge; they may mark scroll stops (**unverified**).
 
 ## Scripts (`.obj`) ❓
 

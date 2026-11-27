@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use overflow_adv2::{Entry, Pack};
+use overflow_adv2::graphic::{self, Picture};
+use overflow_adv2::{Entry, Image, Pack, PixelFormat};
 
 use crate::safe_file_name;
 
@@ -35,8 +36,20 @@ pub enum Command {
         #[arg(short, long)]
         filter: Option<String>,
         /// Write members as stored, without LZSS decompression.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "png")]
         raw: bool,
+        /// Convert images to PNG (other members are written unchanged).
+        #[arg(long)]
+        png: bool,
+    },
+    /// Convert extracted image files (.crgb, .char, .anim, .img, ...) to PNG.
+    Convert {
+        /// Image files, as extracted from GRAPHIC.DAT.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
     },
 }
 
@@ -49,7 +62,9 @@ pub fn run(command: Command) -> Result<(), String> {
             output,
             filter,
             raw,
-        } => extract(&pack, &output, filter.as_deref(), raw),
+            png,
+        } => extract(&pack, &output, filter.as_deref(), raw, png),
+        Command::Convert { files, output } => convert(&files, &output),
     }
 }
 
@@ -109,7 +124,13 @@ fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-fn extract(path: &Path, output: &Path, filter: Option<&str>, raw: bool) -> Result<(), String> {
+fn extract(
+    path: &Path,
+    output: &Path,
+    filter: Option<&str>,
+    raw: bool,
+    png: bool,
+) -> Result<(), String> {
     let mut pack = open(path)?;
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
 
@@ -121,6 +142,8 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, raw: bool) -> Resul
         .collect();
     let mut written = 0usize;
     let mut skipped = 0usize;
+    let mut converted = 0usize;
+    let mut failed = 0usize;
     for entry in &selected {
         let Some(name) = safe_file_name(&entry.name) else {
             eprintln!("skipping unsafe member name {:?}", entry.name);
@@ -133,17 +156,106 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, raw: bool) -> Resul
             pack.read(entry)
         }
         .map_err(|e| e.to_string())?;
+        written += 1;
+        if png && graphic::is_graphic(name) {
+            match graphic::decode(name, &data) {
+                Ok(pictures) => {
+                    write_pictures(output, name, &pictures)?;
+                    converted += 1;
+                    continue;
+                }
+                Err(e) => {
+                    eprintln!("{name}: {e}; writing it unconverted");
+                    failed += 1;
+                }
+            }
+        }
         let target = output.join(name);
         fs::write(&target, data).map_err(|e| format!("{}: {e}", target.display()))?;
-        written += 1;
     }
     println!(
         "extracted {written} of {} members to {}",
         selected.len(),
         output.display()
     );
+    if png {
+        println!("converted {converted} images to PNG");
+    }
+    if failed > 0 {
+        println!("{failed} images could not be converted");
+    }
     if skipped > 0 {
         println!("skipped {skipped} members with unsafe names");
     }
     Ok(())
+}
+
+fn convert(files: &[PathBuf], output: &Path) -> Result<(), String> {
+    fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    let mut failed = 0usize;
+    for path in files {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        match graphic::decode(&name, &data) {
+            Ok(pictures) => write_pictures(output, &name, &pictures)?,
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                failed += 1;
+            }
+        }
+    }
+    println!(
+        "converted {} of {} files to {}",
+        files.len() - failed,
+        files.len(),
+        output.display()
+    );
+    if failed > 0 {
+        return Err(format!("{failed} files could not be converted"));
+    }
+    Ok(())
+}
+
+/// Writes `<name>.png`, or `<name>.<label>.png` for each animation frame.
+/// The original extension stays in the name because several formats share
+/// a stem (`HIRO03_1.cgg`, `HIRO03_1.cgm`, `HIRO03_1.CRGB`, ...).
+fn write_pictures(output: &Path, name: &str, pictures: &[Picture]) -> Result<(), String> {
+    for picture in pictures {
+        let file = if picture.label.is_empty() {
+            format!("{name}.png")
+        } else {
+            format!("{name}.{}.png", picture.label)
+        };
+        let target = output.join(file);
+        write_png(&target, &picture.image, picture.position)
+            .map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    Ok(())
+}
+
+/// Encodes `image` as an 8-bit PNG. A screen position, when known, is
+/// stored in a `vntools:position` text chunk as `x,y`.
+fn write_png(path: &Path, image: &Image, position: Option<(u32, u32)>) -> Result<(), String> {
+    let file = fs::File::create(path).map_err(|e| e.to_string())?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), image.width, image.height);
+    encoder.set_color(match image.format {
+        PixelFormat::Rgb8 => png::ColorType::Rgb,
+        PixelFormat::Rgba8 => png::ColorType::Rgba,
+        PixelFormat::Gray8 => png::ColorType::Grayscale,
+    });
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    if let Some((x, y)) = position {
+        encoder
+            .add_text_chunk("vntools:position".into(), format!("{x},{y}"))
+            .map_err(|e| e.to_string())?;
+    }
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer
+        .write_image_data(&image.pixels)
+        .map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())
 }
