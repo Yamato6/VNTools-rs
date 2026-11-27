@@ -11,6 +11,9 @@ plays these games from your own copy.
 
 VNTools-rs ships **no game data**.
 
+This documentation, including each engine's format notes, can also be
+read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
+
 | Crate | Engine | Games | Formats |
 |---|---|---|---|
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler |
