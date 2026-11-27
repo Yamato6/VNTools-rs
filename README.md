@@ -14,6 +14,7 @@ VNTools-rs ships **no game data**.
 | Crate | Engine | Games | Formats |
 |---|---|---|---|
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler |
+| [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 
 ## Command line
 
@@ -26,9 +27,11 @@ vntools adv2 extract "<game>/PACK/SCRIPT.DAT" --output extracted/script
 vntools adv2 extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --png
 vntools adv2 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
 vntools adv2 disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
+vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
+vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 ```
 
-Each engine is a subcommand; `vntools <engine> --help` lists what it can
+Each engine (and `avi` for movies) is a subcommand; `vntools <engine> --help` lists what it can
 do.
 
 ## Using a crate from another project
@@ -61,6 +64,7 @@ points at the install; see each crate's README.
 ```
 <engine>/          one library crate per engine: readers (and later writers)
   FORMATS.md       reverse-engineering notes for that engine
+indeo/             AVI movies and the Indeo 5 video codec
 vntools-cli/       the `vntools` command, one subcommand per engine
 ```
 

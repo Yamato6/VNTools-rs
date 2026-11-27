@@ -9,3 +9,7 @@
 *.sav
 /extracted/
 /out/
+
+# Never commit codec binaries either (tables are read from your own copy).
+*.dll
+*.DLL

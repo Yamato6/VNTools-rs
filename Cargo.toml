@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["overflow-adv2", "vntools-cli"]
+members = ["indeo", "overflow-adv2", "vntools-cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ license = "MIT"
 repository = "https://github.com/Yamato6/VNTools-rs"
 
 [workspace.dependencies]
+indeo = { path = "indeo" }
 overflow-adv2 = { path = "overflow-adv2" }
 clap = { version = "4.5", features = ["derive"] }
 encoding_rs = "0.8"

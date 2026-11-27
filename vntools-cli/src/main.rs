@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 mod adv2;
+mod avi;
 mod wav;
 
 #[derive(Parser)]
@@ -21,12 +22,16 @@ enum Engine {
     /// OverflowADV2 engine (Pure Mail): .DAT packs.
     #[command(subcommand)]
     Adv2(adv2::Command),
+    /// AVI movies (Indeo 5 video, PCM sound).
+    #[command(subcommand)]
+    Avi(avi::Command),
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.engine {
         Engine::Adv2(command) => adv2::run(command),
+        Engine::Avi(command) => avi::run(command),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

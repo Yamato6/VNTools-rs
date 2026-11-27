@@ -13,6 +13,7 @@ name = "vntools"
 path = "src/main.rs"
 
 [dependencies]
+indeo.workspace = true
 overflow-adv2.workspace = true
 clap.workspace = true
 png.workspace = true
