@@ -1,0 +1,69 @@
+# VNTools-rs
+
+Rust tools for extracting, inspecting and repacking the assets of old
+Japanese visual novels. This is the Rust successor of
+[VNTools](https://github.com/Yamato6/VNTools) (Python): new engines start
+here, and the existing VNTools engines will be ported over time.
+
+The format crates are also the data layer of
+[VNRevival](https://github.com/Yamato6/VNRevival), a modern runtime that
+plays these games from your own copy.
+
+VNTools-rs ships **no game data**.
+
+| Crate | Engine | Games | Formats |
+|---|---|---|---|
+| [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS |
+
+## Command line
+
+```sh
+cargo install --path vntools-cli     # installs the `vntools` binary
+
+vntools adv2 info    "<game>/PACK/GRAPHIC.DAT"
+vntools adv2 list    "<game>/PACK/SCRIPT.DAT" --filter start
+vntools adv2 extract "<game>/PACK/SCRIPT.DAT" --output extracted/script
+```
+
+Each engine is a subcommand; `vntools <engine> --help` lists what it can
+do.
+
+## Using a crate from another project
+
+```toml
+[dependencies]
+overflow-adv2 = { git = "https://github.com/Yamato6/VNTools-rs" }
+```
+
+```rust
+let mut pack = overflow_adv2::Pack::open("PACK/SCRIPT.DAT")?;
+let entry = pack.find("start.obj").unwrap().clone();
+let script = pack.read(&entry)?; // decompressed bytes
+```
+
+## Building and testing
+
+Requires Rust 1.85 or newer.
+
+```sh
+cargo build --release
+cargo test
+```
+
+Tests that need real game data are skipped unless an environment variable
+points at the install; see each crate's README.
+
+## Layout
+
+```
+<engine>/          one library crate per engine: readers (and later writers)
+  FORMATS.md       reverse-engineering notes for that engine
+vntools-cli/       the `vntools` command, one subcommand per engine
+```
+
+## License
+
+[MIT](LICENSE).
+
+Game names and trademarks belong to their owners. This project is not
+affiliated with them.

@@ -1,0 +1,73 @@
+//! `vntools`: inspect, extract and repack visual novel game data.
+//!
+//! Each engine is a subcommand, e.g. `vntools adv2 list GRAPHIC.DAT`.
+
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+mod adv2;
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    #[command(subcommand)]
+    engine: Engine,
+}
+
+#[derive(Subcommand)]
+enum Engine {
+    /// OverflowADV2 engine (Pure Mail): .DAT packs.
+    #[command(subcommand)]
+    Adv2(adv2::Command),
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = match cli.engine {
+        Engine::Adv2(command) => adv2::run(command),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Returns `name` if it is a plain file name that is safe to create inside
+/// the output folder (no separators, no parent references, no drive).
+pub(crate) fn safe_file_name(name: &str) -> Option<&str> {
+    let bad = name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\', ':', '\0'])
+        || is_windows_device_name(name);
+    (!bad).then_some(name)
+}
+
+/// `CON`, `NUL`, `COM1`… (with any extension) cannot be created on Windows.
+fn is_windows_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_file_name;
+
+    #[test]
+    fn rejects_path_traversal() {
+        assert_eq!(safe_file_name("start.obj"), Some("start.obj"));
+        assert_eq!(safe_file_name("console.obj"), Some("console.obj"));
+        for bad in [
+            "", ".", "..", "../x", "a/b", "a\\b", "C:x", "x\0", "NUL", "con.txt", "com1.obj",
+        ] {
+            assert_eq!(safe_file_name(bad), None, "{bad:?}");
+        }
+    }
+}
