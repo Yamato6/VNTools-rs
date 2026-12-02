@@ -180,12 +180,13 @@ pub struct CanmTrack {
     pub y: u16,
     pub width: u16,
     pub height: u16,
-    /// Byte 8: 0 = unused. In the shipped files 1 marks an animated
-    /// eye/mouth track and 3 a single-frame mosaic patch over the picture
-    /// (seen in the data; the engine only tests for non-zero here).
+    /// Byte 8: 0 = unused, 1 = mouth (moved by lip sync), 3 = a
+    /// single-frame pubic hair patch shown by the hair option. Scripts
+    /// pick tracks by kind with `canm_frame`.
     pub kind: u8,
-    /// Byte 9: always 2 in the shipped files; meaning not known yet.
-    pub unknown: u8,
+    /// Byte 9: the `voice_char` value (2–9) whose voice moves this
+    /// track's mouth (`0x411640`).
+    pub character: u8,
     /// Byte 10: number of frames.
     pub frame_count: u8,
     /// Offset of the first frame from the start of the file.
@@ -199,14 +200,14 @@ impl CanmTrack {
     }
 }
 
-/// `.CANM`: eye and mouth animation overlays for a picture (`0x40a840`,
+/// `.CANM`: mouth animation and patch overlays for a picture (`0x40a840`,
 /// set up by `0x411090`, drawn by `0x4113c0` / `0x4112c0` / `0x411210`).
 ///
 /// Four 16-byte track headers:
 ///
 /// ```text
 /// +0  u16 x, u16 y, u16 width, u16 height
-/// +8  u8 kind (0 = unused), u8 unknown, u8 frame count, u8 pad
+/// +8  u8 kind (0 = unused), u8 character, u8 frame count, u8 pad
 /// +12 u32 offset of the frames from the start of the file
 /// ```
 ///
@@ -237,7 +238,7 @@ impl Canm {
                 width: u16_at(head, 4).expect("16 bytes"),
                 height: u16_at(head, 6).expect("16 bytes"),
                 kind: head[8],
-                unknown: head[9],
+                character: head[9],
                 frame_count: head[10],
                 offset: u32_at(head, 12).expect("16 bytes"),
             };

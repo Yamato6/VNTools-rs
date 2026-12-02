@@ -32,7 +32,8 @@ selects where `GRAPHIC.DAT` and `SOUND.DAT` are read from (1 = hard disk,
 Read by `Ini_LoadMainSys` (`0x413a30`), Shift-JIS; `src/ini.rs` follows it.
 
 * `[ConfigData]`: `ConfigNN` goes to `u16` slot NN of the config block
-  (`*0x8ebea8`). Only the slots of five groups are read: `BaseMax1`
+  (`*0x8ebea8`), which is also the scripts' `u` variables (`uNN` =
+  `ConfigNN`). Only the slots of five groups are read: `BaseMax1`
   slots from 0, `BaseMax2` from 16, `BaseMax3` from 32, `BaseMax4` from 48,
   `BaseMax5` from 56. `Config33` is read on its own (default 1).
 * `[NameData]` `Max`, `NameNN`: 32-byte buffers. Shipped: `伊能`, `歩`,
@@ -52,11 +53,14 @@ others are options of the original settings dialog):
 | 03 | 1 | `MsgWin_Update` | auto mode waits for the voice to end (0 = do not wait) |
 | 04 | 3 | `Cmd_Transition`, `0x4010f0`, `0x402ff0` | effect speed: durations use 3 − value steps; 0 skips effects |
 | 05 | 0 | `0x40e7c0`, `0x4147e0` | 🔶 full screen (toggled with Alt+Enter) |
-| 17 | 1 | `0x406d00`, `0x4072c0` … | 🔶 message window option (read by the window drawing code) |
+| 17 | 1 | `Cmd_Transition`, screens, `0x406d00`, `0x4072c0` … | effects with masks and fades; 0 uses the 4 × 4 dither (code 99) instead |
 | 20 | 1 | `MsgWin_Update` | 🔶 move the mouse pointer onto the choices |
-| 21 | 192 | `MsgWin_Update`, `Cmd_PlayAdp4`, `Cmd_PlayPchr` | voice volume (0 = off; × 0x101 for `waveOutSetVolume`) |
-| 22 | 192 | `MsgWin_Update` | volume of voices flagged by `voice` (sound effects) |
+| 21 | 192 | `MsgWin_Update`, `Cmd_PlayAdp4` | voice volume (0 = off; × 0x101 for `waveOutSetVolume`) |
+| 22 | 192 | `MsgWin_Update`, `Cmd_PlayPchr` | volume of sounds: voices flagged by `voice`, `.PCHR` sounds |
 | 23 | 160 | `Cmd_PlaySmfd`, `0x408fb0` | music volume (0 = no music) |
+| 25 | | `Cmd_PlayPchr` | `.PCHR` animations (0 = skip them) |
+| 32 | 1 | scripts (`u32`), CG gallery | ＰｏｎＰｏｎモード: use the `_P` versions of the CGs that have one |
+| 48–55 | 1 0 1 1 0 0 1 0 | scripts (`u48`–`u54`), CG gallery | アンダーヘアー (pubic hair) for heroine 2–9 (`w16`): `DEFINE.OBJ` sub 49 sets `w37` = 128, and sub 8 then shows the kind-3 `.CANM` patch (`canm_frame 1, 0, 3, 0`) |
 | 56–63 | 1 | `MsgWin_Update` | voice on/off for characters 2–9 (`voice_char`) |
 
 The text speed is not a setting: the base delay per glyph is 80 ms
@@ -148,10 +152,8 @@ u32 offset[count]   from the start of the file
 frames ...          each runs to the next offset
 ```
 
-* `.PCHR` (`Cmd_PlayPchr`, `0x40a5d0`): full-screen `.char` frames shown
-  one after another (script arguments: flags, x, y, repeat count, name, and
-  an optional `.ADP4` sound played with it). Frames change every 125 ms
-  (`0x408fb0`, state `0xa502`).
+* `.PCHR` (`Cmd_PlayPchr`, `0x40a5d0`): `.char` frames shown one after
+  another at x, y (see PCHR playback below).
 * `.ICON` (`0x407cd0`, drawn by `0x4072c0` / `0x407420`): the message
   window's 8-frame waiting icons, `.char` at 32 × 32 (stride 96 bytes).
 * `.PRGB` (`FUN_00401bb0`, drawn by `DrawPrgbFrame` `0x401c50`): each frame
@@ -177,8 +179,8 @@ Four 16-byte track headers, then frame data:
 
 ```text
 +0x0  u16 x, u16 y, u16 width, u16 height   screen rectangle
-+0x8  u8  kind        0 = unused; 1 = animated eyes/mouth, 3 = mosaic patch (data)
-+0x9  u8  ?           2 in every file
++0x8  u8  kind        0 = unused; 1 = mouth (lip sync), 3 = pubic hair patch (one frame, mosaicked)
++0x9  u8  character   the `voice_char` value whose voice moves this track
 +0xA  u8  frames
 +0xC  u32 offset      first frame, from the start of the file
 ```
@@ -193,6 +195,50 @@ every frame against the layer underneath once, in place, turning it into
 
 Check: frame 0 of track 0 of `ATHR3AEV.CANM` equals the same rectangle of
 `ATHR3A.CRGB` pixel for pixel.
+
+A `.CANM` belongs to a layer (`load_canm layer, name`): layer 0 goes with
+the background, 1 and 2 with the two character slots, and the track
+rectangle is offset by the layer's position (`layer_pos`). `redraw`
+(`0x40a9c0`) composes the scene from the flags at `0x4284b0`: `0x80` fill
+colour, `1` CG, `2` background, then each `.CANM` of that layer, `0x100` /
+`0x200` character slot 1 / 2. Every track with a kind other than 0 shows
+frame 0. `canm_frame target, layer, kind, frame` draws one frame of the
+layer's tracks of that kind (target 0 = the back buffer).
+
+**Lip sync** (`0x402e60`, called every main-loop pass). While a voice plays
+it runs every 125 ms: if the current 100 ms block of the voice is loud
+(`0x418520`, see `.ADP4`), the frame is the next entry of the 16-byte
+cycle at `0x421240`, `2 0 2 1 2 1 0 2 0 1 2 1 2 0 2 1`; otherwise 0. The
+frame goes to every kind-1 track (of any layer) whose byte 9 equals the
+current `voice_char` value (`0x4255d8`, `FUN_00411640`). When the voice
+ends, those tracks go back to frame 0 and the cycle restarts. Replaying a
+voice from the message log (`0x406572`) sets `voice_char` to 0, so no mouth
+moves then.
+
+### PCHR playback (`play_pchr`, update states `0xa500`–`0xa503`)
+
+`play_pchr name, flags, x, y, repeat, sound` does nothing when `Config25`
+(animations) is 0. Otherwise (`FUN_00408fb0`):
+
+1. The scene without characters is composed (fill, CG, background); the
+   `.ADP4` (`@` = none) starts at the flagged-voice volume (`Config22`).
+2. Each frame: the composed scene, then the `.PCHR` frame at x, y and the
+   character slots; flag bit 0 puts the frame **after** the characters
+   (else before). The next frame comes 125 ms later.
+3. After the last frame the animation restarts from frame 0 until it has
+   played `repeat` times (0 counts as 1).
+4. The engine then waits for the sound to end. Flag bit `0x80` keeps the
+   last frame on screen as the new scene (all layer flags are cleared);
+   otherwise the scene is redrawn (`redraw`).
+
+Skipping does not shorten it.
+
+### Shake (`shake dx, dy, count`, states `0xa600`–`0xa607`)
+
+The whole 800 × 600 picture is blitted at an offset (`0x4292bc`,
+`0x4292c0`, used by the `WM_PAINT` `BitBlt`): −dx, −dy; 0, 0; +dx, +dy;
+0, 0, each held 125 ms, `count` times. While skipping, the waits are
+instant.
 
 ## Audio
 
@@ -397,13 +443,13 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 | `87` | choice_run | i | `0x409b90` | the chosen value lands in `w1` (usage) |
 | `88` | read_flag | i | `0x409bb0` | the page was read before; enables skipping (`0x408750`) |
 | `89` | voice | n i | `0x409ad0` | `.ADP4` voice for the next page; flag 1 = play even when the character's voice is off (`Msg_SetVoice` `0x4082f0`) |
-| `A0` | transition | i i | `0x409bd0` | effect, direction; loads `*.ALPF`/`ALPM` masks |
+| `A0` | transition | i i | `0x409bd0` | effect, speed: show the staged scene with an effect (see Transitions) |
 | `A1` | load_cg | n | `0x409fb0` | `.CRGB` |
 | `A2` | load_bg | n | `0x40a2c0` | `.BGD` |
 | `A3` | load_char | i n | `0x40a410` | slot, `.CHAR` (`@` clears) |
 | `A4` | fill | i | `0x40a590` | fill the screen with a `0xRRGGBB` colour |
 | `A5` | play_pchr | n i i i i n | `0x40a5d0` | name, flags, x, y, repeat, `.ADP4` (`@` = none) |
-| `A6` | shake | i i i | `0x40a800` | dx, dy, count; alternates offsets every 125 ms |
+| `A6` | shake | i i i | `0x40a800` | dx, dy, count (see Shake) |
 | `A7` | load_cg_variant | n i i | `0x40a100` | adds `_H`/`_P`/`_HP` |
 | `A8` | load_canm | i n | `0x40a840` | layer, `.CANM` |
 | `A9` | redraw | | `0x40a9c0` | compose the layers |
@@ -421,11 +467,11 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 | `F2` | wait | i i | `0x40b1f0` | milliseconds, flags (bit 0: no click skip, bit 7: until click) |
 | `F3` | name_dialog | | `0x40b230` | dialog `0x71`: the four `[NameData]` names |
 | `F4` | map | | `0x40b280` | map screen (`PACKMAP.PRGB`); choice in `w1` |
-| `F5` | checkpoint | | `0x40b290` | snapshot variables and pc; saves resume after it |
+| `F5` | checkpoint | | `0x40b290` | stores the pc (from the script start) in `b16`–`b19`, then copies the variables to the snapshot that saves write |
 | `F6` | allow_save | i | `0x40b2d0` | enables the save/load menu entries (dialogs `0x73`/`0x74`) |
 | `F7` | has_saves | | `0x40b2f0` | `w1` = −1 if a save slot is in use |
 | `F8` | load_dialog | | `0x40b320` | dialog `0x73` |
-| `F9` | to_title | i | `0x40b370` | 0 also resets the variables |
+| `F9` | to_title | i | `0x40b370` | back to the title; 0 first writes the automatic save (slot 99), which keeps the global flags |
 | `FA` | heart_menu | i | `0x40b3d0` | heroine screen (`PACKHART.PRGB`, flags `f90`–`f94`) |
 | `FB` | cg_mode | i | `0x40b3f0` | CG gallery (`0x4023a0`) |
 | `FC` | title_menu | i | `0x40b410` | `TITLEPACK.PRGB` |
@@ -434,6 +480,57 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 Loading a save (`0x4097b0`) reads the script name from `b0`–`b15` and the
 pc from bytes 16–19 of `b`, and refuses it unless the byte before that pc
 is `F5`: games always resume right after a `checkpoint`.
+
+### Transitions ✅
+
+`transition effect, speed` (`Cmd_Transition`, `0x409bd0`) shows the scene
+staged by the drawing commands. It turns *effect* into an internal code,
+and `0x40b860` (one step per frame) runs it on three 800×600 24-bit
+buffers: the shown picture (`0x42a0b8`), the new scene (`0x766dd8`) and
+the output (`0x6074d0`).
+
+| `effect` | Code | Uses |
+|---|---|---|
+| 0 | none | instant |
+| 1 | 0 | 8 |
+| 2, 4/5, 8/9, 16/17, 20/21, 24/25, 28/29 | 4 (even), 5 (odd) | `SIMA200`, `SURI200`, `SURI200R`, `HART200`, `TAKO200`, `STAR200`, `MARU200` `.ALPF` (`SIMA` only even) |
+| 7 | 100 | `SURI800.ALPM` |
+| 0x40 / 0x41 / 0x42 / 0x43 | 0xC9 / 200 / 0xCB / 0xCA | 3 / 5 / 0 / 0 |
+
+Other values do nothing. The scripts use 0, 1, 0x40, 0x41, 20 and one
+computed value.
+
+*speed*: 0, 1, 2, 3, 4 → 0, 1, −1, 2, −2, plus 3 − `Config04`, clamped to
+−2…2 (`0x40c1b0`). The base duration is then 1 000 ms for 0, 500 for 1,
+250 for 2, 2 000 for −1 and 4 000 for −2. With `Config04` = 0 or *effect*
+0 the scene appears at once (0x41 and 0x43 then fill it with black and
+white). With `Config17` = 0 the mask effects become code 99 and
+0x40–0x43 become 0xD3/0xD2/0xD5/0xD4.
+
+Codes, with *t* the time since the start and *D* the base duration:
+
+* **0** (`0x410430`): crossfade, new weight *L*/128 with *L* = 128·*t*/*D*.
+* **4** (`0x4105c0`): mask wipe. Each `.ALPF` byte *m* (200×150) covers a
+  4×4 block; new weight = clamp(*m* + *L*, 0, 128)/128 with
+  *L* = 384·*t*/*D* − 256, which reaches 128 at *t* = *D*.
+* **5** (`0x4108b0`): the same with a harder edge: clamp(2(*m* + *L*), 0,
+  128)/128, *L* = 320·*t*/*D* − 256, up to 64.
+* **100** (`0x4103c0`): `.ALPM` (800×600) threshold: a pixel switches to the
+  new scene once *m* ≥ 128 − *L*, *L* = 128·*t*/*D*.
+* **200 / 0xC9 / 0xCA / 0xCB** (`0x410ed0`): the new scene minus (black)
+  or plus (white) a value *v* on every channel, saturating: 200 fades out
+  to black (*v* = 0…255 subtracted), 0xC9 fades in from black (255…0
+  subtracted), 0xCA fades out to white, 0xCB fades in from white;
+  *v* = 255·*t*/*D*. 200 and 0xCA then leave the scene black or white.
+* **99** (`0x410260`): 16 steps of an ordered 4×4 dither (the order of
+  the cells is the table at the top of the function), one step every 63,
+  126 or 251 ms (speeds 0/2, ±1, −2).
+* **0xD2–0xD5** (`0x410340`): four steps at the same pace, to or from
+  black or white.
+
+Blending weights come from the table built by `0x4100e0`: 0x400 entries
+of (old 256, new 0), 129 of (256 − 2*i*, 2*i*), 0x400 of (0, 256); the
+result is (old · w_old + new · w_new) >> 8 per channel (MMX).
 
 ### Translatable text and speakers
 
@@ -447,9 +544,243 @@ subroutine 4 is a chain of `jf <next>, w16 <n> ==` blocks, each running
 narration (`speaker " "`), 10 the hero (`【{name 1}】`). Implementation:
 `src/text.rs` (`Speakers`, `analyze`), used by `vntools lpp text`.
 
+## Screens
+
+The screen commands (`F4`, `FA`–`FD`) hand control to an engine object
+until the player picks something; the result lands in `w1` (and `w16`).
+They draw `.PRGB` frames from a pack file over the staged scene, show it
+with a fade, and leave the last picture as the scene when they close.
+
+**Fade in.** Screens use `0x40c1b0` (effect, speed): effect `0xFFFF`
+(instant) when `Config04` = 0, else 99 (dither) when `Config17` = 0, else
+0 (crossfade). The speed is clamped to ±2 like `transition`'s.
+
+**Input** (`0x402d20`, polled each frame; the flags live at `0x4255c8`):
+
+| Flag | Keys | Mouse | Use |
+|---|---|---|---|
+| confirm | Space, Enter | left button | `+0x27` = key or button |
+| cancel | Esc, Applications | right button | `+0x28` |
+| skip | Shift, Ctrl | middle button | `+0x29` |
+| arrows | ←, ↑, →, ↓ | | |
+
+The wheel (`WM_MOUSEWHEEL`, `0x42a0a4`) adds −10 per notch up and +10 per
+notch down; menus move one item per 10 (20 at a time when 20 or more are
+queued). The pointer only selects when it has moved more than 4 pixels.
+Keys and the wheel move the pointer onto the new item (`SetCursorPos`, item
+corner + 8).
+
+### Title menu (`title_menu mode`, `FC`, `TitleMenu_Open` `0x402990`)
+
+`TITLEPACK.PRGB`; update `0x4010f0`, states `10000`–`0x2a94`. Each item
+has three frames: selected, normal, disabled. An item is enabled by an `f`
+flag, and disabled items are skipped by the keys and the wheel.
+
+| Mode | Item | Flag | Position | Frames | Hit box (x, y) |
+|---|---|---|---|---|---|
+| 0 | start | `f90` | 287, 353 | 0 1 2 | 287–505, 353–392 |
+| 0 | load | `f91` | 287, 398 | 3 4 5 | 287–505, 398–437 |
+| 0 | extras | `f92` | 287, 444 | 6 7 8 | 287–505, 444–483 |
+| 1 | CG mode | `f93` | 260, 341 | 9 10 11 | 260–486, 341–379 |
+| 1 | music mode | `f94` | 260, 388 | 12 13 14 | 260–486, 388–426 |
+| 1 | H mode | `f95` | 260, 433 | 15 16 17 | 260–486, 433–471 |
+| 1 | back | `f96` | 260, 478 | 18 19 20 | 260–486, 478–516 |
+
+The first selection is `w1`. Up/down (and the wheel) wrap; confirm with the
+pointer on the selection, or with Space/Enter, sets `w1` to the item and
+closes once the button is released. There is no cancel. `START.OBJ` sets
+the flags: `f90` always, `f91` from `has_saves`, `f92`–`f96` from
+`f4000` (set by `ENDING.OBJ`: the game was finished once). The fade-in
+speed is 5 − `Config04`.
+
+### CG gallery (`cg_mode n`, `FB`, `0x4023a0`)
+
+`PACKCGMD.PRGB` and `CGMODE01`–`04.P256` (one per page; the code names a
+`CGMODE05` that the 4-page table never reaches). Same object and update as
+the title menu, states 0–1000 and `0x5dc`–`0x5e6`.
+
+Each page has 20 thumbnails, 5 × 4, at (24 + 150 × column, 26 + 112 × row),
+150 × 112, drawn in colour when selected and in grey otherwise. The table
+at `0x421090` gives per page and slot a heroine (`i16`, −1 = empty slot)
+and a first flag: the CG is unlocked when any of the 10 flags from it is
+set (`f1530`–`f1539` for the first). The `.P256` record is
+
+* 80 ("now printing") when locked;
+* slot × 4 for an empty slot;
+* otherwise slot × 4 + (1 if the heroine's hair option `Config(46 + heroine)` is
+  on) + (2 if `Config32` is on).
+
+Below the grid, `PACKCGMD` frames (normal, selected): 0x14 previous page
+(32, 487; frames 0/1), 0x15 slideshow (186, 487; 2/3), 0x17 back (513,
+486; 4/5), 0x18 next page (653, 486; 6/7), and the page number (316, 487;
+frame 8 + page). Hit boxes: thumbnails x 24–773, y 26–473; buttons y
+487–587 (0x17 and 0x18 from 486), x 32–154, 186–270, 513–629, 653–777.
+Arrows move in a 5 × 5 grid whose last row is the buttons.
+
+* `cg_mode 0` opens page 0 (fade-in speed 3 − `Config04`). Confirming an
+  unlocked thumbnail sets `w1` = page × 20 + slot and closes; previous /
+  next page wrap over pages 0–3 and fade the new page in; back sets
+  `w1` = −1. The slideshow button sets `w1` = 0 and starts the slideshow.
+* `CGMODE.OBJ` shows CG `w1` (each of its variants in turn), then runs
+  `cg_mode 1`: wait for confirm and set `w16` = 0 (show the next variant).
+  In the slideshow it waits 4 s instead, or a click sets `w16` = −1 and
+  ends the slideshow.
+* `cg_mode 128` returns to the gallery on the same page; in the slideshow
+  it sets `w1` to the next CG instead (up to 80) and closes at once.
+
+### Map (`map`, `F4`, `Map_Open` `0x404230`)
+
+`PACKMAP.PRGB` over the staged `MAPBG_0n` background; update `0x402ff0`,
+states 0–400. The scripts set `w16` to the current place first; the choice
+lands in `w1`.
+
+Status, drawn once when the map opens:
+
+| What | Variable | Frame | Position |
+|---|---|---|---|
+| day | `w128` | 10 + `w128` / 2 | 612, 497 |
+| half of the day | `w128` | 34 + (`w128` & 1) | 691, 497 |
+| 🔶 day of the week | `w131` | 36 + `w131` | 510, 498 |
+| stamina gauge | `w130` | *n* − 1, *n* = clamp((`w130` + 5) × 10 / 100, 1, 10) | 60, 483 |
+
+The gauge first shows the previous value (`w132`), then blinks between old
+and new four times, 125 ms per frame, and ends on the new one; `w132` takes
+the new value. If the new gauge is below 3 the map closes at once with `w1`
+= −1 (the scripts then end the day).
+
+Places (positions from `0x4212a8` / `0x4212d4`; hit box 113 × 67):
+
+| `w1` | Position | Frames | Up / down / left / right |
+|---|---|---|---|
+| 0 | 573, 88 | 50 | 0 / 1 / 10 / 0 |
+| 1 | 573, 182 | 48 | 0 / 1 / 10 / 1 |
+| 10 | 424, 135 | 52 | 10 / 10 / 20 / 0 |
+| 20 | 273, 88 | 66 | 20 / 22 / 21 / 10 |
+| 21 | 106, 88 | 54 | 21 / 25 / 21 / 20 |
+| 22 | 273, 182 | 58 | 20 / 23 / 25 / 10 |
+| 23 | 273, 275 | 56 | 22 / 26 / 24 / 10 |
+| 24 | 106, 275 | 46, or 64 when `f126` | 25 / 30 / 24 / 23 |
+| 25 | 106, 182 | 62 | 21 / 24 / 25 / 22 |
+| 26 | 273, 368 | 60 | 23 / 26 / 30 / 10 |
+| 30 | 71, 391 | 68 | 24 / 30 / 30 / 26 |
+
+A place's frame is the listed one, + 24 once its flag `f<w1>` is set
+(visited; not for 30), + 1 when selected. The selected place's picture is
+drawn at (505, 289): frame `0x5c`, `0x60`, `0x7d`, `0x74` (20, one
+frame), `0x75`, `0x79`, `0x68`, `0x6c`, `0x70`, `0x64` for the places in
+table order, plus the time of day (`w128` < 22 → 0, < 32 → 1, ≤ 35 → 2,
+else 3); place 30 uses `0x85` when `f199` is set, else `0x81` + time. The
+wheel cycles 0, 1, 10, 20, 22, 23, 26, 21, 25, 24, 30. Confirm sets `w1`
+to the place; there is no cancel. The fade-in is code 0xC9 (from black;
+0xD3 when `Config17` = 0) at speed 3 − `Config04`.
+
+### Heart menu (`heart_menu mode`, `FA`, `HeartMenu_Open` `0x404580`)
+
+`PACKHART.PRGB`; same update as the map, states 10000–13000. Mode 0 builds
+the list: each heroine 0–4 whose flag `f90`–`f94` is set, with her level
+`w16`–`w20`, then a back entry. Rows start at y = 48, 128, 208, 288, 368
+(five heroines), 65, 161, 257, 353 (four) or 92, 212, 332 (fewer):
+
+* heroine *k*: frame 11 + 2*k* (+ 1 selected) at (335, y), and her level
+  as a frame number at (399, y + 30); hit box x 335–467, y to y + 61;
+* back: frame 21 (+ 1 selected) at (246, y), hit box x 246–306.
+
+Up/down move through the heroines and wrap, left jumps to back, right back
+to the last heroine; the wheel cycles through all. Confirm sets `w1` to
+the heroine number, or −1 for back. Mode 0 fades in like the map; mode 1
+reopens the same list without fading; mode 4 only draws the list into the
+staged scene and returns.
+
+### Staff roll (`staff_roll page`, `FD`, `StaffRoll_Page` `0x4029f0`)
+
+`SROLL.OBJ` stages each ending picture (`EDEnn` or `EDSnn`, `_P` with
+`u32`) and calls `staff_roll` 0–15. Page *n* waits until *n* × 13.3 s after
+page 0 started (`0x33f4` ms), then fades the picture in (code 99 when
+`Config17` = 0, else crossfade; speed −1). A click skips: from then on
+every page fades at speed 2 without waiting.
+
+### Choices (`choice_clear`, `choice_add value, seen, text`, `choice_run initial`)
+
+`Msg_AddChoice` (`0x408380`) lays out each text on one line; `seen` is
+an expression, in practice a flag set the last time that option was taken.
+`choice_run` (`0x408430`) centres a box: width = (widest text
++ 39) rounded down to 8, x = (800 − width) / 2, top y = (15 − *n*) × 20,
+one 40-pixel row per option, text at row offset 4 and centred on its own
+width. The selection starts on the option whose value equals `initial`
+(else the first).
+
+Each row is pre-drawn twice over the scene without the window:
+
+* selected: the background darkened to a quarter plus a tint, blue
+  (+0x80) for new options and green (+0x60) for seen ones, with text in
+  colour 7 (new) or 5 (seen) of the `01xx` table;
+* not selected: the background darkened to a quarter, text at half
+  brightness.
+
+With `Config17` on, the rows' top and bottom 8 lines fade with a gradient
+(tables at window `+0x2618` / `+0x2658`) instead of alternate dark lines.
+`Config20` moves the pointer onto the selection (right edge − 8, row
++ 32). The pointer, up/down and the wheel move the selection (wrapping);
+a click on it or Space/Enter picks it: `w1` = its value, the window is
+redrawn without the box. Scrolling the wheel up (or the menu's log item)
+opens the message log.
+
+### Message log (`MsgWin_Update` states 20000–0x4ee9)
+
+The window keeps the last 64 pages in a ring (`+0x334` newest). Waiting
+at a page, the wheel up opens the log (the wheel down skips to the next
+page). The log shows one page at a time over a darkened copy of the
+screen, with four 32 × 32 `.ICON` buttons at x 768: y 0 back 3 pages, 32
+back 1, 536 forward 1, 568 forward 3 (frames 4–7, highlighted 0–3).
+Up/down move one page, left/right three, the wheel one per notch. Confirm
+replays the page's voice when it has one whose character voice is on.
+Cancel (right button, Esc) closes the log.
+
+### Right-click menu and dialogs
+
+Cancel at a page opens the Win32 popup menu 101 (`0x40c8e0`; items
+greyed out as the state requires): ゲームに戻る (back to the game),
+記録の読み込み Alt+L (load, dialog 115), 記録の保存 Alt+S (save, dialog
+116), 環境設定 (settings, dialog 103 with tabs 111, 112 and the
+per-character tab 108), 未読部分まで送る Alt+N (skip to unread text),
+自動送り Alt+A (auto mode), メッセージを読み直す Alt+B (message log),
+グラフィックのみ表示 Alt+G (hide the window), タイトルに戻る (to the
+title), ゲームの終了 (quit). `name_dialog` is dialog 113 (family and given
+name and their readings, full-width, up to 6 characters); `load_dialog`
+is dialog 115. Dialog 125 is a flag debugger left in the build.
+
+## Save files (`SAVEDATA\SAVEDATAnn.DAT`)
+
+Written by `0x414f20`, read by `Save_ReadSlot` (`0x4150d0`); slot −1 is
+file 99, the automatic save.
+
+```text
++0x00  char[30]  "このFILEはSAVEデーターです。   " (Shift-JIS, constant)
++0x1E  u16       sum of the block's bytes
++0x20  u8[1536]  the variable snapshot (the last `checkpoint`)
+```
+
+The block is the saved variables in order: `f` bits (0x000–0x1FF), `b` /
+`c` bytes (0x200–0x3FF), `w` words (0x400–0x5FF). The current script name
+is in `b0`–`b15` and the pc to resume at in `b16`–`b19`, both set before
+the snapshot by `goto_script` and `checkpoint`. Check: `SAVEDATA99.DAT` as
+shipped (1 568 bytes) holds `ENDING.OBJ`, and its sum matches.
+
+The slot's label in `MAINSYS.INI` (`SaveTimeNN`) is
+`%04d年%02d月%02d日%02d時%02d分%02d秒%05d:%02d`: date and time, then the
+XOR of the block's bytes mod 60 posing as the seconds, the byte sum, and
+`b20` (🔶 shown in the dialog). A slot loads only when both checks match
+the label. `SaveTextNN` and `SaveName0NN`–`3NN` hold the text and the four
+names shown in the dialog.
+
+**Global flags.** Bytes 0x80–0x1FF of the block (`f1024`–`f4095`: CG
+unlocks, `f4000` "finished", …) are kept across saves: every slot read
+ORs them into a global copy, and every load ORs that copy back. Byte
+0x215 (`b21`) comes from the automatic save.
+
 ## Still to reverse
 
-- `.CANM` byte 9 and the frame timing; `.PCHR` script flags.
-- Save files (`Save_ReadSlot` `0x4150d0`: 0x1E-byte header, `u16`
-  checksum, then the variable block; bytes 0x80–0x200 are OR-merged
-  across slots) and the remaining `ConfigNN` meanings.
+- Which `ConfigNN` slot each settings-dialog control writes (dialogs
+  103–112).
+- The window frame and text shadow options; the waiting icon's frame
+  table (`0x42134c`).
