@@ -226,3 +226,59 @@ fn large_ponpon_every_sound_decodes() {
     }
     eprintln!("decoded {samples} ADP4 samples");
 }
+
+#[test]
+fn large_ponpon_every_script_parses() {
+    use overflow_lpp::Script;
+    use overflow_lpp::script::{Arg, Op, TextPart, Token, Value};
+
+    let Some(mut pack) = open("SCRIPT.DAT") else {
+        return;
+    };
+    let mut instructions = 0usize;
+    let mut texts = 0usize;
+    let mut invalid = Vec::new();
+    for entry in pack.entries().to_vec() {
+        let data = pack.read(&entry).unwrap();
+        let name = &entry.name;
+        let script = Script::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        instructions += script.instructions.len();
+        // Only sector padding follows the code.
+        assert!(data.len() - script.code_end() < 512, "{name}");
+        for ins in &script.instructions {
+            match &ins.op {
+                // The only invalid opcode sits where a jump leaves the code.
+                Op::Invalid(_) => {
+                    assert_eq!(ins.offset + ins.len, script.code_end(), "{name}");
+                    invalid.push(format!("{name}@{:x}", ins.offset));
+                }
+                Op::Nop(b) => panic!("{name}: nop {b:#x} at {:#x}", ins.offset),
+                Op::Eval(e) | Op::JumpIf { cond: e, .. } => {
+                    assert!(
+                        !e.0.iter().any(|t| matches!(t, Token::Ignored(_))),
+                        "{name}"
+                    );
+                }
+                Op::Command { args, .. } => {
+                    for arg in args {
+                        match arg {
+                            Arg::Value(Value::Missing(tag)) => {
+                                panic!("{name}: tag {tag:#x} at {:#x}", ins.offset)
+                            }
+                            Arg::Text(text) => {
+                                texts += 1;
+                                for part in &text.0 {
+                                    assert!(!matches!(part, TextPart::Raw(_)), "{name}: {ins}");
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    eprintln!("{instructions} instructions, {texts} texts, invalid at {invalid:?}");
+    assert_eq!(invalid, ["COM_COM1.OBJ@918"]);
+}

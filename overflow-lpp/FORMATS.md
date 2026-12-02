@@ -195,9 +195,146 @@ event:
 `vntools lpp extract --convert` writes them as format-0 Standard MIDI
 Files.
 
+## Scripts (`.OBJ`) ✅ (bytecode, commands; command meanings partly 🔶)
+
+Byte-coded programs with no header; execution starts at offset 0. This VM
+is unrelated to ADV2's `u32` instruction set. Interpreter: `Vm_Step`
+(`0x412160`, one instruction per call). Implementation: `src/script.rs`;
+all 241 scripts (124 132 instructions, 11 651 texts) parse
+(`tests/game_data.rs`), and `vntools lpp disasm` prints them.
+
+Since members are sector-padded, the code is found by following control
+flow from offset 0; what no path reaches is padding. One jump leaves the
+code: `COM_COM1.OBJ` `jf 0x918` targets the first padding byte (an opcode
+with no handler); it should never be taken.
+
+### Start-up and script calls
+
+`DEFINE.OBJ` runs first in its own frame (`0x408d00`…`0x408ea5`) until its
+`end`; it defines the 67 global subroutines the other scripts call with
+`gosub`. Then `TITLE.OBJ` (or `START.OBJ` on later loads,
+`Script_LoadTitleOrStart` `0x409710`) runs in frame 0. Frames are `0xCC`
+bytes at `0x427d38` (`+0` code, `+4` pc, `+8` subroutine depth, `+0x8C`
+return stack). `goto_script` (`F0`) replaces the current frame's code,
+`call_script` (`F1`) pushes a frame, and `end` (`00`) pops it
+(`0x409960`; at depth 0 it is a fatal error).
+
+### Encodings
+
+* **Number** (`Vm_ReadNumber`, `0x4128b0`): `0nnnnnnn` = 0–127, else
+  `1sLLvvvv` + `LL` bytes (big-endian), `s` = negative.
+* **Value argument** (`Vm_ReadValue`, `0x412bc0`): tag `44` + number, or
+  tag `04` + expression; another tag reads as 0 (never used).
+* **File name** (`Vm_ReadName`, `0x4096d0`): number *n*, then *n* bytes
+  XORed with `0x5A, 0x59, 0x58…`; the pack lookup adds the extension.
+* **Text** (`Vm_ReadText`, `0x409680`): number *n*, then *n*/2 `u16`
+  words XORed with `0x5A5A, 0x5A5B…`. Words (`Text_Layout`, `0x4069d0`;
+  *p* = low byte − 0x80):
+
+| Word | Meaning |
+|---|---|
+| `0000`–`00FF` | single-byte character |
+| `01xx` | font slot *p* (`MAINSYS.INI` `FontNameNN`) |
+| `02xx` | character spacing |
+| `03xx` | vertical offset |
+| `04xx` | pause after the previous character (*p* × 100) |
+| `05xx` | drawing effect |
+| `06xx`–`10xx` | insert name *p* (`[NameData]`; `{name 1}` is the hero) |
+| `11xx` *w* | character *w* of name *p* |
+| `1200`+ | Shift-JIS character, lead byte high |
+
+### Expressions (`Vm_EvalExpr`, `0x412550`)
+
+Postfix bytes ending with `00`: `40`–`43`, `08`, `09` + number push a
+variable; `44` + number pushes a constant; operators `20 +`, `21 -`,
+`22 *`, `23 /`, `24 &`, `25 |`, `26 ^`, `27 ||`, `28 &&`, `30 <`, `31 >`,
+`32 <=`, `33 >=`, `34 ==`, `35 !=` (comparisons give −1 or 0). Other bytes
+are skipped. The result is also written to `w0`.
+
+### Variables (`Vars_Init`, `0x412be0`)
+
+| Code | Prefix | Kind | Count | Saved |
+|---|---|---|---|---|
+| `40` | `f` | bit | 4 096 | yes |
+| `41` | `c` | `i8` | 512 (shared with `b`) | yes |
+| `42` | `b` | `u8` | 512 | yes |
+| `43` | `w` | `i16`, clamped on store | 256 | yes |
+| `08` | `t` | `u8` | 8 | no |
+| `09` | `u` | `u16` | 64 | no |
+
+`w0` holds the last expression result and `w1` the chosen option after
+`choice_run`; `w2`–`w15` read engine values (`w2` from `0x4194ad`, others
+−1). The first bytes of `b` hold the current script name (`0x40afe0`).
+
+### Instructions (`< 0x80`)
+
+| Op | Operands | Meaning |
+|---|---|---|
+| `00` | | `end`: return to the calling script |
+| `01` | *n* | jump to op + 1 + *n* |
+| `02` / `03` | *n*, expr | jump if non-zero / zero |
+| `04` | expr | evaluate |
+| `0A` | | return from a subroutine |
+| `12`–`15` | *v* | store `w0` into `f`/`c`/`b`/`w` *v* |
+| `52` | id, byte (1), *n* | define subroutine *id* at the next instruction; skip to op + 3 + *n* |
+| `53` | id | call subroutine *id* (global table `0x8c670c`) |
+| `54` | kind, start, count | clear variables |
+| `60`–`63` / `64`–`67` | *v* | set `f`/`c`/`b`/`w` *v* to 0 / 1 |
+
+Other opcodes below `0x80` are ignored by the engine (none appear).
+
+### Commands (`≥ 0x80`)
+
+Registered by `Game_RegisterCommands` (`0x408850`) into `0x8c690c`. `i` is a
+value, `n` a file name, `t` a text. Names with `?` are guesses.
+
+| Op | Name | Args | Handler | Notes |
+|---|---|---|---|---|
+| `80` | text | t | `0x4099b0` | append to the message buffer |
+| `81` | show_text | | `0x4099e0` | open the window if needed, show the page |
+| `82` / `83` | window_on / window_off | | `0x409a50` / `0x409a90` | |
+| `84` | speaker? | t | `0x409aa0` | |
+| `85` | clear_text? | | `0x409b20` | window off, then `0x408340` |
+| `86` | choice_add | i i t | `0x409b40` | value, enabled, label |
+| `87` | choice_run | i | `0x409b90` | result in `w1` (from usage) |
+| `88` | set_read? | i | `0x409bb0` | always the page's "already read" flag |
+| `89` | face? | n i | `0x409ad0` | |
+| `A0` | transition | i i | `0x409bd0` | effect, direction; loads `*.ALPF`/`ALPM` masks |
+| `A1` | load_cg | n | `0x409fb0` | `.CRGB` |
+| `A2` | load_bg | n | `0x40a2c0` | `.BGD` |
+| `A3` | load_char | i n | `0x40a410` | slot, `.CHAR` (`@` clears) |
+| `A4` | fill | i | `0x40a590` | fill the screen with a colour |
+| `A5` | play_pchr | n i i i i n | `0x40a5d0` | name, flags, x, y, repeat, `.ADP4` |
+| `A6` | shake? | i i i | `0x40a800` | |
+| `A7` | load_cg_variant | n i i | `0x40a100` | adds `_H`/`_P`/`_HP` |
+| `A8` | load_canm | i n | `0x40a840` | layer, `.CANM` |
+| `A9` | redraw | | `0x40a9c0` | compose the layers |
+| `AA` | canm_frame? | i i i i | `0x40ab60` | |
+| `AB` | layer_pos | i i i | `0x40abe0` | layer, x, y |
+| `C0` | play_music | n i | `0x40ac10` | `.SMFD`, loop |
+| `C1` | stop_music | | `0x40ad70` | |
+| `C2` | fade_music | i | `0x40ad90` | 0–4 → 1, 0.5, 2, 0.25, 4 s |
+| `C4` | play_voice | n i | `0x40ae10` | `.ADP4` |
+| `C5` | stop_voice | | `0x40af80` | |
+| `C6` | wait_voice? | i | `0x40afb0` | |
+| `C7` | voice_flag? | i | `0x40afd0` | |
+| `F0` | goto_script | n | `0x40afe0` | |
+| `F1` | call_script | n | `0x40b0e0` | |
+| `F2` | wait | i i | `0x40b1f0` | time, flags |
+| `F3` | dialog_71? | | `0x40b230` | modal dialog resource `0x71` |
+| `F4` | menu? | | `0x40b280` | |
+| `F5` | checkpoint | | `0x40b290` | snapshot variables and pc for saving |
+| `F6` | skip_flag? | i | `0x40b2d0` | |
+| `F7` | test_flag? | | `0x40b2f0` | sets `w1` |
+| `F8` | dialog_73? | | `0x40b320` | modal dialog resource `0x73` |
+| `F9` | to_title | i | `0x40b370` | 0 also resets the variables |
+| `FA` | op_fa? | i | `0x40b3d0` | |
+| `FB` | cg_mode | i | `0x40b3f0` | CG gallery (`0x4023a0`) |
+| `FC` / `FD` | op_fc? / op_fd? | i | `0x40b410` / `0x40b430` | |
+
 ## Still to reverse
 
-- Scripts: `.OBJ` bytecode, VM dispatch, engine functions.
+- What each `?` command and the `52` extra byte do (needed by VNRevival).
 - `.SMFD`: the buffer-filling routine, to confirm the event encoding.
 - `.CANM` byte 9 and the frame timing; `.PCHR` script flags.
 - Save files and `MAINSYS.INI` `ConfigNN` meanings.

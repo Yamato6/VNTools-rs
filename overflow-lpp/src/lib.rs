@@ -9,8 +9,10 @@
 pub mod audio;
 pub mod graphic;
 pub mod pack;
+pub mod script;
 pub mod smfd;
 
 pub use graphic::{Canm, FrameTable, Image, ImageError, P256, PixelFormat};
 pub use pack::{Entry, Pack, PackError};
+pub use script::Script;
 pub use smfd::Smfd;

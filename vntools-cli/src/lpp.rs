@@ -9,7 +9,7 @@ use overflow_lpp::graphic::{
     ALPF_SIZE, ICON_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH, decode_char, decode_gray, decode_prgb_frame,
     decode_screen_char, decode_screen_rgb,
 };
-use overflow_lpp::{Canm, Entry, FrameTable, Image, P256, Pack, Smfd, audio};
+use overflow_lpp::{Canm, Entry, FrameTable, Image, P256, Pack, Script, Smfd, audio};
 
 use crate::adv2::write_png;
 use crate::{safe_file_name, wav};
@@ -45,6 +45,17 @@ pub enum Command {
         #[arg(short, long)]
         convert: bool,
     },
+    /// Disassemble compiled scripts (.OBJ files, or every script in
+    /// SCRIPT.DAT).
+    Disasm {
+        /// .OBJ files, or a .DAT pack.
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+        /// Write one <name>.txt per script into this folder instead of
+        /// printing to the terminal.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -57,6 +68,7 @@ pub fn run(command: Command) -> Result<(), String> {
             filter,
             convert,
         } => extract(&pack, &output, filter.as_deref(), convert),
+        Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
     }
 }
 
@@ -259,6 +271,54 @@ fn convert_one(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
             format!("{name}.{}.png", picture.label)
         };
         write_png(&output.join(file), &picture.image, picture.position)?;
+    }
+    Ok(())
+}
+
+fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
+    let mut scripts: Vec<(String, Vec<u8>)> = Vec::new();
+    for input in inputs {
+        if extension(&input.to_string_lossy()) == "dat" {
+            let mut pack = open(input)?;
+            for entry in pack.entries().to_vec() {
+                let data = pack
+                    .read(&entry)
+                    .map_err(|e| format!("{}: {e}", entry.name))?;
+                scripts.push((entry.name.clone(), data));
+            }
+        } else {
+            let data = fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+            let name = input
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            scripts.push((name, data));
+        }
+    }
+    if let Some(dir) = output {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    for (name, data) in &scripts {
+        let script = Script::parse(data).map_err(|e| format!("{name}: {e}"))?;
+        let text = script.to_string();
+        match output {
+            Some(dir) => {
+                let safe = safe_file_name(name).ok_or_else(|| format!("unsafe name {name:?}"))?;
+                let target = dir.join(format!("{safe}.txt"));
+                fs::write(&target, text).map_err(|e| format!("{}: {e}", target.display()))?;
+            }
+            None => print!(
+                "; {name}
+{text}
+"
+            ),
+        }
+    }
+    if let Some(dir) = output {
+        println!(
+            "disassembled {} scripts to {}",
+            scripts.len(),
+            dir.display()
+        );
     }
     Ok(())
 }
