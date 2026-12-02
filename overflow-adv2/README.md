@@ -61,7 +61,8 @@ chunk (`x,y`).
 
 Translations are meant for [VNRevival](https://github.com/Yamato6/VNRevival),
 which loads them as a mod and shows them in place of the original text
-(the loader is the next step on VNRevival's side).
+(see [its manual](https://github.com/Yamato6/VNRevival/blob/main/docs/MANUAL.md#translations)
+for how to package and install one).
 Translations are never written back into `SCRIPT.DAT`, so they can use
 any character (`á`, `ñ`, `ü`...), not only Shift-JIS.
 
