@@ -276,7 +276,7 @@ are skipped. The result is also written to `w0`.
 | `04` | expr | evaluate |
 | `0A` | | return from a subroutine |
 | `12`–`15` | *v* | store `w0` into `f`/`c`/`b`/`w` *v* |
-| `52` | id, byte (1), *n* | define subroutine *id* at the next instruction; skip to op + 3 + *n* |
+| `52` | id, byte, *n* | define subroutine *id* at the next instruction; skip to op + 3 + *n*. The byte (always 1) is skipped |
 | `53` | id | call subroutine *id* (global table `0x8c670c`) |
 | `54` | kind, start, count | clear variables |
 | `60`–`63` / `64`–`67` | *v* | set `f`/`c`/`b`/`w` *v* to 0 / 1 |
@@ -286,55 +286,61 @@ Other opcodes below `0x80` are ignored by the engine (none appear).
 ### Commands (`≥ 0x80`)
 
 Registered by `Game_RegisterCommands` (`0x408850`) into `0x8c690c`. `i` is a
-value, `n` a file name, `t` a text. Names with `?` are guesses.
+value, `n` a file name, `t` a text. Meanings come from the handlers;
+"(usage)" marks what was confirmed only from how the scripts use them.
 
 | Op | Name | Args | Handler | Notes |
 |---|---|---|---|---|
-| `80` | text | t | `0x4099b0` | append to the message buffer |
-| `81` | show_text | | `0x4099e0` | open the window if needed, show the page |
+| `80` | text | t | `0x4099b0` | append to the page buffer |
+| `81` | show_text | | `0x4099e0` | open the window if needed, lay out and show the page (`0x408000`) |
 | `82` / `83` | window_on / window_off | | `0x409a50` / `0x409a90` | |
-| `84` | speaker? | t | `0x409aa0` | |
-| `85` | clear_text? | | `0x409b20` | window off, then `0x408340` |
-| `86` | choice_add | i i t | `0x409b40` | value, enabled, label |
-| `87` | choice_run | i | `0x409b90` | result in `w1` (from usage) |
-| `88` | set_read? | i | `0x409bb0` | always the page's "already read" flag |
-| `89` | face? | n i | `0x409ad0` | |
+| `84` | speaker | t | `0x409aa0` | name plate (`0x4082a0`, 32 chars max); `" "` clears it |
+| `85` | choice_clear | | `0x409b20` | window off, free the option list (`0x408340`) |
+| `86` | choice_add | i i t | `0x409b40` | value, enabled, label (`0x408380`) |
+| `87` | choice_run | i | `0x409b90` | the chosen value lands in `w1` (usage) |
+| `88` | read_flag | i | `0x409bb0` | the page was read before; enables skipping (`0x408750`) |
+| `89` | voice | n i | `0x409ad0` | `.ADP4` voice for the next page, with a flag (meaning unknown) |
 | `A0` | transition | i i | `0x409bd0` | effect, direction; loads `*.ALPF`/`ALPM` masks |
 | `A1` | load_cg | n | `0x409fb0` | `.CRGB` |
 | `A2` | load_bg | n | `0x40a2c0` | `.BGD` |
 | `A3` | load_char | i n | `0x40a410` | slot, `.CHAR` (`@` clears) |
-| `A4` | fill | i | `0x40a590` | fill the screen with a colour |
-| `A5` | play_pchr | n i i i i n | `0x40a5d0` | name, flags, x, y, repeat, `.ADP4` |
-| `A6` | shake? | i i i | `0x40a800` | |
+| `A4` | fill | i | `0x40a590` | fill the screen with a `0xRRGGBB` colour |
+| `A5` | play_pchr | n i i i i n | `0x40a5d0` | name, flags, x, y, repeat, `.ADP4` (`@` = none) |
+| `A6` | shake | i i i | `0x40a800` | dx, dy, count; alternates offsets every 125 ms |
 | `A7` | load_cg_variant | n i i | `0x40a100` | adds `_H`/`_P`/`_HP` |
 | `A8` | load_canm | i n | `0x40a840` | layer, `.CANM` |
 | `A9` | redraw | | `0x40a9c0` | compose the layers |
-| `AA` | canm_frame? | i i i i | `0x40ab60` | |
+| `AA` | canm_frame | i i i i | `0x40ab60` | target (0 = back buffer), layer, track kind, frame |
 | `AB` | layer_pos | i i i | `0x40abe0` | layer, x, y |
 | `C0` | play_music | n i | `0x40ac10` | `.SMFD`, loop |
 | `C1` | stop_music | | `0x40ad70` | |
 | `C2` | fade_music | i | `0x40ad90` | 0–4 → 1, 0.5, 2, 0.25, 4 s |
-| `C4` | play_voice | n i | `0x40ae10` | `.ADP4` |
+| `C4` | play_voice | n i | `0x40ae10` | `.ADP4` now |
 | `C5` | stop_voice | | `0x40af80` | |
-| `C6` | wait_voice? | i | `0x40afb0` | |
-| `C7` | voice_flag? | i | `0x40afd0` | |
+| `C6` | wait_voice | i | `0x40afb0` | wait for the sound to end (or a click) |
+| `C7` | voice_char? | i | `0x40afd0` | stored in each page's voice record; values 0–7 match the 8 per-character voice switches (`Config56`–`63`) |
 | `F0` | goto_script | n | `0x40afe0` | |
 | `F1` | call_script | n | `0x40b0e0` | |
-| `F2` | wait | i i | `0x40b1f0` | time, flags |
-| `F3` | dialog_71? | | `0x40b230` | modal dialog resource `0x71` |
-| `F4` | menu? | | `0x40b280` | |
-| `F5` | checkpoint | | `0x40b290` | snapshot variables and pc for saving |
-| `F6` | skip_flag? | i | `0x40b2d0` | |
-| `F7` | test_flag? | | `0x40b2f0` | sets `w1` |
-| `F8` | dialog_73? | | `0x40b320` | modal dialog resource `0x73` |
+| `F2` | wait | i i | `0x40b1f0` | milliseconds, flags (bit 0: no click skip, bit 7: until click) |
+| `F3` | name_dialog | | `0x40b230` | dialog `0x71`: the four `[NameData]` names |
+| `F4` | map | | `0x40b280` | map screen (`PACKMAP.PRGB`); choice in `w1` |
+| `F5` | checkpoint | | `0x40b290` | snapshot variables and pc; saves resume after it |
+| `F6` | allow_save | i | `0x40b2d0` | enables the save/load menu entries (dialogs `0x73`/`0x74`) |
+| `F7` | has_saves | | `0x40b2f0` | `w1` = −1 if a save slot is in use |
+| `F8` | load_dialog | | `0x40b320` | dialog `0x73` |
 | `F9` | to_title | i | `0x40b370` | 0 also resets the variables |
-| `FA` | op_fa? | i | `0x40b3d0` | |
+| `FA` | heart_menu | i | `0x40b3d0` | heroine screen (`PACKHART.PRGB`, flags `f90`–`f94`) |
 | `FB` | cg_mode | i | `0x40b3f0` | CG gallery (`0x4023a0`) |
-| `FC` / `FD` | op_fc? / op_fd? | i | `0x40b410` / `0x40b430` | |
+| `FC` | title_menu | i | `0x40b410` | `TITLEPACK.PRGB` |
+| `FD` | staff_roll | i | `0x40b430` | staff roll page *n* (`SROLL.OBJ`) |
+
+Loading a save (`0x4097b0`) reads the script name from `b0`–`b15` and the
+pc from bytes 16–19 of `b`, and refuses it unless the byte before that pc
+is `F5`: games always resume right after a `checkpoint`.
 
 ## Still to reverse
 
-- What each `?` command and the `52` extra byte do (needed by VNRevival).
+- The flag argument of `voice`; confirm `voice_char?`.
 - `.SMFD`: the buffer-filling routine, to confirm the event encoding.
 - `.CANM` byte 9 and the frame timing; `.PCHR` script flags.
 - Save files and `MAINSYS.INI` `ConfigNN` meanings.
