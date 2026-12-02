@@ -250,16 +250,22 @@ pub enum TextPart {
     Char(char),
     /// A word that is not valid Shift-JIS.
     Raw(u16),
-    /// `01xx`: font slot (`MAINSYS.INI` `FontNameNN`).
+    /// `01xx`: a per-character value kept in each glyph record (byte 7,
+    /// from `+0x700`); its use at draw time is not reversed yet (🔶). The
+    /// markup still calls it `font`.
     Font(i32),
-    /// `02xx`: character spacing.
+    /// `02xx`: character size (`+0x6f4`, the GDI font height): 0 = 28 px,
+    /// 1..=50 grow towards 56 px, negatives shrink. The markup still calls
+    /// it `spacing`.
     Spacing(i32),
-    /// `03xx`: vertical offset.
+    /// `03xx`: a per-character value kept in each glyph record (`+0xc`,
+    /// from `+0x6fc`), probably a vertical offset (🔶).
     Offset(i32),
     /// `04xx`: pause after the previous character, in 100 ms units; a
     /// positive value also marks it.
     Pause(i32),
-    /// `05xx`: drawing effect.
+    /// `05xx`: font slot (`+0x704`): `MAINSYS.INI` `FontNameNN`, its weight
+    /// and colour. The markup still calls it `effect`.
     Effect(i32),
     /// `06xx..=10xx`: insert a name (`MAINSYS.INI` `[NameData]`).
     Name(i32),
@@ -519,7 +525,7 @@ pub const COMMANDS: &[CommandInfo] = commands![
     (0xC4, "play_voice", 0x40ae10, "ni"),
     (0xC5, "stop_voice", 0x40af80, ""),
     (0xC6, "wait_voice", 0x40afb0, "i"),
-    (0xC7, "voice_char?", 0x40afd0, "i"),
+    (0xC7, "voice_char", 0x40afd0, "i"),
     (0xF0, "goto_script", 0x40afe0, "n"),
     (0xF1, "call_script", 0x40b0e0, "n"),
     (0xF2, "wait", 0x40b1f0, "ii"),

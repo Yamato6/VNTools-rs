@@ -1,23 +1,28 @@
 //! `.SMFD` music: a compact MIDI event stream the engine feeds to
 //! `midiStream*` (`GCMidi`, play at `0x4159f0`).
 //!
-//! Confirmed in `MAIN.EXE`: the first `u16` is the time division
-//! (`midiStreamProperty(MIDIPROP_TIMEDIV)`), the initial tempo is 500 000
-//! µs per quarter note, and the stream starts right after the `u16`.
-//!
-//! Inferred from the data (all 15 files parse to the end marker with no
-//! leftover bytes before the sector padding; the routine that fills the
-//! stream buffers has not been located yet):
+//! Confirmed in `MAIN.EXE` (`GCMidi_Play` `0x4159f0`, buffer filler
+//! `GCMidi_FillBuffer` `0x415ed0`, called from the `MOM_DONE` callback
+//! `GCMidi_OnBufferDone` `0x415e50`):
 //!
 //! ```text
-//! u16  division (480 in every file)
+//! u16  division (MIDIPROP_TIMEDIV; 480 in every file); initial tempo
+//!      500 000 µs per quarter note (MIDIPROP_TEMPO)
 //! events:
 //!   delta   1 byte 0nnnnnnn, or 2 bytes 1nnnnnnn nnnnnnnn (big-endian, 15 bits)
 //!   status  always present (no running status)
-//!   8n-En   channel message, 2 data bytes (1 for Cn and Dn)
-//!   F1      tempo: 3 bytes, big-endian µs per quarter note
-//!   FF      end of the track
+//!   80-BF   channel message, 2 data bytes
+//!   C0-DF   channel message, 1 data byte
+//!   E0-EF   channel message, 2 data bytes
+//!   F0      nothing; its delta is added to the next event's (never used)
+//!   F1      tempo: 1 high byte, then a little-endian u16 (MEVT_TEMPO)
+//!   F2-FF   end of the track: with looping, play again from the first
+//!           event (the end's delta is dropped); else stop
 //! ```
+//!
+//! On every start (not on loops) the engine sends GM System On
+//! (`F0 7E 7F 09 01 F7`) before the first event. Volume and fades go
+//! through `midiOutSetVolume` (`GCMidi_StartFade` `0x415cf0`).
 
 use thiserror::Error;
 
@@ -29,6 +34,9 @@ pub enum SmfdError {
     #[error("unexpected byte {byte:#04x} where a status byte belongs at {at:#x}")]
     BadStatus { byte: u8, at: usize },
 }
+
+/// GM System On, sent by the engine before the first event of a song.
+pub const GM_SYSTEM_ON: [u8; 6] = [0xF0, 0x7E, 0x7F, 0x09, 0x01, 0xF7];
 
 /// One event of the stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +82,8 @@ impl Smfd {
         let division = u16::from_le_bytes([byte(0)?, byte(1)?]);
         let mut pos = 2;
         let mut events = Vec::new();
+        // Ticks carried over from `F0` events.
+        let mut carry = 0u32;
         loop {
             let first = byte(pos)?;
             pos += 1;
@@ -83,7 +93,7 @@ impl Smfd {
                 let lo = byte(pos)?;
                 pos += 1;
                 u32::from(first & 0x7F) << 8 | u32::from(lo)
-            };
+            } + std::mem::take(&mut carry);
             let status = byte(pos)?;
             let at = pos;
             pos += 1;
@@ -96,12 +106,17 @@ impl Smfd {
                     }
                     Event::Channel { status, data }
                 }
-                0xF1 => {
-                    let tempo = u32::from_be_bytes([0, byte(pos)?, byte(pos + 1)?, byte(pos + 2)?]);
-                    pos += 3;
-                    Event::Tempo(tempo)
+                0xF0 => {
+                    carry = delta;
+                    continue;
                 }
-                0xFF => {
+                0xF1 => {
+                    let high = u32::from(byte(pos)?);
+                    let low = u32::from(u16::from_le_bytes([byte(pos + 1)?, byte(pos + 2)?]));
+                    pos += 3;
+                    Event::Tempo(high << 16 | low)
+                }
+                0xF2..=0xFF => {
                     return Ok(Self {
                         division,
                         events,
@@ -169,7 +184,7 @@ mod tests {
 
     const SAMPLE: &[u8] = &[
         0xE0, 0x01, // division 480
-        0x00, 0xF1, 0x06, 0x11, 0xC8, // tempo
+        0x00, 0xF1, 0x06, 0xC8, 0x11, // tempo 0x0611C8: high byte, then u16 LE
         0x00, 0xC0, 0x03, // program change
         0x81, 0x79, 0x90, 0x3C, 0x64, // delta 0x179, note on
         0x10, 0xFF, // end after 16 ticks
@@ -225,15 +240,27 @@ mod tests {
     }
 
     #[test]
+    fn f0_carries_its_delta_and_any_f2_to_ff_ends() {
+        let smfd = Smfd::parse(&[0xE0, 0x01, 0x05, 0xF0, 0x03, 0xC0, 0x01, 0x07, 0xF7]).unwrap();
+        assert_eq!(
+            smfd.events,
+            vec![TimedEvent {
+                delta: 8,
+                event: Event::Channel {
+                    status: 0xC0,
+                    data: [1, 0]
+                }
+            }]
+        );
+        assert_eq!(smfd.end_delta, 7);
+    }
+
+    #[test]
     fn rejects_bad_streams() {
         assert_eq!(Smfd::parse(&[0xE0]), Err(SmfdError::Truncated(1)));
         assert!(matches!(
             Smfd::parse(&[0xE0, 0x01, 0x00, 0x40]),
             Err(SmfdError::BadStatus { byte: 0x40, .. })
-        ));
-        assert!(matches!(
-            Smfd::parse(&[0xE0, 0x01, 0x00, 0xF0]),
-            Err(SmfdError::BadStatus { byte: 0xF0, .. })
         ));
         assert_eq!(
             Smfd::parse(&[0xE0, 0x01, 0x00, 0x90, 0x3C]),

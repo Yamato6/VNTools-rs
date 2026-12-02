@@ -220,6 +220,18 @@ fn large_ponpon_every_sound_decodes() {
                 // Only sector padding follows the end marker.
                 assert!(data.len() - smfd.end < 512, "{}", entry.name);
                 assert!(!smfd.to_smf().is_empty());
+                // Tempos are whole BPM values (up to µs rounding) with the engine's byte order
+                // (high byte, then a little-endian u16), except in TM015.
+                for timed in &smfd.events {
+                    if let overflow_lpp::smfd::Event::Tempo(us) = timed.event {
+                        let bpm = 60_000_000.0 / f64::from(us);
+                        assert!(
+                            entry.name == "TM015.SMFD" || (bpm - bpm.round()).abs() < 0.05,
+                            "{}: {bpm} BPM",
+                            entry.name
+                        );
+                    }
+                }
             }
             other => panic!("unexpected extension {other}"),
         }
@@ -325,4 +337,24 @@ fn large_ponpon_text_exports_and_applies() {
     eprintln!("{messages} texts, {with_speaker} with a speaker");
     assert_eq!((total, applied), (messages, messages));
     assert_eq!(messages, 11_605);
+}
+
+#[test]
+fn large_ponpon_mainsys_ini_reads() {
+    use overflow_lpp::ini::MainSys;
+
+    let Some(dir) = std::env::var_os("LPP_GAME_DIR") else {
+        eprintln!("LPP_GAME_DIR not set, skipping MAINSYS.INI");
+        return;
+    };
+    let data = std::fs::read(PathBuf::from(dir).join("MAINSYS.INI")).unwrap();
+    let ini = MainSys::parse(&data);
+    assert_eq!(ini.names.len(), 4);
+    assert!(ini.names.iter().all(|n| !n.is_empty()), "{:?}", ini.names);
+    assert_eq!(ini.fonts.len(), 21);
+    assert!(ini.fonts.iter().all(|f| (400..=700).contains(&f.weight)));
+    assert_eq!(ini.saves.len(), 20);
+    // Per-character voice switches, on in a fresh install.
+    assert!(ini.config[56..64].iter().all(|&v| v == 1));
+    eprintln!("names {:?}, config {:?}", ini.names, &ini.config[..]);
 }

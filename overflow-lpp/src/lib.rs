@@ -8,7 +8,9 @@
 
 pub mod audio;
 pub mod graphic;
+pub mod ini;
 pub mod pack;
+pub mod refs;
 pub mod script;
 pub mod smfd;
 pub mod text;

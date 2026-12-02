@@ -10,10 +10,11 @@ sound codecs are the same, and this crate reuses them from `overflow-adv2`.
 | `.DAT` packs (`GRAPHIC`, `SCRIPT`, `SOUND`) | ✅ read, list, extract |
 | Images (`.CRGB`, `.BGD`, `.CHAR`, `.PCHR`, `.ICON`, `.CANM`, `.PRGB`, `.P256`, `.ALPF`, `.ALPM`) | ✅ decode, export to PNG |
 | Voices and sound effects (`.ADP4`) | ✅ decode, export to WAV |
-| Music (`.SMFD`) | 🔶 parse, export to MIDI (event encoding inferred from the data) |
-| Scripts (`.OBJ`) | ✅ parse, disassemble; 42 of 43 engine commands named |
+| Music (`.SMFD`) | ✅ parse, export to MIDI |
+| Scripts (`.OBJ`) | ✅ parse, disassemble, census; all 43 engine commands named |
 | Script text | ✅ export to PO for translation, check and apply translations |
-| Save files, `MAINSYS.INI` | ❓ not yet |
+| `MAINSYS.INI` | ✅ read (settings, default names, fonts, save labels) |
+| Save files | ❓ not yet |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -27,6 +28,7 @@ vntools lpp extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --conve
 vntools lpp extract "<game>/PACK/SOUND.DAT" --output extracted/sound --convert
 vntools lpp disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools lpp disasm  extracted/script/START.OBJ
+vntools lpp census  "<game>"
 vntools lpp text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools lpp text check  "<game>/PACK/SCRIPT.DAT" po
 ```
@@ -98,6 +100,12 @@ Rules:
 * Empty and *fuzzy* (needs review) translations are not used; the game
   shows the original text for them.
 
+`census` reads the three packs of a game folder and prints how often each
+instruction and engine command is used, the values each command argument
+takes, every asset a script names that is missing from its pack, and the
+members no script names (the engine itself opens some of those, such as
+menu pictures and transition masks).
+
 ## Library
 
 ```rust
@@ -119,7 +127,8 @@ for instruction in &script.instructions {
 Modules: `pack` (archive and name keys), `graphic` (`decode_screen_rgb`,
 `decode_screen_char`, `FrameTable`, `decode_prgb_frame`, `P256`, `Canm`),
 `audio` (`decode_adp4`, `SAMPLE_RATE`), `smfd` (`Smfd::parse`,
-`Smfd::to_smf`), `script` (`Script::parse`, `COMMANDS`, `Text::markup`,
+`Smfd::to_smf`), `ini` (`MainSys::parse`), `refs` (`asset_refs`: the
+members a script asks for), `script` (`Script::parse`, `COMMANDS`, `Text::markup`,
 `Text::from_markup`) and `text` (`Speakers`, `analyze`, `export`,
 `Translation::load_dir`, `Translation::apply`).
 

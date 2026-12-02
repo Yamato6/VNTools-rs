@@ -9,6 +9,8 @@ use overflow_lpp::graphic::{
     ALPF_SIZE, ICON_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH, decode_char, decode_gray, decode_prgb_frame,
     decode_screen_char, decode_screen_rgb,
 };
+use overflow_lpp::refs::{self, PackKind};
+use overflow_lpp::script::{Arg, Op, Value, command};
 use overflow_lpp::text::{self, Speakers, Translation};
 use overflow_lpp::{Canm, Entry, FrameTable, Image, P256, Pack, Script, Smfd, audio};
 
@@ -57,6 +59,15 @@ pub enum Command {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Count how the scripts use each command and argument value, and
+    /// check the assets they name: missing members and never-used ones.
+    Census {
+        /// The game folder (the one that contains PACK\).
+        game: PathBuf,
+        /// How many distinct values to show per argument.
+        #[arg(short, long, default_value_t = 12)]
+        values: usize,
+    },
     /// Export the scripts' text for translation, or check a translation.
     #[command(subcommand)]
     Text(TextCommand),
@@ -100,6 +111,7 @@ pub fn run(command: Command) -> Result<(), String> {
             convert,
         } => extract(&pack, &output, filter.as_deref(), convert),
         Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
+        Command::Census { game, values } => census(&game, values),
         Command::Text(TextCommand::Export {
             pack,
             output,
@@ -433,6 +445,168 @@ fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
             scripts.len(),
             dir.display()
         );
+    }
+    Ok(())
+}
+
+/// The name an instruction is counted under.
+fn op_name(op: &Op) -> String {
+    match op {
+        Op::End => "end".into(),
+        Op::Jump { .. } => "jmp".into(),
+        Op::JumpIf { when: true, .. } => "jt".into(),
+        Op::JumpIf { when: false, .. } => "jf".into(),
+        Op::Eval(_) => "eval".into(),
+        Op::Return => "ret".into(),
+        Op::Store(_) => "store".into(),
+        Op::Sub { .. } => "sub".into(),
+        Op::Gosub(_) => "gosub".into(),
+        Op::Clear { .. } => "clear".into(),
+        Op::Set { .. } => "set".into(),
+        Op::Command { code, .. } => {
+            command(*code).map_or_else(|| format!("cmd_{code:02x}"), |c| c.name.to_string())
+        }
+        Op::Nop(b) => format!("nop_{b:02x}"),
+        Op::Invalid(b) => format!("invalid_{b:02x}"),
+    }
+}
+
+fn census(game: &Path, max_values: usize) -> Result<(), String> {
+    let pack_path = |kind: PackKind| game.join("PACK").join(kind.file_name());
+    let scripts = read_scripts(&pack_path(PackKind::Script))?;
+
+    // Instruction counts, and the values each command argument takes.
+    let mut ops: BTreeMap<String, usize> = BTreeMap::new();
+    let mut values: BTreeMap<(String, usize), BTreeMap<String, usize>> = BTreeMap::new();
+    for (_, script) in &scripts {
+        for instruction in &script.instructions {
+            let name = op_name(&instruction.op);
+            *ops.entry(name.clone()).or_default() += 1;
+            if let Op::Command { args, .. } = &instruction.op {
+                for (i, arg) in args.iter().enumerate() {
+                    let shown = match arg {
+                        Arg::Value(Value::Imm(n)) => n.to_string(),
+                        Arg::Value(v) => format!("{v}"),
+                        Arg::Name(_) => "<name>".into(),
+                        Arg::Text(_) => "<text>".into(),
+                    };
+                    *values
+                        .entry((name.clone(), i))
+                        .or_default()
+                        .entry(shown)
+                        .or_default() += 1;
+                }
+            }
+        }
+    }
+    let mut by_count: Vec<_> = ops.into_iter().collect();
+    by_count.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    println!("instructions ({} scripts):", scripts.len());
+    for (name, count) in &by_count {
+        println!("  {count:>7} {name}");
+    }
+    for info in overflow_lpp::script::COMMANDS {
+        if !by_count.iter().any(|(n, _)| n == info.name) {
+            println!("  {:>7} {} (never used)", 0, info.name);
+        }
+    }
+
+    println!("argument values:");
+    for ((name, i), seen) in &values {
+        if seen.len() == 1 && seen.contains_key("<text>") {
+            continue;
+        }
+        let mut seen: Vec<_> = seen.iter().collect();
+        seen.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        let shown: Vec<String> = seen
+            .iter()
+            .take(max_values)
+            .map(|(v, n)| format!("{v} x{n}"))
+            .collect();
+        let more = seen.len().saturating_sub(max_values);
+        let more = if more > 0 {
+            format!(", +{more} more")
+        } else {
+            String::new()
+        };
+        println!("  {name} #{i}: {}{more}", shown.join(", "));
+    }
+
+    // Assets: what scripts name against what the packs hold.
+    let mut packs = BTreeMap::new();
+    for kind in [PackKind::Script, PackKind::Graphic, PackKind::Sound] {
+        packs.insert(kind, open(&pack_path(kind))?);
+    }
+    let mut used: BTreeMap<PackKind, std::collections::BTreeSet<String>> = BTreeMap::new();
+    let mut missing: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut total = 0;
+    for (script_name, script) in &scripts {
+        for r in refs::asset_refs(script) {
+            total += 1;
+            match packs[&r.pack].find(&r.member) {
+                Some(entry) => {
+                    used.entry(r.pack).or_default().insert(entry.name.clone());
+                }
+                None => missing
+                    .entry(format!("{} {}", r.pack.file_name(), r.member))
+                    .or_default()
+                    .push(format!("{script_name}:{:#x}", r.offset)),
+            }
+        }
+    }
+    // Scripts the engine opens by itself (FORMATS.md, start-up).
+    for name in ["DEFINE.OBJ", "TITLE.OBJ", "START.OBJ"] {
+        used.entry(PackKind::Script)
+            .or_default()
+            .insert(name.into());
+    }
+    println!(
+        "asset references: {total}, missing members: {}",
+        missing.len()
+    );
+    for (member, sites) in &missing {
+        let more = sites.len().saturating_sub(3);
+        let more = if more > 0 {
+            format!(" +{more}")
+        } else {
+            String::new()
+        };
+        println!(
+            "  missing {member} ({}{more})",
+            sites[..sites.len().min(3)].join(", ")
+        );
+    }
+    println!("members never named by a script (the engine may still open them):");
+    for (kind, pack) in &packs {
+        let unused: Vec<&str> = pack
+            .entries()
+            .iter()
+            .map(|e| e.name.as_str())
+            .filter(|n| !used.get(kind).is_some_and(|u| u.contains(*n)))
+            .collect();
+        let mut by_ext: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        for name in unused {
+            by_ext.entry(extension(name)).or_default().push(name);
+        }
+        for (ext, names) in by_ext {
+            let shown = names
+                .iter()
+                .take(max_values)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let more = names.len().saturating_sub(max_values);
+            let more = if more > 0 {
+                format!(" +{more} more")
+            } else {
+                String::new()
+            };
+            println!(
+                "  {} .{ext} {}: {shown}{more}",
+                kind.file_name(),
+                names.len()
+            );
+        }
     }
     Ok(())
 }

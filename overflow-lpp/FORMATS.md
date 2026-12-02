@@ -27,6 +27,41 @@ The registry key `HKCU\Software\Overflow\L_PONPON` value `InstallTYPE`
 selects where `GRAPHIC.DAT` and `SOUND.DAT` are read from (1 = hard disk,
 2 = CD path) ✅ (`WinMainBody`, `0x413260`).
 
+## `MAINSYS.INI` ✅
+
+Read by `Ini_LoadMainSys` (`0x413a30`), Shift-JIS; `src/ini.rs` follows it.
+
+* `[ConfigData]`: `ConfigNN` goes to `u16` slot NN of the config block
+  (`*0x8ebea8`). Only the slots of five groups are read: `BaseMax1`
+  slots from 0, `BaseMax2` from 16, `BaseMax3` from 32, `BaseMax4` from 48,
+  `BaseMax5` from 56. `Config33` is read on its own (default 1).
+* `[NameData]` `Max`, `NameNN`: 32-byte buffers. Shipped: `伊能`, `歩`,
+  `いのう`, `あゆむ` (the hero's family name, given name, and readings).
+* `[FontData]` `Max`, `FontNameNN`, `FontSizeNN` (default 400; a GDI weight),
+  `FontColorNN` (default `00FFFFFF`; hex digits 2–7, parsed without checks).
+* `[SoundDevice]` `WaveDevice`, `MidiDevice`.
+* `[SaveData]` `DataMax`, then per slot `SaveTimeNN`, `SaveTextNN`,
+  `SaveName0NN`–`SaveName3NN` (the four names when saved), and
+  `SaveTime99` for the automatic slot.
+
+`ConfigNN` slots with a known effect (from the code that reads them; the
+others are options of the original settings dialog):
+
+| Slot | Shipped | Read by | Meaning |
+|---|---|---|---|
+| 03 | 1 | `MsgWin_Update` | auto mode waits for the voice to end (0 = do not wait) |
+| 04 | 3 | `Cmd_Transition`, `0x4010f0`, `0x402ff0` | effect speed: durations use 3 − value steps; 0 skips effects |
+| 05 | 0 | `0x40e7c0`, `0x4147e0` | 🔶 full screen (toggled with Alt+Enter) |
+| 17 | 1 | `0x406d00`, `0x4072c0` … | 🔶 message window option (read by the window drawing code) |
+| 20 | 1 | `MsgWin_Update` | 🔶 move the mouse pointer onto the choices |
+| 21 | 192 | `MsgWin_Update`, `Cmd_PlayAdp4`, `Cmd_PlayPchr` | voice volume (0 = off; × 0x101 for `waveOutSetVolume`) |
+| 22 | 192 | `MsgWin_Update` | volume of voices flagged by `voice` (sound effects) |
+| 23 | 160 | `Cmd_PlaySmfd`, `0x408fb0` | music volume (0 = no music) |
+| 56–63 | 1 | `MsgWin_Update` | voice on/off for characters 2–9 (`voice_char`) |
+
+The text speed is not a setting: the base delay per glyph is 80 ms
+(`+0x750`, set in the window constructor `0x4047e0`), scaled by `03xx`.
+
 ## Pack archives (`*.DAT`) ✅
 
 `GCPackFileIndex::OpenPackFile` (`0x4178f0`) reads word 0, then loads
@@ -173,24 +208,48 @@ Voices and effects both live in `SOUND.DAT` (4 385 files); all decode.
 The player also flags each 2 205-sample block as loud (|sample| > 64) for
 lip-sync (`0x418060`).
 
-### `.SMFD` 🔶
+### `.SMFD` ✅
 
 MIDI music for `GCMidi` (`GCMidi_Play`, `0x4159f0`; `Cmd_PlaySmfd`,
-`0x40ac10`, with a loop flag). Confirmed: the first `u16` is the time
-division (`MIDIPROP_TIMEDIV`), the starting tempo is 500 000 µs, and the
-event data starts right after it. The routine that fills the stream
-buffers has not been found (it runs from the window callback), so the event
-encoding is inferred; all 15 files parse exactly to the end marker:
+`0x40ac10`). `GCMidi_Play` sets the time division from the first `u16`
+(`MIDIPROP_TIMEDIV`) and the tempo to 500 000 µs, then queues two
+0x2000-byte stream buffers; `GCMidi_FillBuffer` (`0x415ed0`) refills one
+each time the `MOM_DONE` callback `GCMidi_OnBufferDone` (`0x415e50`)
+returns it. Both are reached only through the callback pointer, so
+Ghidra's auto-analysis misses them (`re/ghidra/LppDefineCommands.java`
+defines them).
 
 ```text
 u16 division                 480 in every file
 event:
   delta    0nnnnnnn, or 1nnnnnnn nnnnnnnn (15 bits, big-endian)
   status   always present (no running status)
-  8n..En   channel message: 2 data bytes (1 for Cn, Dn)
-  F1       tempo, 3 bytes big-endian µs per quarter note
-  FF       end of track; sector padding follows
+  80..BF   channel message, 2 data bytes
+  C0..DF   channel message, 1 data byte
+  E0..EF   channel message, 2 data bytes
+  F0       no data; its delta is added to the next event (never used)
+  F1       tempo (MEVT_TEMPO): 1 high byte, then a little-endian u16
+  F2..FF   end of track (the files use FF); sector padding follows
 ```
+
+The tempo byte order gives round values in every file (135, 90, 152 BPM
+…); reading it big-endian, as this crate did before, gave 150.8, 90.6,
+133.9.
+
+Playback details from the same functions:
+
+* On each start the filler first sends GM System On (`F0 7E 7F 09 01 F7`,
+  a 6-byte `MEVT_LONGMSG`).
+* At the end marker, with the loop flag set (`play_music`'s second
+  argument), reading restarts at the first event and the end's delta is
+  dropped; otherwise the stream stops.
+* `play_music` with the name that is already playing does nothing; with
+  music turned off in the settings (`+0x2e` of the config block) it does
+  nothing either.
+* Volume and fades use `midiOutSetVolume`. `GCMidi_StartFade` (`0x415cf0`)
+  fades out over 1 000, 2 000, 4 000, 500 or 250 ms for codes 0, 1, 2, −1,
+  −2; `GCMidi_StepFade` (`0x415da0`) lowers the volume linearly and stops
+  at 0.
 
 `vntools lpp extract --convert` writes them as format-0 Standard MIDI
 Files.
@@ -229,19 +288,57 @@ return stack). `goto_script` (`F0`) replaces the current frame's code,
   XORed with `0x5A, 0x59, 0x58…`; the pack lookup adds the extension.
 * **Text** (`Vm_ReadText`, `0x409680`): number *n*, then *n*/2 `u16`
   words XORed with `0x5A5A, 0x5A5B…`. Words (`Text_Layout`, `0x4069d0`;
-  *p* = low byte − 0x80):
+  *p* = low byte − 0x80; markup names as written by `vntools`):
 
-| Word | Meaning |
-|---|---|
-| `0000`–`00FF` | single-byte character |
-| `01xx` | font slot *p* (`MAINSYS.INI` `FontNameNN`) |
-| `02xx` | character spacing |
-| `03xx` | vertical offset |
-| `04xx` | pause after the previous character (*p* × 100) |
-| `05xx` | drawing effect |
-| `06xx`–`10xx` | insert name *p* (`[NameData]`; `{name 1}` is the hero) |
-| `11xx` *w* | character *w* of name *p* |
-| `1200`+ | Shift-JIS character, lead byte high |
+| Word | Markup | Meaning |
+|---|---|---|
+| `0000`–`00FF` | | single-byte character |
+| `01xx` | `{font p}` | ✅ colour: the glyph is drawn in `FontColorNN` *p* (byte 7, from `+0x700`) |
+| `02xx` | `{spacing p}` | ✅ character size, the GDI font height (`+0x6f4`): 0 → 28 px; 1…50 → 28·(50+p)/50; > 50 → 28·p/25; −50…−1 → 28·(100+p)/100; < −50 → 700/−p |
+| `03xx` | `{offset p}` | ✅ typing speed of the following glyphs (`+0xc`, from `+0x6fc`): delay per glyph = base · 100 / (100 − 9*p*) for *p* < 0, base · (100 + 9*p*) / 100 for *p* > 0 |
+| `04xx` | `{pause p}` | ✅ writes *|p|* × 100 into the previous glyph's `+0xc`. *p* > 0 also sets bit 7 of its byte 15: a pause of *p* × 100 ms after it. *p* < 0 only changes that glyph's speed value (as `03xx` would) |
+| `05xx` | `{effect p}` | ✅ font slot (`+0x704`): `MAINSYS.INI` `FontNameNN`, `FontSizeNN` (a weight) and `FontColorNN` |
+| `06xx`–`10xx` | `{name p}` | ✅ insert name *p* (up to 16 characters; table `0x8c7bf0`, 16 `u16` per name); `{name 1}` is the hero |
+| `11xx` *w* | `{namechar p w}` | ✅ character *w* of name *p* (nothing if it is 0) |
+| `1200`+ | | Shift-JIS character, lead byte high |
+
+  Each character becomes a 16-byte glyph record (`0x406740`): advance
+  width (byte 4, from `0x416480`), size (byte 5), byte 7 (`01xx`), the
+  character (`+8`), signed size (`+0xa`), `03xx` (`+0xc`), font slot
+  (`+0xe`), flags (byte 15: bit 0 = last glyph, bit 1 = line end, bit 7 =
+  pause). The font is recreated when the size or slot changes.
+
+  The message window is a state machine, `MsgWin_Update` (`0x404a10`,
+  state at `+8`):
+
+  * State 0 (page start) stores the page's voice record: the `voice`
+    name, its flag, and the current `voice_char` value. The voice is
+    loaded and played when the flag is set, or when the `voice_char`
+    value *k* is 2–9 and `Config(54+k)` (`Config56`–`Config63`) is on.
+    Volume: `Config22` for flagged voices, `Config21` otherwise (× 0x101
+    for `waveOutSetVolume`). So the `voice` flag means "always play" (the
+    10 uses are sound effects such as `SE904`), and `voice_char` 0–1
+    (narration, the hero) is never voiced without it.
+  * State `0x5a` draws the speaker name: font slot 8, size 28, from
+    x = 48, in `FontColor08`.
+  * State 200 draws one glyph at (`+0`, `+2` + line y) in the colour of
+    its byte 7, then waits the glyph's delay (`+0x750` base, scaled by
+    `+0xc` as above) before the next one. Skipping (`0x4255cf`, `0x4255d1`
+    with the read flag, a click) draws without waiting.
+  * A glyph with bit 1 (line end) moves down by its line height + 4; if
+    the next line would pass y = 128 the page is full: state 300 waits for
+    a click (wait icon frame 3, or 7 in auto mode), then clears the area
+    and continues.
+  * Bit 0 (last glyph) leads to state 1000/`0x3e9`: the page-end wait,
+    with the icon animated over frames `0x42134c` (5 frames, 100 ms each;
+    +4 in auto mode). Auto mode (`+0x747`) moves on after `+0x74c` ms
+    (half of it for a full page).
+
+  `Msg_ShowPage` (`0x408000`) starts each page at size 28 and slot 0, lays
+  out at most 0x200 glyphs and breaks lines at 656 px (advance = width + 1
+  per glyph), moving up to three glyphs to the next line for kinsoku
+  (`0x406820` checks characters that cannot start a line, `0x406930` those
+  that cannot end one). A line is as tall as its largest glyph + 4 px.
 
 ### Expressions (`Vm_EvalExpr`, `0x412550`)
 
@@ -299,7 +396,7 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 | `86` | choice_add | i i t | `0x409b40` | value, enabled, label (`0x408380`) |
 | `87` | choice_run | i | `0x409b90` | the chosen value lands in `w1` (usage) |
 | `88` | read_flag | i | `0x409bb0` | the page was read before; enables skipping (`0x408750`) |
-| `89` | voice | n i | `0x409ad0` | `.ADP4` voice for the next page, with a flag (meaning unknown) |
+| `89` | voice | n i | `0x409ad0` | `.ADP4` voice for the next page; flag 1 = play even when the character's voice is off (`Msg_SetVoice` `0x4082f0`) |
 | `A0` | transition | i i | `0x409bd0` | effect, direction; loads `*.ALPF`/`ALPM` masks |
 | `A1` | load_cg | n | `0x409fb0` | `.CRGB` |
 | `A2` | load_bg | n | `0x40a2c0` | `.BGD` |
@@ -318,7 +415,7 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 | `C4` | play_voice | n i | `0x40ae10` | `.ADP4` now |
 | `C5` | stop_voice | | `0x40af80` | |
 | `C6` | wait_voice | i | `0x40afb0` | wait for the sound to end (or a click) |
-| `C7` | voice_char? | i | `0x40afd0` | stored in each page's voice record; values 0–7 match the 8 per-character voice switches (`Config56`–`63`) |
+| `C7` | voice_char | i | `0x40afd0` | the speaking character for the next pages' voices: 2–9 are switched by `Config56`–`63`, 0–1 are never voiced (see the message window) |
 | `F0` | goto_script | n | `0x40afe0` | |
 | `F1` | call_script | n | `0x40b0e0` | |
 | `F2` | wait | i i | `0x40b1f0` | milliseconds, flags (bit 0: no click skip, bit 7: until click) |
@@ -346,13 +443,13 @@ control codes, like the `{effect 10}{font 10}` that sets each
 character's voice style). The speaker is chosen indirectly: a line is
 preceded by `eval <n>`, `store w16`, `gosub 4`, and `DEFINE.OBJ`'s
 subroutine 4 is a chain of `jf <next>, w16 <n> ==` blocks, each running
-`speaker "【name】"`, a style `text` and `voice_char? <k>`. `w16` = 1 is
+`speaker "【name】"`, a style `text` and `voice_char <k>`. `w16` = 1 is
 narration (`speaker " "`), 10 the hero (`【{name 1}】`). Implementation:
 `src/text.rs` (`Speakers`, `analyze`), used by `vntools lpp text`.
 
 ## Still to reverse
 
-- The flag argument of `voice`; confirm `voice_char?`.
-- `.SMFD`: the buffer-filling routine, to confirm the event encoding.
 - `.CANM` byte 9 and the frame timing; `.PCHR` script flags.
-- Save files and `MAINSYS.INI` `ConfigNN` meanings.
+- Save files (`Save_ReadSlot` `0x4150d0`: 0x1E-byte header, `u16`
+  checksum, then the variable block; bytes 0x80–0x200 are OR-merged
+  across slots) and the remaining `ConfigNN` meanings.
