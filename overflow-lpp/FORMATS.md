@@ -338,6 +338,18 @@ Loading a save (`0x4097b0`) reads the script name from `b0`–`b15` and the
 pc from bytes 16–19 of `b`, and refuses it unless the byte before that pc
 is `F5`: games always resume right after a `checkpoint`.
 
+### Translatable text and speakers
+
+Texts are the `t` arguments of `text` (`80`), `speaker` (`84`) and
+`choice_add` (`86`); 11 605 of them have characters (the rest are only
+control codes, like the `{effect 10}{font 10}` that sets each
+character's voice style). The speaker is chosen indirectly: a line is
+preceded by `eval <n>`, `store w16`, `gosub 4`, and `DEFINE.OBJ`'s
+subroutine 4 is a chain of `jf <next>, w16 <n> ==` blocks, each running
+`speaker "【name】"`, a style `text` and `voice_char? <k>`. `w16` = 1 is
+narration (`speaker " "`), 10 the hero (`【{name 1}】`). Implementation:
+`src/text.rs` (`Speakers`, `analyze`), used by `vntools lpp text`.
+
 ## Still to reverse
 
 - The flag argument of `voice`; confirm `voice_char?`.

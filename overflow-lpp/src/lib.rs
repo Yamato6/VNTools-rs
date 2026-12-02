@@ -11,6 +11,7 @@ pub mod graphic;
 pub mod pack;
 pub mod script;
 pub mod smfd;
+pub mod text;
 
 pub use graphic::{Canm, FrameTable, Image, ImageError, P256, PixelFormat};
 pub use pack::{Entry, Pack, PackError};

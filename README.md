@@ -16,7 +16,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 
 | Crate | Engine | Games | Formats |
 |---|---|---|---|
-| [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | Large PonPon (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler |
+| [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | Large PonPon (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler, text export for translation (PO) |
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO) |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write |
@@ -36,6 +36,7 @@ vntools adv2 text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools adv2 text check  "<game>/PACK/SCRIPT.DAT" po
 vntools lpp  extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --convert
 vntools lpp  disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
+vntools lpp  text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 ```

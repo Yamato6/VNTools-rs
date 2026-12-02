@@ -373,34 +373,8 @@ fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<()
             let file = output.join(format!("{}.po", text::script_key(name)));
             (file, text::export(name, script, &library, lang))
         })
-        .filter(|(_, catalog)| !catalog.messages.is_empty())
         .collect();
-    if !force {
-        let existing: Vec<String> = catalogs
-            .iter()
-            .filter(|(file, _)| file.exists())
-            .map(|(file, _)| file.display().to_string())
-            .collect();
-        if !existing.is_empty() {
-            return Err(format!(
-                "{} PO files already exist (first: {}); use --force to overwrite them",
-                existing.len(),
-                existing[0]
-            ));
-        }
-    }
-    fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
-    let mut messages = 0;
-    for (file, catalog) in &catalogs {
-        fs::write(file, catalog.write()).map_err(|e| format!("{}: {e}", file.display()))?;
-        messages += catalog.messages.len();
-    }
-    println!(
-        "exported {messages} texts from {} scripts to {}",
-        catalogs.len(),
-        output.display()
-    );
-    Ok(())
+    crate::write_catalogs(output, catalogs, force)
 }
 
 fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
@@ -444,7 +418,7 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
     }
 }
 
-fn percent(part: usize, whole: usize) -> usize {
+pub(crate) fn percent(part: usize, whole: usize) -> usize {
     (part * 100).checked_div(whole).unwrap_or(0)
 }
 

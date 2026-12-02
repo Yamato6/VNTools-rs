@@ -9,9 +9,10 @@ use overflow_lpp::graphic::{
     ALPF_SIZE, ICON_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH, decode_char, decode_gray, decode_prgb_frame,
     decode_screen_char, decode_screen_rgb,
 };
+use overflow_lpp::text::{self, Speakers, Translation};
 use overflow_lpp::{Canm, Entry, FrameTable, Image, P256, Pack, Script, Smfd, audio};
 
-use crate::adv2::write_png;
+use crate::adv2::{percent, write_png};
 use crate::{safe_file_name, wav};
 
 #[derive(Subcommand)]
@@ -56,6 +57,36 @@ pub enum Command {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Export the scripts' text for translation, or check a translation.
+    #[command(subcommand)]
+    Text(TextCommand),
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script with the text shown to the player
+    /// (dialogue, speaker names, choices), ready for translation.
+    Export {
+        /// Path to SCRIPT.DAT.
+        pack: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO headers (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Overwrite PO files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a folder of translated PO files against the game: stale or
+    /// unknown entries, malformed tags, lost name tags, and progress.
+    Check {
+        /// Path to SCRIPT.DAT.
+        pack: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -69,6 +100,89 @@ pub fn run(command: Command) -> Result<(), String> {
             convert,
         } => extract(&pack, &output, filter.as_deref(), convert),
         Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
+        Command::Text(TextCommand::Export {
+            pack,
+            output,
+            lang,
+            force,
+        }) => text_export(&pack, &output, &lang, force),
+        Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
+    }
+}
+
+/// Every script of a pack, as `(member name, script)`.
+fn read_scripts(path: &Path) -> Result<Vec<(String, Script)>, String> {
+    let mut pack = open(path)?;
+    let mut scripts = Vec::new();
+    for entry in pack.entries().to_vec() {
+        if extension(&entry.name) != "obj" {
+            continue;
+        }
+        let data = pack
+            .read(&entry)
+            .map_err(|e| format!("{}: {e}", entry.name))?;
+        let script = Script::parse(&data).map_err(|e| format!("{}: {e}", entry.name))?;
+        scripts.push((entry.name, script));
+    }
+    if scripts.is_empty() {
+        return Err(format!(
+            "{}: no scripts (.OBJ) in this pack",
+            path.display()
+        ));
+    }
+    Ok(scripts)
+}
+
+fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {
+    let scripts = read_scripts(pack)?;
+    let speakers = Speakers::from_scripts(scripts.iter().map(|(_, s)| s));
+    let catalogs = scripts
+        .iter()
+        .map(|(name, script)| {
+            let file = output.join(format!("{}.po", text::script_key(name)));
+            (file, text::export(name, script, &speakers, lang))
+        })
+        .collect();
+    crate::write_catalogs(output, catalogs, force)
+}
+
+fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
+    let mut scripts = read_scripts(pack)?;
+    let (translation, mut issues) =
+        Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    issues.extend(translation.unknown_scripts(scripts.iter().map(|(n, _)| n.as_str())));
+
+    let (mut total, mut translated) = (0, 0);
+    let mut rows = Vec::new();
+    for (name, script) in &mut scripts {
+        let (progress, found) = translation.apply(name, script);
+        total += progress.total;
+        translated += progress.translated;
+        if progress.translated > 0 {
+            rows.push((text::script_key(name), progress));
+        }
+        issues.extend(found);
+    }
+    for issue in &issues {
+        eprintln!("{issue}");
+    }
+    for (key, p) in &rows {
+        println!(
+            "{key:<12} {:>5} / {:<5} {:>3}%",
+            p.translated,
+            p.total,
+            percent(p.translated, p.total)
+        );
+    }
+    println!(
+        "translated {translated} of {total} texts ({}%) in {} scripts",
+        percent(translated, total),
+        rows.len()
+    );
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} problems found", issues.len()))
     }
 }
 

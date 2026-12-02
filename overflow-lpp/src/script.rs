@@ -315,15 +315,24 @@ fn decode_sjis(bytes: &[u8]) -> Option<char> {
     }
 }
 
-impl fmt::Display for Text {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("\"")?;
+impl Text {
+    /// The text with control codes written as tags (`{name 1}`,
+    /// `{spacing 15}`, `{raw 0x00ff}`...); a literal `\` or `{` is escaped
+    /// with `\`. [`Text::from_markup`] reads it back.
+    pub fn markup(&self) -> String {
+        let mut out = String::new();
+        self.write_markup(&mut out, false)
+            .expect("writing to a String cannot fail");
+        out
+    }
+
+    fn write_markup(&self, f: &mut impl fmt::Write, quoted: bool) -> fmt::Result {
         for part in &self.0 {
             match part {
-                TextPart::Char('"') => f.write_str("\\\"")?,
+                TextPart::Char('"') if quoted => f.write_str("\\\"")?,
                 TextPart::Char('\\') => f.write_str("\\\\")?,
                 TextPart::Char('{') => f.write_str("\\{")?,
-                TextPart::Char(c) => write!(f, "{c}")?,
+                TextPart::Char(c) => f.write_char(*c)?,
                 TextPart::Raw(w) => write!(f, "{{raw {w:#06x}}}")?,
                 TextPart::Font(n) => write!(f, "{{font {n}}}")?,
                 TextPart::Spacing(n) => write!(f, "{{spacing {n}}}")?,
@@ -334,6 +343,91 @@ impl fmt::Display for Text {
                 TextPart::NameChar(n, i) => write!(f, "{{namechar {n} {i}}}")?,
             }
         }
+        Ok(())
+    }
+
+    /// Reads the form written by [`Text::markup`]. Characters may be any
+    /// Unicode, not only what Shift-JIS can hold.
+    pub fn from_markup(markup: &str) -> Result<Self, MarkupError> {
+        let mut parts = Vec::new();
+        let mut chars = markup.char_indices();
+        while let Some((at, c)) = chars.next() {
+            match c {
+                '\\' => match chars.next() {
+                    Some((_, c @ ('\\' | '{' | '"'))) => parts.push(TextPart::Char(c)),
+                    _ => return Err(MarkupError::Escape { at }),
+                },
+                '{' => {
+                    let rest = &markup[at + 1..];
+                    let len = rest.find('}').ok_or(MarkupError::Unclosed { at })?;
+                    parts.push(parse_tag(&rest[..len]).ok_or_else(|| MarkupError::Tag {
+                        tag: rest[..len].to_string(),
+                    })?);
+                    // Skip the tag body and the closing brace.
+                    for _ in 0..rest[..=len].chars().count() {
+                        chars.next();
+                    }
+                }
+                c => parts.push(TextPart::Char(c)),
+            }
+        }
+        Ok(Self(parts))
+    }
+
+    /// The name tags (`{name N}`, `{namechar N I}`) in the text, as
+    /// written by [`Text::markup`], sorted.
+    pub fn name_tags(&self) -> Vec<String> {
+        let mut tags: Vec<String> = self
+            .0
+            .iter()
+            .filter(|p| matches!(p, TextPart::Name(_) | TextPart::NameChar(..)))
+            .map(|p| Self(vec![p.clone()]).markup())
+            .collect();
+        tags.sort();
+        tags
+    }
+}
+
+/// An error in the markup read by [`Text::from_markup`].
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MarkupError {
+    #[error("`\\` at byte {at} must be followed by `\\`, `{{` or `\"`")]
+    Escape { at: usize },
+    #[error("`{{` at byte {at} is not closed (write `\\{{` for a literal brace)")]
+    Unclosed { at: usize },
+    #[error("unknown tag {{{tag}}}")]
+    Tag { tag: String },
+}
+
+fn parse_tag(body: &str) -> Option<TextPart> {
+    let mut words = body.split_whitespace();
+    let name = words.next()?;
+    let mut num = || -> Option<i32> { words.next()?.parse().ok() };
+    let part = match name {
+        "font" => TextPart::Font(num()?),
+        "spacing" => TextPart::Spacing(num()?),
+        "offset" => TextPart::Offset(num()?),
+        "pause" => TextPart::Pause(num()?),
+        "effect" => TextPart::Effect(num()?),
+        "name" => TextPart::Name(num()?),
+        "namechar" => {
+            let n = num()?;
+            TextPart::NameChar(n, u16::try_from(num()?).ok()?)
+        }
+        "raw" => {
+            let hex = words.next()?;
+            let hex = hex.strip_prefix("0x").unwrap_or(hex);
+            TextPart::Raw(u16::from_str_radix(hex, 16).ok()?)
+        }
+        _ => return None,
+    };
+    words.next().is_none().then_some(part)
+}
+
+impl fmt::Display for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("\"")?;
+        self.write_markup(f, true)?;
         f.write_str("\"")
     }
 }
@@ -843,6 +937,44 @@ mod tests {
         let text = reader(&data).text().unwrap();
         assert_eq!(text.to_string(), "\"マ{name 1}A{font 2}\"");
         assert_eq!(text.plain(), "マA");
+    }
+
+    #[test]
+    fn markup_round_trips() {
+        let text = Text(vec![
+            TextPart::NameChar(3, 0),
+            TextPart::Char('、'),
+            TextPart::Name(1),
+            TextPart::Spacing(-2),
+            TextPart::Char('{'),
+            TextPart::Char('\\'),
+            TextPart::Char('"'),
+            TextPart::Raw(0x00FF),
+        ]);
+        let markup = text.markup();
+        assert_eq!(
+            markup,
+            "{namechar 3 0}、{name 1}{spacing -2}\\{\\\\\"{raw 0x00ff}"
+        );
+        assert_eq!(Text::from_markup(&markup), Ok(text.clone()));
+        assert_eq!(text.name_tags(), ["{name 1}", "{namechar 3 0}"]);
+        assert_eq!(Text::from_markup("¡Hola!").unwrap().plain(), "¡Hola!");
+        assert!(matches!(
+            Text::from_markup("a{name"),
+            Err(MarkupError::Unclosed { at: 1 })
+        ));
+        assert!(matches!(
+            Text::from_markup("{nombre 1}"),
+            Err(MarkupError::Tag { .. })
+        ));
+        assert!(matches!(
+            Text::from_markup("{name 1 2}"),
+            Err(MarkupError::Tag { .. })
+        ));
+        assert!(matches!(
+            Text::from_markup("a\\b"),
+            Err(MarkupError::Escape { at: 1 })
+        ));
     }
 
     #[test]

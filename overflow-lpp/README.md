@@ -12,6 +12,7 @@ sound codecs are the same, and this crate reuses them from `overflow-adv2`.
 | Voices and sound effects (`.ADP4`) | ✅ decode, export to WAV |
 | Music (`.SMFD`) | 🔶 parse, export to MIDI (event encoding inferred from the data) |
 | Scripts (`.OBJ`) | ✅ parse, disassemble; 42 of 43 engine commands named |
+| Script text | ✅ export to PO for translation, check and apply translations |
 | Save files, `MAINSYS.INI` | ❓ not yet |
 
 Format details: [FORMATS.md](FORMATS.md).
@@ -26,6 +27,8 @@ vntools lpp extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --conve
 vntools lpp extract "<game>/PACK/SOUND.DAT" --output extracted/sound --convert
 vntools lpp disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools lpp disasm  extracted/script/START.OBJ
+vntools lpp text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
+vntools lpp text check  "<game>/PACK/SCRIPT.DAT" po
 ```
 
 `extract` writes members as stored. Pack members are padded to 512-byte
@@ -56,6 +59,45 @@ Texts are decoded with their control codes shown inline:
 0001da  text "{namechar 3 0}、{name 1}さんっ・・・ごほごほっ"
 ```
 
+## Translating
+
+Translations work like Pure Mail's (see
+[overflow-adv2](../overflow-adv2/README.md#translating)): they are meant
+for [VNRevival](https://github.com/Yamato6/VNRevival), which applies them
+when it loads a script, so they can use any character, not only
+Shift-JIS. They are never written back into `SCRIPT.DAT`.
+
+1. Export the text: `vntools lpp text export "<game>/PACK/SCRIPT.DAT"
+   --output po --lang es`. This writes one `<script>.po` per script that
+   has text (182 files, 11 605 texts). It refuses to overwrite existing
+   files unless given `--force`.
+2. Translate the `msgstr` of each message with any PO editor (Poedit,
+   Lokalize, Weblate, Crowdin, OmegaT) or a text editor. Above each
+   message, the editor shows its role (`dialogue`, `speaker` or `choice`)
+   and, for dialogue, who says it (`speaker: 【るり香】`; none for
+   narration).
+3. Check the folder: `vntools lpp text check "<game>/PACK/SCRIPT.DAT" po`.
+   It prints the progress of each script and the problems it finds.
+
+Rules:
+
+* Control codes are written as tags in braces. Keep `{name 1}` (the
+  hero's name) and `{namechar N I}` (character *I* of name *N*, used for
+  stutters); they may move inside the sentence. Formatting tags
+  (`{spacing 15}`, `{font 2}`, `{offset -3}`, `{pause 5}`, `{effect 1}`)
+  may be kept, moved or dropped.
+* Write a literal `{` as `\{` and `\` as `\\`. A misspelled tag
+  (`{nombre}`) is reported and the original text is kept.
+* The engine wraps lines by itself; there is no line-break code.
+* Leave `msgctxt` and `msgid` unchanged: `msgctxt` says where the text
+  goes (`common4:000041` is the instruction at offset `0x41` of
+  `COMMON4.OBJ`, as `disasm` prints it) and `msgid` lets the checker
+  notice a translation made for another version of the game.
+* Speaker names live in `define.po` (the `speaker` messages); translate
+  them there once.
+* Empty and *fuzzy* (needs review) translations are not used; the game
+  shows the original text for them.
+
 ## Library
 
 ```rust
@@ -77,7 +119,9 @@ for instruction in &script.instructions {
 Modules: `pack` (archive and name keys), `graphic` (`decode_screen_rgb`,
 `decode_screen_char`, `FrameTable`, `decode_prgb_frame`, `P256`, `Canm`),
 `audio` (`decode_adp4`, `SAMPLE_RATE`), `smfd` (`Smfd::parse`,
-`Smfd::to_smf`) and `script` (`Script::parse`, `COMMANDS`).
+`Smfd::to_smf`), `script` (`Script::parse`, `COMMANDS`, `Text::markup`,
+`Text::from_markup`) and `text` (`Speakers`, `analyze`, `export`,
+`Translation::load_dir`, `Translation::apply`).
 
 ## Tests with real data
 
@@ -89,5 +133,6 @@ LPP_GAME_DIR="/path/to/LPONPON" cargo test --release -p overflow-lpp
 ```
 
 They open the three packs and decode every member: all pictures and
-frames, every sound and song, and all 241 scripts. Without the variable,
+frames, every sound and song, and all 241 scripts, and export every
+script's text and apply it back. Without the variable,
 those tests are skipped.

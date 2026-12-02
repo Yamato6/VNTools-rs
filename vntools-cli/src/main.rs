@@ -2,6 +2,8 @@
 //!
 //! Each engine is a subcommand, e.g. `vntools adv2 list GRAPHIC.DAT`.
 
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -45,6 +47,45 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Writes PO catalogs (skipping empty ones), refusing to overwrite
+/// existing files unless `force`, and reports how many texts were written.
+pub(crate) fn write_catalogs(
+    output: &Path,
+    catalogs: Vec<(PathBuf, vntools_po::Catalog)>,
+    force: bool,
+) -> Result<(), String> {
+    let catalogs: Vec<_> = catalogs
+        .into_iter()
+        .filter(|(_, catalog)| !catalog.messages.is_empty())
+        .collect();
+    if !force {
+        let existing: Vec<String> = catalogs
+            .iter()
+            .filter(|(file, _)| file.exists())
+            .map(|(file, _)| file.display().to_string())
+            .collect();
+        if !existing.is_empty() {
+            return Err(format!(
+                "{} PO files already exist (first: {}); use --force to overwrite them",
+                existing.len(),
+                existing[0]
+            ));
+        }
+    }
+    fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    let mut messages = 0;
+    for (file, catalog) in &catalogs {
+        fs::write(file, catalog.write()).map_err(|e| format!("{}: {e}", file.display()))?;
+        messages += catalog.messages.len();
+    }
+    println!(
+        "exported {messages} texts from {} scripts to {}",
+        catalogs.len(),
+        output.display()
+    );
+    Ok(())
 }
 
 /// Returns `name` if it is a plain file name that is safe to create inside

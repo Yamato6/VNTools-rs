@@ -282,3 +282,47 @@ fn large_ponpon_every_script_parses() {
     eprintln!("{instructions} instructions, {texts} texts, invalid at {invalid:?}");
     assert_eq!(invalid, ["COM_COM1.OBJ@918"]);
 }
+
+#[test]
+fn large_ponpon_text_exports_and_applies() {
+    use overflow_lpp::Script;
+    use overflow_lpp::script::Text;
+    use overflow_lpp::text::{self, Speakers, Translation};
+
+    let Some(mut pack) = open("SCRIPT.DAT") else {
+        return;
+    };
+    let mut scripts = Vec::new();
+    for entry in pack.entries().to_vec() {
+        let data = pack.read(&entry).unwrap();
+        scripts.push((entry.name.clone(), Script::parse(&data).unwrap()));
+    }
+    let speakers = Speakers::from_scripts(scripts.iter().map(|(_, s)| s));
+    assert!(!speakers.is_empty());
+
+    // "Translate" every text into itself: everything applies, nothing is
+    // reported, and the markup reads back as the same text.
+    let mut translation = Translation::new();
+    let (mut messages, mut with_speaker) = (0, 0);
+    for (name, script) in &scripts {
+        let mut catalog = text::export(name, script, &speakers, "");
+        for m in &mut catalog.messages {
+            assert_eq!(Text::from_markup(&m.id).unwrap().markup(), m.id, "{name}");
+            m.string = m.id.clone();
+            with_speaker += usize::from(m.extracted_comments.len() > 1);
+        }
+        messages += catalog.messages.len();
+        let parsed = vntools_po::Catalog::parse(&catalog.write()).unwrap();
+        assert!(translation.add_catalog(name, &parsed).is_empty(), "{name}");
+    }
+    let (mut total, mut applied) = (0, 0);
+    for (name, script) in &mut scripts {
+        let (progress, issues) = translation.apply(name, script);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        total += progress.total;
+        applied += progress.translated;
+    }
+    eprintln!("{messages} texts, {with_speaker} with a speaker");
+    assert_eq!((total, applied), (messages, messages));
+    assert_eq!(messages, 11_605);
+}
