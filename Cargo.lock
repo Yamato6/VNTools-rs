@@ -208,6 +208,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "overflow-lpp"
+version = "0.1.0"
+dependencies = [
+ "overflow-adv2",
+ "thiserror",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -300,6 +308,7 @@ dependencies = [
  "clap",
  "indeo",
  "overflow-adv2",
+ "overflow-lpp",
  "png",
 ]
 

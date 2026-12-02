@@ -1,0 +1,228 @@
+//! Checks against a real game install.
+//!
+//! Set `LPP_GAME_DIR` to the folder that contains `PACK\` (the Large PonPon
+//! install). Without it these tests are skipped, so CI never needs
+//! copyrighted data.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use overflow_lpp::Pack;
+use overflow_lpp::pack::{ENTRIES_OFFSET, ENTRY_SIZE, SECTOR_SIZE, encode_key};
+
+fn pack_path(name: &str) -> Option<PathBuf> {
+    let dir = std::env::var_os("LPP_GAME_DIR")?;
+    Some(PathBuf::from(dir).join("PACK").join(name))
+}
+
+/// Expected member counts per extension for Large PonPon (MAIN.EXE 1.01I).
+const LARGE_PONPON: &[(&str, &[(&str, usize)])] = &[
+    ("SCRIPT.DAT", &[("OBJ", 241)]),
+    (
+        "GRAPHIC.DAT",
+        &[
+            ("ALPF", 7),
+            ("ALPM", 5),
+            ("BGD", 76),
+            ("CANM", 251),
+            ("CHAR", 111),
+            ("CRGB", 232),
+            ("ICON", 2),
+            ("P256", 4),
+            ("PCHR", 11),
+            ("PRGB", 4),
+        ],
+    ),
+    ("SOUND.DAT", &[("ADP4", 4385), ("SMFD", 15)]),
+];
+
+#[test]
+fn large_ponpon_packs_open_and_every_member_reads() {
+    for &(name, expected) in LARGE_PONPON {
+        let Some(path) = pack_path(name) else {
+            eprintln!("LPP_GAME_DIR not set, skipping {name}");
+            return;
+        };
+        let file_size = std::fs::metadata(&path).unwrap().len();
+        let mut pack = Pack::open(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+        let mut census = BTreeMap::new();
+        for entry in pack.entries() {
+            let ext = entry.name.rsplit_once('.').map_or("", |(_, e)| e);
+            *census.entry(ext.to_owned()).or_insert(0usize) += 1;
+        }
+        let expected: BTreeMap<_, _> = expected.iter().map(|&(e, n)| (e.to_owned(), n)).collect();
+        assert_eq!(census, expected, "{name} census");
+
+        let entries = pack.entries().to_vec();
+
+        // Members follow the index back to back and end at the file end.
+        let mut next = u64::from(pack.index_sectors()) * SECTOR_SIZE;
+        for entry in &entries {
+            assert_eq!(entry.offset, next, "{name}: {}", entry.name);
+            next += entry.size;
+        }
+        assert_eq!(next, file_size, "{name}: data end");
+
+        // Names round-trip through the key, and the engine lookup finds them.
+        for entry in &entries {
+            assert_eq!(encode_key(&entry.name), entry.key, "{name}: {}", entry.name);
+            assert_eq!(
+                pack.find(&entry.name),
+                Some(entry),
+                "{name}: {}",
+                entry.name
+            );
+        }
+
+        // The bucket table matches the sorted keys.
+        for (k, &offset) in (1..256).zip(pack.buckets()) {
+            let first = entries.iter().position(|e| usize::from(e.key[0]) >= k);
+            let want = ENTRIES_OFFSET + first.unwrap_or(entries.len()) * ENTRY_SIZE;
+            assert_eq!(offset as usize, want, "{name}: bucket {k}");
+        }
+
+        for entry in &entries {
+            let data = pack.read(entry).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(data.len() as u64, entry.size);
+        }
+    }
+}
+
+fn open(name: &str) -> Option<Pack<std::io::BufReader<std::fs::File>>> {
+    let Some(path) = pack_path(name) else {
+        eprintln!("LPP_GAME_DIR not set, skipping {name}");
+        return None;
+    };
+    Some(Pack::open(&path).unwrap_or_else(|e| panic!("{name}: {e}")))
+}
+
+fn ext(name: &str) -> &str {
+    name.rsplit_once('.').map_or("", |(_, e)| e)
+}
+
+#[test]
+fn large_ponpon_every_graphic_decodes() {
+    use overflow_lpp::graphic::{
+        ALPF_SIZE, ICON_SIZE, SCREEN_HEIGHT, SCREEN_WIDTH, decode_char, decode_gray,
+        decode_prgb_frame, decode_screen_char, decode_screen_rgb,
+    };
+    use overflow_lpp::{Canm, FrameTable, P256};
+
+    let Some(mut pack) = open("GRAPHIC.DAT") else {
+        return;
+    };
+    let mut decoded = BTreeMap::<String, usize>::new();
+    for entry in pack.entries().to_vec() {
+        let data = pack.read(&entry).unwrap();
+        let name = &entry.name;
+        let images = match ext(name) {
+            "CRGB" | "BGD" => {
+                decode_screen_rgb(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+                1
+            }
+            "CHAR" => {
+                decode_screen_char(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+                1
+            }
+            "PCHR" | "ICON" => {
+                let table = FrameTable::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+                for frame in &table.frames {
+                    if ext(name) == "ICON" {
+                        decode_char(frame, ICON_SIZE.0, ICON_SIZE.1)
+                    } else {
+                        decode_screen_char(frame)
+                    }
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                }
+                table.frames.len()
+            }
+            "PRGB" => {
+                let table = FrameTable::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+                for frame in &table.frames {
+                    let image = decode_prgb_frame(frame).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    // Frames are padded to at most 3 bytes past the pixels.
+                    let used = 4 + image.pixels.len();
+                    assert!(
+                        frame.len() - used < 4 || frame == table.frames.last().unwrap(),
+                        "{name}"
+                    );
+                }
+                table.frames.len()
+            }
+            "P256" => {
+                let p256 = P256::parse(&data);
+                assert_eq!(p256.records.len(), 81, "{name}");
+                for record in &p256.records {
+                    P256::decode(record, false).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    P256::decode(record, true).unwrap_or_else(|e| panic!("{name}: {e}"));
+                }
+                p256.records.len()
+            }
+            "CANM" => {
+                let canm = Canm::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let mut n = 0;
+                for track in canm.tracks.iter().filter(|t| t.kind != 0) {
+                    assert!(
+                        u32::from(track.x) + u32::from(track.width) <= SCREEN_WIDTH,
+                        "{name}"
+                    );
+                    assert!(
+                        u32::from(track.y) + u32::from(track.height) <= SCREEN_HEIGHT,
+                        "{name}"
+                    );
+                    for frame in 0..usize::from(track.frame_count) {
+                        Canm::decode_frame(&data, track, frame)
+                            .unwrap_or_else(|e| panic!("{name}: {e}"));
+                        n += 1;
+                    }
+                }
+                n
+            }
+            "ALPF" => {
+                let len = (ALPF_SIZE.0 * ALPF_SIZE.1) as usize;
+                decode_gray(&data[..len], ALPF_SIZE.0, ALPF_SIZE.1).unwrap();
+                1
+            }
+            "ALPM" => {
+                let len = (SCREEN_WIDTH * SCREEN_HEIGHT) as usize;
+                decode_gray(&data[..len], SCREEN_WIDTH, SCREEN_HEIGHT).unwrap();
+                1
+            }
+            other => panic!("unexpected extension {other}"),
+        };
+        *decoded.entry(ext(name).to_owned()).or_default() += images;
+    }
+    eprintln!("decoded images per extension: {decoded:?}");
+}
+
+#[test]
+fn large_ponpon_every_sound_decodes() {
+    use overflow_lpp::Smfd;
+    use overflow_lpp::audio::decode_adp4;
+
+    let Some(mut pack) = open("SOUND.DAT") else {
+        return;
+    };
+    let mut samples = 0usize;
+    for entry in pack.entries().to_vec() {
+        let data = pack.read(&entry).unwrap();
+        match ext(&entry.name) {
+            "ADP4" => {
+                let pcm = decode_adp4(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                let declared = u32::from_le_bytes(data[..4].try_into().unwrap()) as usize;
+                assert_eq!(pcm.len(), declared * 2, "{}", entry.name);
+                samples += pcm.len();
+            }
+            "SMFD" => {
+                let smfd = Smfd::parse(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                assert_eq!(smfd.division, 480, "{}", entry.name);
+                // Only sector padding follows the end marker.
+                assert!(data.len() - smfd.end < 512, "{}", entry.name);
+                assert!(!smfd.to_smf().is_empty());
+            }
+            other => panic!("unexpected extension {other}"),
+        }
+    }
+    eprintln!("decoded {samples} ADP4 samples");
+}

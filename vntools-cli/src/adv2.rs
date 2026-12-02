@@ -366,7 +366,11 @@ fn write_pictures(output: &Path, name: &str, pictures: &[Picture]) -> Result<(),
 
 /// Encodes `image` as an 8-bit PNG. A screen position, when known, is
 /// stored in a `vntools:position` text chunk as `x,y`.
-fn write_png(path: &Path, image: &Image, position: Option<(u32, u32)>) -> Result<(), String> {
+pub(crate) fn write_png(
+    path: &Path,
+    image: &Image,
+    position: Option<(u32, u32)>,
+) -> Result<(), String> {
     let file = fs::File::create(path).map_err(|e| e.to_string())?;
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), image.width, image.height);
     encoder.set_color(match image.format {

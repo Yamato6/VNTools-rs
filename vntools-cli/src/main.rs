@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 
 mod adv2;
 mod avi;
+mod lpp;
 mod wav;
 
 #[derive(Parser)]
@@ -25,6 +26,9 @@ enum Engine {
     /// AVI movies (Indeo 5 video, PCM sound).
     #[command(subcommand)]
     Avi(avi::Command),
+    /// Overflow's first engine (Large PonPon): .DAT packs.
+    #[command(subcommand)]
+    Lpp(lpp::Command),
 }
 
 fn main() -> ExitCode {
@@ -32,6 +36,7 @@ fn main() -> ExitCode {
     let result = match cli.engine {
         Engine::Adv2(command) => adv2::run(command),
         Engine::Avi(command) => avi::run(command),
+        Engine::Lpp(command) => lpp::run(command),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
