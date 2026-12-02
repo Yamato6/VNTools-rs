@@ -1,7 +1,9 @@
 # overflow-adv2
 
 Readers for **OverflowADV2**, the engine of early Overflow visual novels
-such as **Pure Mail** (2001).
+such as **Pure Mail** (2001). Its predecessor, used by Large PonPon (1999),
+is covered by [`overflow-lpp`](../overflow-lpp/), which reuses this crate's
+`.crgb`, `.char` and `.adp4` decoders.
 
 | Format | Status |
 |---|---|

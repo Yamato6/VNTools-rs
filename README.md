@@ -16,6 +16,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 
 | Crate | Engine | Games | Formats |
 |---|---|---|---|
+| [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | Large PonPon (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler |
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 
@@ -30,12 +31,14 @@ vntools adv2 extract "<game>/PACK/SCRIPT.DAT" --output extracted/script
 vntools adv2 extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --png
 vntools adv2 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
 vntools adv2 disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
+vntools lpp  extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --convert
+vntools lpp  disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 ```
 
-Each engine (and `avi` for movies) is a subcommand; `vntools <engine> --help` lists what it can
-do.
+Each engine (`adv2`, `lpp`, and `avi` for movies) is a subcommand;
+`vntools <engine> --help` lists what it can do.
 
 ## Using a crate from another project
 
