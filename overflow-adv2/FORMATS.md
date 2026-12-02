@@ -254,7 +254,7 @@ skips marked rows and subtracts each pixel's value from the picture
 behind, inside a 200 × 460 window at (556, 70), scrolling one pixel
 every 13 ms.
 
-## Scripts (`.obj`) ✅ (bytecode) · 🟡 (engine functions)
+## Scripts (`.obj`) ✅ (bytecode, engine functions)
 
 Compiled bytecode for a stack machine in `PMAIL.EXE`: the loader is at
 `0x4011e0`, the interpreter (one instruction per call) at `0x401f30`.
@@ -348,35 +348,90 @@ prints bytes that are not valid Shift-JIS as `\xNN`.
 
 The engine registers 76 functions in a 256-entry table at `0x459900`
 (`0x401300(n, handler)`); the scripts use 60 of them. Arguments are the
-top *k* stack values, oldest first. Purposes that are clear from the
-scripts:
+top *k* stack values, oldest first; *k* is fixed for each function in
+every script. The disassembler prints the names below
+(`script::sys_name`).
 
-| `sys` | Arguments | Purpose |
-|---|---|---|
-| `01` | — | show the message queued with `text` |
-| `05` | character, name | set the speaker (`'【$N0】'`, empty for narration) |
-| `10` | file name | continue in another script (`'pm709k1.OBJ'`) |
-| `12` | text | set the in-game date (`'７月９日'`) |
-| `15` | text | developer warning (`'シナリオファイルがまだありません'`) |
-| `30` | name | background or event CG (`.crgb` / `.anim` stem) |
-| `31` | expressions, name, … | character sprite (`.char` stem) |
-| `60` | name, volume | sound effect (`'SE01'`) |
+All of them except the extras menu are implemented by
+[VNRevival](https://github.com/Yamato6/VNRevival) (`crates/vnr-adv2`,
+module docs of `game.rs` and `pc.rs`), which plays the whole game. The
+*Basis* column says where each purpose comes from: a handler address
+in `PMAIL.EXE`, or *data* when it is inferred from how the scripts use
+it (provisional).
 
-Others seen with recognisable arguments: `21` (milliseconds?), `34`
-(text box), `a0`–`a4` (chat window lines), `b0`–`b3` and `c0`–`c3` (mail
-window), `d7` (a script name). Found in their handlers (`19` at `0x422530`,
-`64` `0x424050`, `74` `0x4246f0`, `89` `0x424190`, `d3` `0x422090`, `d6`
-`0x421fc0`):
+Text and pictures:
 
-| `sys` | Arguments | Purpose |
-|---|---|---|
-| `19` | text | branch label, shown in the window title (`%s - [%s][%s]`) |
-| `64`, `74` | time code 0–4 | fade out the sound effect, the music |
-| `89` | character, date (`MMDD`) | the calendar's voice, `V<c><kind><c>00<nn>` |
-| `d3` | heroine, music track | the ending's staff roll |
-| `d6` | heroine, picture, voice, — | record a memory for that heroine's staff roll (her last 12) |
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `01` | `message` | — | show the text logged with `text`; its voice is the pool entry after it | data |
+| `03` | `hide_window` | — | hide the message window (always before scene changes) | data |
+| `04` | `history_entry` | —, text, voice, voice variant | history entry only; the visible text is in a picture or window | `0x422d80` |
+| `05` | `speaker` | style, name | speaker colour and name (`'【$N0】'`, empty for narration) | data |
+| `07` | `choice` | variable | choice between the logged strings; 1-based answer into the variable | `0x422b80` |
+| `12` | `date` | text | in-game date (`'７月９日'`) | data |
+| `30` | `background` | name | background or event CG (`.crgb` / `.anim` stem); clears characters and PC overlays | `0x4247b0` |
+| `31` | `character` | x, y, name, id, red, green, blue | character sprite (`.char` stem): position, slot, tint for the time of day | `0x423740` |
+| `40` | `transition` | kind, pattern, speed | show the staged scene through a transition and wait for it | `0x423d40` |
+| `41` | `show_scene` | — | show the staged scene at once | `0x423d20` |
+| `45` | `fill` | red, green, blue | fill the scene with a colour | data |
+| `35` | `movie` | name | play `MOVIE/<name>L_I5.AVI` | exe strings |
 
-`d0`–`d2` and `d4` belong to the extras menu (`extra.obj`).
+Flow and waits:
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `10` | `goto_script` | file name | continue in another script (`'pm709k1.OBJ'`) | `0x423440` |
+| `11` | `clear_variables` | — | clear the game variables (ids below `0x4000`) | `0x401040` |
+| `13`, `14` | `restore_point` | — | restore points for the save | `0x425730`, `0x425de0` |
+| `15` | `debug_note` | text | developer warning (`'シナリオファイルがまだありません'`) | `0x422d40` |
+| `17` | `ask_names` | — | new game: the hero's names dialog (`IDD_NAMEIN`) | `0x421d20` |
+| `18`, `d8` | `clear_history` | —; flag | clear the history and the chat log | `0x421d00`, `0x4220f0` |
+| `19` | `branch_label` | text | shown in the window title (`%s - [%s][%s]`) | `0x422530` |
+| `20` | `wait_click` | — | wait for a click | data |
+| `21`, `22` | `wait` | milliseconds | wait | data |
+| `d5` | `title_menu` | style, variable | title menu; 1-based choice into the variable (style 0: wipe and pause) | `0x422a10`, `0x42c890` |
+| `e1` | `load_screen` | — | open the load screen from the title | `start.obj` |
+
+Sound:
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `60` | `sound` | name, ? | sound effect (`'SE01'`) | data |
+| `63`, `65` | `stop_sound`, `wait_sound` | — | stop the sound effect, wait until it ends | `0x426e00`, `0x424000` |
+| `64` | `fade_sound` | time code 0–4 | fade out the sound effect | `0x424050` |
+| `70` | `music` | track, ? | music `MM%03d` | data |
+| `73` | `stop_music` | — | stop the music | data |
+| `74` | `fade_music` | time code 0–4 | fade out the music | `0x4246f0` |
+| `80` | `voice` | —, voice, voice variant, — | play a voice | data (`usr 113`) |
+| `83`, `85` | `stop_voice`, `wait_voice` | — | stop the voice, wait until it ends | `0x424590`, `0x4245c0` |
+| `89` | `calendar_voice` | character, date (`MMDD`) | the calendar says the date: `V<c><kind><c>00<nn>` from `SOUND.DAT` | `0x424190` |
+
+The in-game PC:
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `a0`, `a2`, `a4` | `chat_line` | style, text | add a chat line and wait for a click | `0x422e10`, `0x422e90`, `0x422f10` |
+| `a1` | `clear_chat` | — | clear the chat log | `0x409c50` |
+| `a3` | `show_chat` | — | show the chat log (last 15 rows) | `0x40a120` |
+| `b0`, `b2` | `mail_line` | style, text | add a mail line (style 1: subject, sender, date); `b0` also plays the voice after the text | `0x422ff0`, `0x422f80` |
+| `b1` | `close_mail` | — | close the mail window and forget its lines | `0x423070` |
+| `b3` | `show_mail` | x, y, w, h, text size, line gap, — | open the mail window | `0x423080` |
+| `c1` | `close_letter` | — | close the letter | `0x423220` |
+| `c2` | `letter_paragraph` | —, text | add a letter paragraph | `0x423130` |
+| `c3` | `show_letter` | paragraph | show letter paragraph *n* | data |
+| `32` | `game_shortcuts` | ?, ?, ? | desktop icons of other installed games, found through the registry | handler |
+| `33` | `popup` | number, x, y | pop-up animation from a name table | `0x423960` |
+| `34` | `label` | text, x, y, w, h, character size, line gap | text label (10 slots) | `0x4235b0` |
+| `50` | `clock` | text | taskbar clock | `0x423530` |
+
+Extras and endings:
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `d3` | `staff_roll` | heroine, music track | the ending's staff roll; marks the ending seen | `0x422090`, `0x411260` |
+| `d6` | `record_memory` | heroine, picture, voice, — | record a memory for her staff roll (her last 12) | `0x421fc0` |
+| `d7` | `unlock_scene` | script name | unlock a scene of the replay list (flag `0xC00 + n`) | `0x421f50` |
+| `d0`–`d2`, `d4` | — | none (`d0`, `d1`), one value (`d2`, `d4`) | the original's extras menu (`extra.obj`), called once each | ❓ not reversed |
 
 ## Audio (`.adp4`, `.adps`) ✅
 

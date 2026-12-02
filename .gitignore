@@ -13,3 +13,7 @@
 # Never commit codec binaries either (tables are read from your own copy).
 *.dll
 *.DLL
+
+# Local reverse-engineering tools and editor settings.
+/ghidra_*/
+/.vscode/

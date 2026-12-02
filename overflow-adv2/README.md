@@ -8,7 +8,7 @@ such as **Pure Mail** (2001).
 | `.DAT` packs (`GRAPHIC`, `SCRIPT`, `SOUND`, `VOICE`) | ✅ read, list, extract |
 | LZSS (`DecodeLz`) | ✅ decode |
 | Images (`.crgb`, `.char`, `.anim`, `.img`, `.edg`, `.cgg`, `.cgm`, `.dib`, `.alp*`, `.msk`, `.map`, `.rol`) | ✅ decode, export to PNG |
-| Scripts (`.obj`) | ✅ parse, disassemble · 🟡 engine functions partly named |
+| Scripts (`.obj`) | ✅ parse, disassemble, engine functions named (except the extras menu) |
 | Audio (`.adp4`, `.adps`) | ✅ decode, export to WAV |
 
 Format details: [FORMATS.md](FORMATS.md).

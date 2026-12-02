@@ -342,18 +342,61 @@ pub fn decode_text(bytes: &[u8]) -> String {
     out
 }
 
-/// Names for engine functions whose purpose is clear from how the scripts
-/// use them. Everything else is printed as a number.
+/// Names of the engine functions Pure Mail's scripts call (see
+/// `FORMATS.md`). The extras menu's (`d0`–`d2`, `d4`) and unused numbers
+/// are printed as a number.
 pub fn sys_name(number: u8) -> Option<&'static str> {
     Some(match number {
         0x01 => "message",
+        0x03 => "hide_window",
+        0x04 => "history_entry",
         0x05 => "speaker",
+        0x07 => "choice",
         0x10 => "goto_script",
+        0x11 => "clear_variables",
         0x12 => "date",
+        0x13 | 0x14 => "restore_point",
         0x15 => "debug_note",
+        0x17 => "ask_names",
+        0x18 | 0xd8 => "clear_history",
+        0x19 => "branch_label",
+        0x20 => "wait_click",
+        0x21 | 0x22 => "wait",
         0x30 => "background",
         0x31 => "character",
+        0x32 => "game_shortcuts",
+        0x33 => "popup",
+        0x34 => "label",
+        0x35 => "movie",
+        0x40 => "transition",
+        0x41 => "show_scene",
+        0x45 => "fill",
+        0x50 => "clock",
         0x60 => "sound",
+        0x63 => "stop_sound",
+        0x64 => "fade_sound",
+        0x65 => "wait_sound",
+        0x70 => "music",
+        0x73 => "stop_music",
+        0x74 => "fade_music",
+        0x80 => "voice",
+        0x83 => "stop_voice",
+        0x85 => "wait_voice",
+        0x89 => "calendar_voice",
+        0xa0 | 0xa2 | 0xa4 => "chat_line",
+        0xa1 => "clear_chat",
+        0xa3 => "show_chat",
+        0xb0 | 0xb2 => "mail_line",
+        0xb1 => "close_mail",
+        0xb3 => "show_mail",
+        0xc1 => "close_letter",
+        0xc2 => "letter_paragraph",
+        0xc3 => "show_letter",
+        0xd3 => "staff_roll",
+        0xd5 => "title_menu",
+        0xd6 => "record_memory",
+        0xd7 => "unlock_scene",
+        0xe1 => "load_screen",
         _ => return None,
     })
 }
