@@ -244,3 +244,91 @@ fn pure_mail_every_script_disassembles() {
     assert_eq!(functions, 26);
     assert_eq!(instructions, 758_906);
 }
+
+#[test]
+fn pure_mail_text_exports_and_applies() {
+    use overflow_adv2::script::Script;
+    use overflow_adv2::text::{self, Library, Role, Translation};
+
+    let Some(path) = pack_path("SCRIPT.DAT") else {
+        eprintln!("ADV2_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut scripts: Vec<(String, Script)> = entries
+        .iter()
+        .map(|e| {
+            (
+                e.name.clone(),
+                Script::parse(&pack.read(e).unwrap()).unwrap(),
+            )
+        })
+        .collect();
+    let library = Library::from_scripts(scripts.iter().map(|(_, s)| s));
+    // The functions of pmail.obj that show a parameter as text.
+    use Role::*;
+    assert_eq!(
+        library.text_parameters(),
+        [
+            (20, 1, History),
+            (50, 1, Clock),
+            (54, 1, Label),
+            (54, 2, Label),
+            (54, 3, Label),
+            (68, 2, Speaker),
+            (68, 3, Speaker),
+            (69, 1, Label),
+        ]
+    );
+
+    // Export, write and read back every catalog, and "translate" every
+    // text by wrapping it, keeping its placeholders.
+    let mut translation = Translation::new();
+    let mut exported = 0usize;
+    let mut roles = std::collections::BTreeMap::<Role, usize>::new();
+    for (name, script) in &scripts {
+        for entry in text::analyze(script, &library) {
+            for role in entry.roles {
+                *roles.entry(role).or_default() += 1;
+            }
+        }
+        let catalog = text::export(name, script, &library, "xx");
+        let mut catalog = vntools_po::Catalog::parse(&catalog.write()).unwrap();
+        for m in &mut catalog.messages {
+            assert!(!m.id.is_empty(), "{name}");
+            m.string = format!("<{}>", m.id);
+        }
+        exported += catalog.messages.len();
+        assert!(translation.add_catalog(name, &catalog).is_empty(), "{name}");
+    }
+    assert_eq!(exported, 86_561);
+    assert_eq!(roles[&Dialogue], 40_001);
+    assert_eq!(roles[&Choice], 519);
+    assert_eq!(roles[&Chat], 8_392);
+
+    assert!(
+        translation
+            .unknown_scripts(scripts.iter().map(|(n, _)| n.as_str()))
+            .is_empty()
+    );
+    let mut applied = 0usize;
+    for (name, script) in &mut scripts {
+        let entries = text::analyze(script, &library);
+        let (progress, issues) = translation.apply(name, script, &library);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(progress.translated, progress.total, "{name}");
+        applied += progress.translated;
+        for e in entries {
+            let original = script.original_text(e.index).unwrap();
+            assert_eq!(script.text(e.index).unwrap(), format!("<{original}>"));
+            // A message's voice is the pool entry after its text: it must
+            // stay as it is.
+            if e.roles.contains(&Dialogue) {
+                let next = e.index + 1;
+                assert_eq!(script.text(next), script.original_text(next), "{name}");
+            }
+        }
+    }
+    assert_eq!(applied, exported);
+}

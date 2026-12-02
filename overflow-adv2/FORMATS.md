@@ -433,6 +433,58 @@ Extras and endings:
 | `d7` | `unlock_scene` | script name | unlock a scene of the replay list (flag `0xC00 + n`) | `0x421f50` |
 | `d0`–`d2`, `d4` | — | none (`d0`, `d1`), one value (`d2`, `d4`) | the original's extras menu (`extra.obj`), called once each | ❓ not reversed |
 
+### Translatable text ✅
+
+Implementation: `src/text.rs` (`vntools adv2 text`). Scripts refer to
+strings only by pool index, so a translation replaces pool entries and
+leaves the code alone. String lengths do not matter.
+
+The pool mixes text with file names, voice ids and expressions. A string
+is translatable when it reaches one of these consumers (found by
+following the stack from the `load` to the call; the compiler balances
+pushes and pops around every call, so a linear walk is enough):
+
+| Consumer | Role |
+|---|---|
+| `text`, then `sys 01` | dialogue |
+| `text`, then `sys 07` | choice |
+| `sys 04` argument 1 | history |
+| `sys 05` argument 1 | speaker |
+| `sys 12` argument 0 | date |
+| `sys 19` argument 0 | chapter |
+| `sys 34` argument 0 | label |
+| `sys 50` argument 0 | clock |
+| `sys a0`, `a2`, `a4` argument 1 | chat |
+| `sys b0`, `b2` argument 1 | mail |
+| `sys c2` argument 1 | letter |
+
+Arguments are counted from 0, oldest first. `sys 15` (developer notes)
+is left out.
+
+Text also passes through the shared functions of `pmail.obj`. Inside a
+function, the stack holds its arguments and then one more value, so
+`stack[-2]` right after `begin` is the last argument. Following those
+loads gives the text parameters, which match a census of the call sites:
+
+| `usr` | Parameters (0-based) | Role |
+|---|---|---|
+| 20 | 1 | history (2 and 3 are its voice) |
+| 50 | 1 | clock |
+| 54 | 1, 2, 3 | label (mail subject, sender, date) |
+| 68 | 2, 3 | speaker |
+| 69 | 1 | label |
+
+In Pure Mail this gives 86 561 translatable strings in 382 scripts:
+40 001 dialogue, 519 choices, 8 392 chat lines, among others. The only
+non-ASCII strings left out are five `sys 15` notes.
+
+The voice of a message is the pool entry after its text (VNRevival reads
+it there). A translation keeps every index, so voices are unaffected.
+
+Text placeholders, expanded when the text is shown: `$M0` and `$N0`, the
+hero's family and given names, and `$H0`, his chat handle. `\n` (a
+backslash and `n`) is a line break.
+
 ## Audio (`.adp4`, `.adps`) ✅
 
 Both formats are a 4-bit ADPCM decoded by `PMAIL.EXE` itself (no codec

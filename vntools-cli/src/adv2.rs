@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use overflow_adv2::graphic::{self, Picture};
+use overflow_adv2::text::{self, Library, Translation};
 use overflow_adv2::{Entry, Image, Pack, PixelFormat, Script, audio, script};
 
 use crate::{safe_file_name, wav};
@@ -55,6 +56,9 @@ pub enum Command {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
+    /// Export the scripts' text for translation, or check a translation.
+    #[command(subcommand)]
+    Text(TextCommand),
     /// Convert extracted files: images to PNG, audio to WAV.
     Convert {
         /// Image or audio files, as extracted from the packs.
@@ -63,6 +67,33 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script with the text shown to the player
+    /// (dialogue, names, choices, chat, mail...), ready for translation.
+    Export {
+        /// Path to SCRIPT.DAT.
+        pack: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO headers (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Overwrite PO files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a folder of translated PO files against the game: stale or
+    /// unknown entries, lost placeholders, and progress.
+    Check {
+        /// Path to SCRIPT.DAT.
+        pack: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
     },
 }
 
@@ -80,6 +111,13 @@ pub fn run(command: Command) -> Result<(), String> {
         } => extract(&pack, &output, filter.as_deref(), raw, Targets { png, wav }),
         Command::Convert { files, output } => convert(&files, &output),
         Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
+        Command::Text(TextCommand::Export {
+            pack,
+            output,
+            lang,
+            force,
+        }) => text_export(&pack, &output, &lang, force),
+        Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
     }
 }
 
@@ -303,6 +341,111 @@ fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
         println!("disassembled {count} scripts to {}", dir.display());
     }
     Ok(())
+}
+
+/// Every script of a pack, as `(member name, script)`.
+fn read_scripts(path: &Path) -> Result<Vec<(String, Script)>, String> {
+    let mut pack = open(path)?;
+    let entries = pack.entries().to_vec();
+    let mut scripts = Vec::new();
+    for entry in entries.iter().filter(|e| extension(&e.name) == "obj") {
+        let data = pack
+            .read(entry)
+            .map_err(|e| format!("{}: {e}", entry.name))?;
+        let parsed = Script::parse(&data).map_err(|e| format!("{}: {e}", entry.name))?;
+        scripts.push((entry.name.clone(), parsed));
+    }
+    if scripts.is_empty() {
+        return Err(format!(
+            "{}: no scripts (.obj) in this pack",
+            path.display()
+        ));
+    }
+    Ok(scripts)
+}
+
+fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {
+    let scripts = read_scripts(pack)?;
+    let library = Library::from_scripts(scripts.iter().map(|(_, s)| s));
+    let catalogs: Vec<(PathBuf, _)> = scripts
+        .iter()
+        .map(|(name, script)| {
+            let file = output.join(format!("{}.po", text::script_key(name)));
+            (file, text::export(name, script, &library, lang))
+        })
+        .filter(|(_, catalog)| !catalog.messages.is_empty())
+        .collect();
+    if !force {
+        let existing: Vec<String> = catalogs
+            .iter()
+            .filter(|(file, _)| file.exists())
+            .map(|(file, _)| file.display().to_string())
+            .collect();
+        if !existing.is_empty() {
+            return Err(format!(
+                "{} PO files already exist (first: {}); use --force to overwrite them",
+                existing.len(),
+                existing[0]
+            ));
+        }
+    }
+    fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    let mut messages = 0;
+    for (file, catalog) in &catalogs {
+        fs::write(file, catalog.write()).map_err(|e| format!("{}: {e}", file.display()))?;
+        messages += catalog.messages.len();
+    }
+    println!(
+        "exported {messages} texts from {} scripts to {}",
+        catalogs.len(),
+        output.display()
+    );
+    Ok(())
+}
+
+fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
+    let mut scripts = read_scripts(pack)?;
+    let library = Library::from_scripts(scripts.iter().map(|(_, s)| s));
+    let (translation, mut issues) =
+        Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    issues.extend(translation.unknown_scripts(scripts.iter().map(|(n, _)| n.as_str())));
+
+    let (mut total, mut translated) = (0, 0);
+    let mut rows = Vec::new();
+    for (name, script) in &mut scripts {
+        let (progress, found) = translation.apply(name, script, &library);
+        total += progress.total;
+        translated += progress.translated;
+        if progress.translated > 0 {
+            rows.push((text::script_key(name), progress));
+        }
+        issues.extend(found);
+    }
+    for issue in &issues {
+        eprintln!("{issue}");
+    }
+    for (key, p) in &rows {
+        println!(
+            "{key:<12} {:>5} / {:<5} {:>3}%",
+            p.translated,
+            p.total,
+            percent(p.translated, p.total)
+        );
+    }
+    println!(
+        "translated {translated} of {total} texts ({}%) in {} scripts",
+        percent(translated, total),
+        rows.len()
+    );
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} problems found", issues.len()))
+    }
+}
+
+fn percent(part: usize, whole: usize) -> usize {
+    (part * 100).checked_div(whole).unwrap_or(0)
 }
 
 /// Converts one image or audio file into `output`.

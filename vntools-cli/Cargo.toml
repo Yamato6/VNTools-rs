@@ -18,6 +18,7 @@ overflow-adv2.workspace = true
 overflow-lpp.workspace = true
 clap.workspace = true
 png.workspace = true
+vntools-po.workspace = true
 
 [lints]
 workspace = true

@@ -17,8 +17,9 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | Crate | Engine | Games | Formats |
 |---|---|---|---|
 | [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | Large PonPon (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler |
-| [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler |
+| [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO) |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
+| [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write |
 
 ## Command line
 
@@ -31,6 +32,8 @@ vntools adv2 extract "<game>/PACK/SCRIPT.DAT" --output extracted/script
 vntools adv2 extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --png
 vntools adv2 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
 vntools adv2 disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
+vntools adv2 text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
+vntools adv2 text check  "<game>/PACK/SCRIPT.DAT" po
 vntools lpp  extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --convert
 vntools lpp  disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
@@ -71,6 +74,7 @@ points at the install; see each crate's README.
 <engine>/          one library crate per engine: readers (and later writers)
   FORMATS.md       reverse-engineering notes for that engine
 indeo/             AVI movies and the Indeo 5 video codec
+vntools-po/        PO files, the format game translations are exchanged in
 vntools-cli/       the `vntools` command, one subcommand per engine
 ```
 

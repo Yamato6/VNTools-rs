@@ -19,7 +19,7 @@
 //! operand mode in bits 16-23 and a 16-bit operand. See [`Opcode`] and
 //! [`Operand`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use thiserror::Error;
@@ -235,6 +235,10 @@ pub struct Script {
     pub pool: Vec<Vec<u8>>,
     pub functions: Vec<Function>,
     pub code: Vec<Instruction>,
+    /// Replacement texts for pool entries (a translation, see
+    /// [`crate::text`]), returned by [`Script::text`] instead of the
+    /// Shift-JIS original.
+    overrides: BTreeMap<u16, String>,
 }
 
 fn u16_at(data: &[u8], at: usize, what: &'static str) -> Result<u16, ScriptError> {
@@ -305,12 +309,40 @@ impl Script {
             pool,
             functions,
             code,
+            overrides: BTreeMap::new(),
         })
     }
 
-    /// Pool entry `n` as text (see [`decode_text`]).
+    /// Pool entry `n` as text: its replacement if one was set with
+    /// [`Script::set_text`], otherwise the original (see [`decode_text`]).
     pub fn text(&self, index: u16) -> Option<String> {
+        let original = self.pool.get(usize::from(index))?;
+        Some(match self.overrides.get(&index) {
+            Some(text) => text.clone(),
+            None => decode_text(original),
+        })
+    }
+
+    /// Pool entry `n` as the game ships it, ignoring replacements.
+    pub fn original_text(&self, index: u16) -> Option<String> {
         self.pool.get(usize::from(index)).map(|b| decode_text(b))
+    }
+
+    /// Replaces the text of pool entry `index` (for translations). Only
+    /// [`Script::text`] sees it: the pool bytes, which expressions are
+    /// evaluated from, stay as they are. Returns `false` if the entry
+    /// does not exist.
+    pub fn set_text(&mut self, index: u16, text: impl Into<String>) -> bool {
+        if usize::from(index) >= self.pool.len() {
+            return false;
+        }
+        self.overrides.insert(index, text.into());
+        true
+    }
+
+    /// Drops every replacement set with [`Script::set_text`].
+    pub fn clear_texts(&mut self) {
+        self.overrides.clear();
     }
 }
 
@@ -569,6 +601,20 @@ mod tests {
         );
         assert!(listing.contains("L0002:"), "{listing}");
         assert!(listing.contains("0004  jf        L0006"), "{listing}");
+    }
+
+    #[test]
+    fn replaces_pool_texts() {
+        let mut script = Script::parse(&build(&[b"\x83n", b"x"], &[], &[0], 1)).unwrap();
+        assert!(script.set_text(0, "Hola"));
+        assert!(!script.set_text(2, "nope"));
+        assert_eq!(script.text(0).as_deref(), Some("Hola"));
+        assert_eq!(script.original_text(0).as_deref(), Some("ハ"));
+        assert_eq!(script.text(1).as_deref(), Some("x"));
+        assert_eq!(script.text(2), None);
+        assert_eq!(script.pool[0], b"\x83n");
+        script.clear_texts();
+        assert_eq!(script.text(0).as_deref(), Some("ハ"));
     }
 
     #[test]

@@ -10,6 +10,7 @@ pub mod image;
 pub mod lzss;
 pub mod pack;
 pub mod script;
+pub mod text;
 
 pub use anim::Anim;
 pub use image::{Image, ImageError, PixelFormat};
