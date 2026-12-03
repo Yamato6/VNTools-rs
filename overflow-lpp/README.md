@@ -14,9 +14,16 @@ sound codecs are the same, and this crate reuses them from `overflow-adv2`.
 | Scripts (`.OBJ`) | ✅ parse, disassemble, census; all 43 engine commands named |
 | Script text | ✅ export to PO for translation, check and apply translations |
 | `MAINSYS.INI` | ✅ read (settings, default names, fonts, save labels) |
-| Save files | ❓ not yet |
+| Save files | layout documented (checksums, global flags, playthrough count); no reader in this crate |
 
 Format details: [FORMATS.md](FORMATS.md).
+
+[VNRevival](https://github.com/Yamato6/VNRevival) (0.6.0 and later) plays
+Large PonPon with this crate through its `vnr-lpp` backend, which follows
+FORMATS.md. Its tests play the game from the title to its endings (the
+five-heroine route and twelve routes of a walkthrough), so the command
+meanings, screens and save rules documented here have been exercised
+end to end.
 
 ## Command line
 

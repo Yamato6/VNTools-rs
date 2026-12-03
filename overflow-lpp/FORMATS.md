@@ -409,6 +409,22 @@ are skipped. The result is also written to `w0`.
 `choice_run`; `w2`–`w15` read engine values (`w2` from `0x4194ad`, others
 −1). The first bytes of `b` hold the current script name (`0x40afe0`).
 
+Variables with a known role in the scripts (usage; the map's are
+described under Map):
+
+| Variable | Role |
+|---|---|
+| `b0`–`b15`, `b16`–`b19` | script name and resume pc (see Save files) |
+| `b21` / `c21` | playthroughs finished, kept by the automatic save (see Save files) |
+| `w16`, `w17` | arguments of `DEFINE.OBJ`'s subroutines (`w16` = speaker for sub 4, CG for sub 12) |
+| `w128` | half hours since the start of the day (map clock) |
+| `w130`, `w132` | stamina, and its value when the map last showed it |
+| `w131` | 🔶 day of the week, 1 on the first day (Saturday 11/27) |
+| `f90`–`f96` | title and heart menu entries |
+| `f199` | Yukari's phone number is known (the heart menu can call her) |
+| `f470`–`f489`, `f554`, `f561`–`f565`, `f10` | the flags `EPI1`, `EPI2` and `ENDING` pick their blocks by |
+| `f4000` | the game was finished once (unlocks the extras) |
+
 ### Instructions (`< 0x80`)
 
 | Op | Operands | Meaning |
@@ -775,8 +791,18 @@ names shown in the dialog.
 
 **Global flags.** Bytes 0x80–0x1FF of the block (`f1024`–`f4095`: CG
 unlocks, `f4000` "finished", …) are kept across saves: every slot read
-ORs them into a global copy, and every load ORs that copy back. Byte
-0x215 (`b21`) comes from the automatic save.
+ORs them into a global copy, and every load ORs that copy back.
+
+**Playthroughs finished.** Byte 0x215 (`b21`, also read as `c21`) counts
+the games finished: `ENDING.OBJ` ends with `jf …, c21 100 <`,
+`c21 += 1`, `set f4000, 1`, `to_title 0`, so the count (up to 100) lands
+in the automatic save. Reading file 99 takes its byte 0x215, and reading
+any file puts it back into the variables (`0x4150d0`); the engine reads
+every file at start-up, so a new game has it too. キリシマ's events need
+it: `MOVE_C4.OBJ` and `P10_4.OBJ` test `w128 24 >= w128 31 <= && b21 1
+>= && f462 0 ==`. A reimplementation must keep it with the global flags,
+or her events never come up on a fresh install (VNRevival keeps both in
+`global.json`).
 
 ## Still to reverse
 
