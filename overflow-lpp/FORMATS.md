@@ -56,7 +56,9 @@ others are options of the original settings dialog):
 | 03 | 1 | `MsgWin_Update` | auto mode waits for the voice to end (0 = do not wait) |
 | 04 | 3 | `Cmd_Transition`, `0x4010f0`, `0x402ff0` | effect speed: durations use 3 − value steps; 0 skips effects |
 | 05 | 0 | `0x40e7c0`, `0x4147e0` | 🔶 full screen (toggled with Alt+Enter) |
-| 16–19 | 1 1 0 1 | `0x414810` | glyph drawing: the mode `0x8c7b58` is 0 when `Config16` is 0, else 1 (`Config17` = 0) or 2, and `0x4172d0` draws with `0x417090` (solid where coverage > 0x3f), `0x417100` or `0x417230`; `Config18` and `Config19` set `0x8c7b54` and `0x8c7b52` (🔶 their use) |
+| 16–19 | 1 1 0 1 | `0x414810` | glyph drawing: the mode `0x8c7b58` is 0 when `Config16` is 0, else 1 (`Config17` = 0) or 2, and `0x4172d0` draws with `0x417090` (solid where coverage > 0x3f), `0x417100` or `0x417230`; `Config19` (`0x8c7b52`) adds a black shadow 2 px right and 1 px down |
+| 17, 18 | 1 0 | `0x414810` | the message window's style `0x8c7b54` (see Message window look): `Config17` gives it a soft top edge, `Config18` darkens it to a quarter instead of a half; `Config18` also darkens the log and the icons' backgrounds |
+| 24 | 1 | `0x407420`, `0x407860` | the log shows the darkened scene behind its pages (0 = black) |
 | 17 | 1 | `Cmd_Transition`, screens, `0x406d00`, `0x4072c0` … | effects with masks and fades; 0 uses the 4 × 4 dither (code 99) instead |
 | 20 | 1 | `MsgWin_Update` | move the mouse pointer onto the selected choice (`SetCursorPos`) |
 | 21 | 192 | `MsgWin_Update` | voice volume (0 = off; × 0x101 for `waveOutSetVolume`) |
@@ -746,6 +748,34 @@ page 0 started (`0x33f4` ms), then fades the picture in (code 99 when
 `Config17` = 0, else crossfade; speed −1). A click skips: from then on
 every page fades at speed 2 without waiting.
 
+### Message window look
+
+The window object at `0x8c7b50` (`0x416c60`; `+0` shown, `+4` style)
+draws no picture: while it is shown, the screen is the work buffer with
+its bottom rows darkened into `0x8ec508` (`0x416f50`). By style
+(`0x414810`):
+
+| Style | `Config17` | `Config18` | Rows | Function |
+|---|---|---|---|---|
+| 0 | 0 | 1 | y 464–599 at a quarter | `0x416d30` |
+| 1 | 0 | 0 | y 464–599 at a half | `0x416d70` |
+| 2 | 1 | 1 | y 480–599 at a quarter; y 448–479 fade | `0x416db0` |
+| 3 | 1 | 0 | y 480–599 at a half; y 448–479 fade | `0x416e80` |
+
+In the fade, row *i* above the band (y = 479 − *i*, *i* = 0–31) keeps
+*f* / 128 of the scene, *f* = 32 + 96 (*i* + 1) / 33 for style 2 and 64 +
+64 (*i* + 1) / 33 for style 3 (tables `0x8ec408` and `0x945608`).
+
+Text is drawn into the bottom 128 rows (y 472–599, `0x4172d0` with height
+0x80): the speaker's name from x = 48 on the first line, the page's lines
+from x = 96. `Msg_ShowPage` justifies a line that wraps to 656 px (the
+space left is shared among its glyphs); other lines advance width + 1.
+
+The wait mark is a 32 × 32 frame of `MESICON.ICON` at (756, 564), composed
+over the window (`0x4072c0`; frames pink, auto mode blue).
+`0x4073c0` takes an index 0–8: 0 is the window without the mark, *n* is
+frame *n* − 1. A page shows 0 while it is typed.
+
 ### Choices (`choice_clear`, `choice_add value, seen, text`, `choice_run initial`)
 
 `Msg_AddChoice` (`0x408380`) lays out each text on one line; `seen` is
@@ -764,8 +794,15 @@ Each row is pre-drawn twice over the scene without the window:
 * not selected: the background darkened to a quarter, text at half
   brightness.
 
-With `Config17` on, the rows' top and bottom 8 lines fade with a gradient
-(tables at window `+0x2618` / `+0x2658`) instead of alternate dark lines.
+Each 40-row band, counting rows *j* from its bottom (the picture is
+bottom-up), keeps rows 0 and 39. Without `Config17` it darkens rows 1, 3,
+5, 7, 9–31, 32, 34, 36 and 38 (`0x406f70` selected, `0x406d00` not);
+with it, rows 9–30 are darkened and rows 1–8 and 38–31 fade, step *k* =
+0–7 from the outside: the scene × (122 − 12*k*) / 128, plus 16*k* blue
+(new) or 12*k* green (seen) when selected (tables at window `+0x2618`,
+`+0x2658`, `+0x2668`, built in `0x4047e0`). The tint is added to the
+darkened pixel without saturation. The text is centred on its own width
+at row offset 4.
 `Config20` moves the pointer onto the selection (right edge − 8, row
 + 32). The pointer, up/down and the wheel move the selection (wrapping);
 a click on it or Space/Enter picks it: `w1` = its value, the window is
@@ -776,9 +813,14 @@ menu's log item opens the message log.
 
 The window keeps the last 64 pages in a ring (`+0x334` newest). Waiting
 at a page, the wheel up opens the log (the wheel down skips to the next
-page). The log shows one page at a time over a darkened copy of the
-screen, with four 32 × 32 `.ICON` buttons at x 768: y 0 back 3 pages, 32
-back 1, 536 forward 1, 568 forward 3 (frames 4–7, highlighted 0–3).
+page). The log (`0x407860`) draws over the scene without the window,
+darkened to a half (a quarter with `Config18`; black when `Config24` is
+0): the chosen page vertically centred, the pages before it above and
+those after below, 16 px apart, laid out as in the window (name at x =
+48, text at x = 96) and at half brightness except the chosen one. Four
+32 × 32 `MESICON2.ICON` buttons sit at x 768: y 0 back 3 pages, 32 back
+1, 536 forward 1, 568 forward 3 (frames 4–7, highlighted 0–3); moving
+stops at the oldest and newest page.
 Up/down move one page, left/right three, the wheel one per notch. Confirm
 replays the page's voice when it has one whose character voice is on.
 Cancel (right button, Esc) closes the log.
