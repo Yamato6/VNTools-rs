@@ -50,21 +50,32 @@ others are options of the original settings dialog):
 
 | Slot | Shipped | Read by | Meaning |
 |---|---|---|---|
+| 00 | 8 | `0x414810` | text speed: the delay per glyph is `Config00` × 10 ms (80 ms shipped); 0 shows pages at once (`+0x744`) |
+| 01 | 1 | `0x414810` | Ctrl skips only pages marked read by `read_flag` (`+0x746`); 0 skips everything |
+| 02 | 4 | `0x414810` | auto mode: wait `Config02` × 250 ms after a page (`+0x74c`; half of it at a full page) |
 | 03 | 1 | `MsgWin_Update` | auto mode waits for the voice to end (0 = do not wait) |
 | 04 | 3 | `Cmd_Transition`, `0x4010f0`, `0x402ff0` | effect speed: durations use 3 − value steps; 0 skips effects |
 | 05 | 0 | `0x40e7c0`, `0x4147e0` | 🔶 full screen (toggled with Alt+Enter) |
+| 16–19 | 1 1 0 1 | `0x414810` | glyph drawing: the mode `0x8c7b58` is 0 when `Config16` is 0, else 1 (`Config17` = 0) or 2, and `0x4172d0` draws with `0x417090` (solid where coverage > 0x3f), `0x417100` or `0x417230`; `Config18` and `Config19` set `0x8c7b54` and `0x8c7b52` (🔶 their use) |
 | 17 | 1 | `Cmd_Transition`, screens, `0x406d00`, `0x4072c0` … | effects with masks and fades; 0 uses the 4 × 4 dither (code 99) instead |
-| 20 | 1 | `MsgWin_Update` | 🔶 move the mouse pointer onto the choices |
-| 21 | 192 | `MsgWin_Update`, `Cmd_PlayAdp4` | voice volume (0 = off; × 0x101 for `waveOutSetVolume`) |
-| 22 | 192 | `MsgWin_Update`, `Cmd_PlayPchr` | volume of sounds: voices flagged by `voice`, `.PCHR` sounds |
+| 20 | 1 | `MsgWin_Update` | move the mouse pointer onto the selected choice (`SetCursorPos`) |
+| 21 | 192 | `MsgWin_Update` | voice volume (0 = off; × 0x101 for `waveOutSetVolume`) |
+| 22 | 192 | `MsgWin_Update`, `Cmd_PlayAdp4`, `Cmd_PlayPchr` | volume of sounds: voices flagged by `voice`, `play_voice` and `.PCHR` sounds |
 | 23 | 160 | `Cmd_PlaySmfd`, `0x408fb0` | music volume (0 = no music) |
 | 25 | | `Cmd_PlayPchr` | `.PCHR` animations (0 = skip them) |
 | 32 | 1 | scripts (`u32`), CG gallery | ＰｏｎＰｏｎモード: use the `_P` versions of the CGs that have one |
 | 48–55 | 1 0 1 1 0 0 1 0 | scripts (`u48`–`u54`), CG gallery | アンダーヘアー (pubic hair) for heroine 2–9 (`w16`): `DEFINE.OBJ` sub 49 sets `w37` = 128, and sub 8 then shows the kind-3 `.CANM` patch (`canm_frame 1, 0, 3, 0`) |
 | 56–63 | 1 | `MsgWin_Update` | voice on/off for characters 2–9 (`voice_char`) |
 
-The text speed is not a setting: the base delay per glyph is 80 ms
-(`+0x750`, set in the window constructor `0x4047e0`), scaled by `03xx`.
+`0x414810` applies these slots to the engine after `MAINSYS.INI` is read
+and after the settings dialog closes. The message window object is at
+`0x425668`, so its fields are also globals: `+0x744` = `0x425dac`
+(instant text), `+0x745` = `0x425dad` (page read), `+0x746` = `0x425dae`
+(skip read pages only), `+0x747` = `0x425daf` (auto mode, toggled by
+menu item `0x9c47`), `+0x749` = `0x425db1` (skip to unread text, menu
+item `0x9c46`, cleared by an unread `read_flag`), `+0x74c` = `0x425db4`
+(auto wait), `+0x750` = `0x425db8` (glyph delay, scaled by `03xx`).
+Ctrl held is `0x4255d1`; a click or the confirm key is `0x4255cf`.
 
 ## Pack archives (`*.DAT`) ✅
 
@@ -201,7 +212,8 @@ the background, 1 and 2 with the two character slots, and the track
 rectangle is offset by the layer's position (`layer_pos`). `redraw`
 (`0x40a9c0`) composes the scene from the flags at `0x4284b0`: `0x80` fill
 colour, `1` CG, `2` background, then each `.CANM` of that layer, `0x100` /
-`0x200` character slot 1 / 2. Every track with a kind other than 0 shows
+`0x200` character slot 1 / 2. It draws over the back buffer without
+clearing it: with no flag set, what is there stays. Every track with a kind other than 0 shows
 frame 0. `canm_frame target, layer, kind, frame` draws one frame of the
 layer's tracks of that kind (target 0 = the back buffer).
 
@@ -227,6 +239,9 @@ moves then.
    (else before). The next frame comes 125 ms later.
 3. After the last frame the animation restarts from frame 0 until it has
    played `repeat` times (0 counts as 1).
+   The sound plays on the voice's wave player (`0x428d30`), so it stops
+   a playing voice, and a voice started later stops it; the message
+   window closes first.
 4. The engine then waits for the sound to end. Flag bit `0x80` keeps the
    last frame on screen as the new scene (all layer flags are cleared);
    otherwise the scene is redrawn (`redraw`).
@@ -238,7 +253,7 @@ Skipping does not shorten it.
 The whole 800 × 600 picture is blitted at an offset (`0x4292bc`,
 `0x4292c0`, used by the `WM_PAINT` `BitBlt`): −dx, −dy; 0, 0; +dx, +dy;
 0, 0, each held 125 ms, `count` times. While skipping, the waits are
-instant.
+instant. The message window closes first.
 
 ## Audio
 
@@ -376,11 +391,21 @@ return stack). `goto_script` (`F0`) replaces the current frame's code,
     a click (wait icon frame 3, or 7 in auto mode), then clears the area
     and continues.
   * Bit 0 (last glyph) leads to state 1000/`0x3e9`: the page-end wait,
-    with the icon animated over frames `0x42134c` (5 frames, 100 ms each;
-    +4 in auto mode). Auto mode (`+0x747`) moves on after `+0x74c` ms
-    (half of it for a full page).
+    with the icon animated over frames 4, 3, 2, 1, 3 of `MESICON.ICON`
+    (table `0x42134c`, 100 ms each; +4 in auto mode). Auto mode (`+0x747`)
+    moves on after `+0x74c` ms (half of it for a full page), and with
+    `Config03` only once the voice has ended. The wheel down moves on one
+    page per notch; the wheel up opens the message log.
+  * A glyph with bit 7 (`{pause p}`) waits its `+0xc` ms (state 900), or
+    for a click when that is 0 (no script does it); a click, skipping or
+    auto mode end the pause.
+  * Leaving a page (state `0x3eb`) stops its voice, so a click cuts the
+    voice short. A page without a voice leaves the previous one playing.
 
-  `Msg_ShowPage` (`0x408000`) starts each page at size 28 and slot 0, lays
+  `Msg_ShowPage` (`0x408000`) starts each page at size 28 and speed 0
+  (the colour `+0x700` and the font slot `+0x704` carry over from the
+  previous page: `DEFINE.OBJ` subroutine 4 sets both for each speaker,
+  e.g. `{effect 11}{font 11}` for るり香, and `speaker` sets slot 8), lays
   out at most 0x200 glyphs and breaks lines at 656 px (advance = width + 1
   per glyph), moving up to three glyphs to the next line for kinsoku
   (`0x406820` checks characters that cannot start a line, `0x406930` those
@@ -456,7 +481,7 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 | `84` | speaker | t | `0x409aa0` | name plate (`0x4082a0`, 32 chars max); `" "` clears it |
 | `85` | choice_clear | | `0x409b20` | window off, free the option list (`0x408340`) |
 | `86` | choice_add | i i t | `0x409b40` | value, enabled, label (`0x408380`) |
-| `87` | choice_run | i | `0x409b90` | the chosen value lands in `w1` (usage) |
+| `87` | choice_run | i | `0x409b90` | initial value; the chosen value lands in `w1` (`MsgWin_Update` state `0x2788`) |
 | `88` | read_flag | i | `0x409bb0` | the page was read before; enables skipping (`0x408750`) |
 | `89` | voice | n i | `0x409ad0` | `.ADP4` voice for the next page; flag 1 = play even when the character's voice is off (`Msg_SetVoice` `0x4082f0`) |
 | `A0` | transition | i i | `0x409bd0` | effect, speed: show the staged scene with an effect (see Transitions) |
@@ -464,7 +489,7 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 | `A2` | load_bg | n | `0x40a2c0` | `.BGD` |
 | `A3` | load_char | i n | `0x40a410` | slot, `.CHAR` (`@` clears) |
 | `A4` | fill | i | `0x40a590` | fill the screen with a `0xRRGGBB` colour |
-| `A5` | play_pchr | n i i i i n | `0x40a5d0` | name, flags, x, y, repeat, `.ADP4` (`@` = none) |
+| `A5` | play_pchr | n i i i i n | `0x40a5d0` | name, flags, x, y, repeat, `.ADP4` (`@` = none); closes the message window and stops the voice (see PCHR playback) |
 | `A6` | shake | i i i | `0x40a800` | dx, dy, count (see Shake) |
 | `A7` | load_cg_variant | n i i | `0x40a100` | adds `_H`/`_P`/`_HP` |
 | `A8` | load_canm | i n | `0x40a840` | layer, `.CANM` |
@@ -474,9 +499,9 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 | `C0` | play_music | n i | `0x40ac10` | `.SMFD`, loop |
 | `C1` | stop_music | | `0x40ad70` | |
 | `C2` | fade_music | i | `0x40ad90` | 0–4 → 1, 0.5, 2, 0.25, 4 s |
-| `C4` | play_voice | n i | `0x40ae10` | `.ADP4` now |
+| `C4` | play_voice | n i | `0x40ae10` | `.ADP4` now, at the `Config22` volume; the playing voice stops first, and nothing plays while skipping (the second value is read and ignored) |
 | `C5` | stop_voice | | `0x40af80` | |
-| `C6` | wait_voice | i | `0x40afb0` | wait for the sound to end (or a click) |
+| `C6` | wait_voice | i | `0x40afb0` | wait for the sound to end, skipping, or a click unless bit 0 is set; then the voice stops (states `0xc600`–`0xc602`) |
 | `C7` | voice_char | i | `0x40afd0` | the speaking character for the next pages' voices: 2–9 are switched by `Config56`–`63`, 0–1 are never voiced (see the message window) |
 | `F0` | goto_script | n | `0x40afe0` | |
 | `F1` | call_script | n | `0x40b0e0` | |
@@ -584,7 +609,9 @@ The wheel (`WM_MOUSEWHEEL`, `0x42a0a4`) adds −10 per notch up and +10 per
 notch down; menus move one item per 10 (20 at a time when 20 or more are
 queued). The pointer only selects when it has moved more than 4 pixels.
 Keys and the wheel move the pointer onto the new item (`SetCursorPos`, item
-corner + 8).
+corner + 8). When a menu closes (`0x404480`, `0x402510`, no fade) the
+screen with it is copied to the back buffer as well, so it stays under
+whatever the scripts draw next.
 
 ### Title menu (`title_menu mode`, `FC`, `TitleMenu_Open` `0x402990`)
 
@@ -699,13 +726,17 @@ the list: each heroine 0–4 whose flag `f90`–`f94` is set, with her level
 
 * heroine *k*: frame 11 + 2*k* (+ 1 selected) at (335, y), and her level
   as a frame number at (399, y + 30); hit box x 335–467, y to y + 61;
-* back: frame 21 (+ 1 selected) at (246, y), hit box x 246–306.
+* back: frame 21 (+ 1 selected) at (246, y) on the row after the last
+  heroine (the last row when they fill them: 332 for three, but 212 for
+  one heroine and 332 for two), hit box x 246–306.
 
 Up/down move through the heroines and wrap, left jumps to back, right back
 to the last heroine; the wheel cycles through all. Confirm sets `w1` to
-the heroine number, or −1 for back. Mode 0 fades in like the map; mode 1
-reopens the same list without fading; mode 4 only draws the list into the
-staged scene and returns.
+the heroine number, or −1 for back. Mode 0 fades in like the map and
+starts on the first heroine; mode 1 reopens the same list, levels and
+selection (the heroine last picked) without fading; mode 4 draws that list
+into the back buffer and clears the layer flags (`0x4284b0` = 0), so the
+`redraw` that `HEART_C.OBJ` runs next keeps it, and returns.
 
 ### Staff roll (`staff_roll page`, `FD`, `StaffRoll_Page` `0x4029f0`)
 
@@ -738,8 +769,8 @@ With `Config17` on, the rows' top and bottom 8 lines fade with a gradient
 `Config20` moves the pointer onto the selection (right edge − 8, row
 + 32). The pointer, up/down and the wheel move the selection (wrapping);
 a click on it or Space/Enter picks it: `w1` = its value, the window is
-redrawn without the box. Scrolling the wheel up (or the menu's log item)
-opens the message log.
+redrawn without the box. Here the wheel moves the selection; only the
+menu's log item opens the message log.
 
 ### Message log (`MsgWin_Update` states 20000–0x4ee9)
 
@@ -806,7 +837,7 @@ or her events never come up on a fresh install (VNRevival keeps both in
 
 ## Still to reverse
 
-- Which `ConfigNN` slot each settings-dialog control writes (dialogs
-  103–112).
-- The window frame and text shadow options; the waiting icon's frame
-  table (`0x42134c`).
+- The settings dialog's controls (dialogs 103–112, `0x40f250`): which
+  label goes with `Config05` and `Config16`–`19`. What the slots do is
+  known (`0x414810`, above).
+- The window frame and text shadow options.

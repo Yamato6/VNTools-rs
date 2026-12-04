@@ -20,7 +20,8 @@ const CONFIG_GROUPS: [(&str, usize); 5] = [
     ("BaseMax5", 0x38),
 ];
 
-/// One `[FontData]` slot, selected in text by `{font n}`.
+/// One `[FontData]` slot: text takes its colour with `{font n}` and its
+/// face and weight with `{effect n}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FontSlot {
     /// `FontNameNN`, e.g. `ＭＳ Ｐゴシック`; empty when missing.
@@ -28,9 +29,9 @@ pub struct FontSlot {
     /// `FontSizeNN` (default 400). Despite the key it is a GDI weight:
     /// the shipped values are 400 to 700.
     pub weight: u16,
-    /// `FontColorNN` (default `00FFFFFF`), hex digits 2–7 of the string.
-    /// The byte order (`0xRRGGBB` or a GDI `COLORREF`) is not confirmed
-    /// yet (🔶).
+    /// `FontColorNN` (default `00FFFFFF`), hex digits 2–7 of the string:
+    /// `0xRRGGBB` (the glyph routine `0x417090` stores the low byte as the
+    /// blue of the screen's BGR pixels).
     pub color: u32,
 }
 
