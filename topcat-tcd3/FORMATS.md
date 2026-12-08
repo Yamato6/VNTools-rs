@@ -404,8 +404,8 @@ listed in order; `-` marks the usual omitted ones.
 | `REQ` | `0x415830` | Carries out what the title menu chose: 1 new game, 2 the scene list, 3 start at a stored label, 4 load (jump to a saved script and offset). 🔶 numbers |
 | `SET_NAME name, -, r, g, b, [r, g, b]` | `0x40ef10` | Up to 96 speaker names (32 bytes) with a text and a shadow colour. ✅ |
 | `FW_INIT name, init, min, max` | `0x40f180` | Define a variable. ✅ |
-| `SET_PIC`, `SET_TXT`, `SET_FONT`, `SET_LINE`, `SET_STR`, `SET_FRAME`, `SET_ANIM`, `SET_ANIT` | `0x40f9d0`…`0x410220` | Message window and UI set-up, only in `INIT` (see the `INIT` disassembly). 🔶 |
-| `SET_GM`/`SET_GMD`/`SET_MM`/`SET_SM` | `0x40f3d0` | Gallery tables: CGs, music titles (`SET_SM "BG_TITLE", "０１"`) and scenes. 🔶 |
+| `SET_PIC`, `SET_TXT`, `SET_FONT`, `SET_LINE`, `SET_STR`, `SET_FRAME`, `SET_ANIM`, `SET_ANIT` | `0x40f9d0`…`0x410220` | Message window and UI set-up, only in `INIT`. See [UI set-up](#ui-set-up-init). ✅ |
+| `SET_GM`/`SET_GMD`/`SET_MM`/`SET_SM` | `0x40f3d0` | Gallery tables, only in `OMAKE`. See [UI set-up](#ui-set-up-init). ✅ |
 | `ROLL_*`, `TKCNR`, `TRND`, `AUTOSAVE`, `GTS`/`GTE`, `TM`, `MOVIE`, `GRA`, `LJUMP`, `DEF_GL` | | Handlers named in Ghidra (`Cmd_*`); used once (`ROLL_SET`/`ROLL_END` in the credits) or never. |
 
 Sound `mode` (table `0x459ca8`): `NM` play once, `LP` loop, `NW` play once
@@ -434,10 +434,53 @@ While skipping (flags `0x52f0d4`, `0x52f0c8`, and the setting `0x4e8500`,
 
 The game uses only `WF` (118), `QU` (34), `BF` (7) and `NE` (6).
 
+### UI set-up (`INIT`)
+
+`INIT` builds the message windows once, from small numbered tables that
+refer to each other: a font (`SET_FONT`) and a layout (`SET_LINE`) make a
+style (`SET_STR`); a style makes a text window (`SET_TXT`); a text window
+and a picture (`SET_PIC`) make a frame (`SET_FRAME`). Ids out of range, or
+that name an entry not defined yet, are a fatal script error. Colours are
+written as the decimal number `RRRGGGBBB` (`255255255` is white).
+
+| Command | Handler | Arguments |
+|---|---|---|
+| `SET_PIC id, flags, file, x, y, z, alpha` | `0x40f9d0` | `id` 1–31. `flags` are decimal digits: hundreds ≠ 0 forces the position to 0,0; tens ≠ 0 draws it as a sprite (flag `0x100`); ones ≠ 0 decodes the image up front (`Spd_Decode` mode 2). `alpha` 0–255. ✅ |
+| `SET_FONT id, flag, shadow, size, weight, colour, shadow colour` | `0x4100d0` | `id` 1–15. `shadow` 0–3 is the shadow mode (🔶 looks). `size` up to 128 (outside 8–64 it becomes 24). `weight` 0–10, ×100 (default 700). Colours default to white and black. ✅ |
+| `SET_LINE id, a, b, c, d, e, f` | `0x410050` | `id` 1–15. `a` character direction and `b` line direction: 0 +x, 1 −x, 2 +y, 3 −y (0 and 1 are horizontal writing). `c` character pitch and `d` line pitch: negative is an absolute pitch in pixels, otherwise font size + value. `e`, `f`: text origin inside the window (set up by `0x425620` and `0x425990`). ✅ |
+| `SET_STR id, font, line, flag, digits, keep, anim1, anim2` | `0x40fee0` | `id` 1–15; `font` a `SET_FONT` id, `line` a `SET_LINE` id. `flag` ≠ 0 sets bit 0. `digits` is `ABCD` in decimal: a zero digit sets a bit (A → 2, B → 4, C → 8, D → `0x10`; 🔶 what each turns off). `keep` = 0 sets `0x20`, which makes `END` keep the page. `anim1`, `anim2` are `SET_ANIM` ids, 0–31 (the click-wait icons, 🔶). ✅ layout |
+| `SET_TXT window, style, x, y, w, h, n, name` | `0x40fc20` | `window` 1–15, `style` a `SET_STR` id. Makes a 32-bit `w`×`h` surface and a sprite at z 150 (`0x428350`). `n` is stored at `0x51c7bc` (110 in the data, 🔶). `name` is a label (`NOR1`). ✅ |
+| `SET_FRAME frame, window, picture, name window, name picture, n` | `0x410220` | `frame` 1–7. Frames 1–3 are the message windows chosen by the window mode, 4–6 the backlog windows. For frames below 4 the picture's alpha comes from the window opacity setting (`0x4e850c`, percent). Fills the current window (`0x52f0e8`) and name window (`0x52f0e4`) pointers; `n` ≥ 0 (🔶). ✅ |
+| `SET_ANIT 0, ms, a, b, file` / `SET_ANIT 1, op, p1, p2, "0"` | `0x40f740` | Adds a step (up to 127) to the animation being built: an image shown for `ms`, or a control step `op` 0–3 (the game uses 3, 1, 0 after each image; 🔶). ✅ layout |
+| `SET_ANIM id, mode, link, x, y, z` | `0x40f850` | `id` 1–31; `mode` 1–3 (mode 2 needs `link`, another animation). Turns the pending steps into an animation at `x`,`y`,`z` (`0x426df0`). ✅ layout |
+| `SET_GM file` / `SET_GMD file` | `0x40f3d0` | A CG gallery entry, and a variant of the previous one (up to 512 images; `SET_GMD` is not used). ✅ |
+| `SET_MM label, title, thumbnail, [n]` | `0x40f3d0` | A scene for the scene list (up to 128): `label` to jump to, `title` up to 32 bytes, `n` 1–99. `SET_MM "S3-R1-03-C", "MEM", "TH_HGRP06B", 61`. ✅ |
+| `SET_SM file, title` | `0x40f3d0` | A music room entry (up to 64): `SET_SM "BG_TITLE", "０１"`. ✅ |
+
+The text window table is at `0x4be380` (`0xa8` bytes per window): flags,
+`w`, `h`, the font's size, colour, shadow colour and shadow mode, the
+surface, the weight and the six `SET_LINE` values.
+
+What `INIT` sets up:
+
+| Frame | Window | Picture | Look |
+|---|---|---|---|
+| 1 | 1 `NOR1` at 362,46, 410×416 | 1 `COCKPIT_MES_BG` at 336,14, alpha 178 | Horizontal: characters +x every 22 px, lines +y every 30 px, origin 10,10 |
+| 2 | 2 `NOR2` at 362,46, 432×416 | 1 | Vertical writing: characters +y every 22 px, lines −x every 30 px, origin 383,10 |
+| 3 | 3 `NOR3` at 78,457, 664×102 | 2 `COCKPIT_EVENT_MESBG` at 28,453 | The wide window at the bottom, used for events |
+| 4–6 | 4–6 `REC1`–`REC3` | 3 `REC_BACK` at 0,0 | The backlog versions of 1–3, in grey (`200200200`, shadow `100100100`) |
+
+All six windows use 22-pixel text, white with a black shadow for frames
+1–3. Which of frames 1 and 2 is used comes from the setting `0x4e8520`.
+Animations 1 and 2 (`COCKPIT_TR00`, `COCKPIT_TR01`, at 692,536, z 200) are
+given to every style as `anim1`/`anim2` (🔶 click-wait icons).
+
 ## Still to reverse
 
-* What the `SET_*` UI commands' arguments mean field by field, the
-  unused commands, and the looks of the effects that the game never uses.
+* A few `SET_*` details: the `SET_STR` digit bits, the `SET_ANIT` control
+  steps, the `SET_TXT` and `SET_FRAME` numbers left marked 🔶.
+* The unused commands, and the looks of the effects that the game never
+  uses.
 * The routine that draws run-length images (modes 0 and 2).
 * `AO_VO.TSD`, `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT`.
 * The names `GD\SAKURA060`/`GD\SAKURA120` (with `_2`, `_3`) the executable
