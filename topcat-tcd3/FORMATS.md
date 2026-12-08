@@ -79,6 +79,12 @@ Each shipped pack holds a single section. The member count, the tiling of
 the members from `0xA8` up to the index, and the names were checked for all
 four packs (`tests/game_data.rs`).
 
+`pack::PackBuilder` writes a single-section pack in the same layout: the
+header, the members from `0xA8` in order, then the index, with
+`data_size = index offset - 0xA8` and names padded with zero bytes (stored
+as the key). It rebuilds the header and index of all four shipped packs
+byte for byte, and the whole of `DATA2.TCD`.
+
 ### Label table (TCT section) ✅ layout, 🔶 `extra`
 
 Read right after the TCT offsets:

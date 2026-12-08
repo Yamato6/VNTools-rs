@@ -33,6 +33,11 @@ cd topcat-tcd3/fuzz
 cargo +nightly fuzz run spd       # also: lz, script, pack, save, movie, markup
 ```
 
+On Windows the targets are built with AddressSanitizer and need
+`clang_rt.asan_dynamic-x86_64.dll` on `PATH`; it ships with Visual Studio
+in `VC\Tools\MSVC\<version>\bin\Hostx64\x64`. Seeds go in
+`fuzz/corpus/<target>/` (ignored by git, as they come from the game).
+
 ## Command line
 
 ```sh

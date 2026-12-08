@@ -10,7 +10,8 @@ use std::io::Cursor;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 
-use topcat_tcd3::{Pack, Script, lz, movie, save, spd, tct, text};
+use topcat_tcd3::pack::{Labels, NewMember, PackBuilder};
+use topcat_tcd3::{Kind, Pack, Script, lz, movie, save, spd, tct, text};
 
 /// xorshift64*, so every run tries the same inputs.
 struct Rng(u64);
@@ -200,31 +201,75 @@ fn markup_never_panics() {
     });
 }
 
+/// A valid pack built with [`PackBuilder`], with every member cut to a
+/// few bytes so the header and index make up most of it.
+fn small_pack(mut builder: PackBuilder) -> Vec<u8> {
+    for (i, m) in builder.members.iter_mut().enumerate() {
+        m.size = (i % 4) as u32;
+    }
+    let sizes: Vec<u32> = builder.members.iter().map(|m| m.size).collect();
+    let mut out = Vec::new();
+    builder
+        .write(&mut out, |i| Ok(vec![i as u8; sizes[i] as usize]))
+        .unwrap();
+    out
+}
+
+fn member(dir: &str, stem: &str) -> NewMember {
+    NewMember {
+        dir: dir.into(),
+        stem: stem.into(),
+        size: 0,
+    }
+}
+
 #[test]
 fn packs_never_panic() {
-    // DATA2.TCD is small (2 MB); damage its header and index.
-    let Some(data) = game_file("DATA2.TCD") else {
-        hammer("pack", &[b"TCD3".to_vec()], 0xA8, 2000, |d| {
-            let _ = Pack::from_reader(Cursor::new(d));
-        });
-        return;
+    let images = PackBuilder {
+        kind: Kind::Spd,
+        dir_name_len: 8,
+        file_name_len: 12,
+        members: vec![
+            member("GD", "BG01"),
+            member("GD", "BG02"),
+            member(r"GD\SYS", "T_LOGO"),
+        ],
+        labels: None,
+        label_len: 0,
     };
-    let pack = Pack::from_reader(Cursor::new(&data)).unwrap();
-    let index = pack.sections()[0].index_offset as usize;
-    // Move the index next to the header so the damage hits both.
-    let mut seed = data[..0xA8].to_vec();
-    seed.extend_from_slice(&data[index..]);
-    let mut header = seed[..0xA8].to_vec();
-    let shift = (index - 0xA8) as u32;
-    let field = 8 + 4; // first section record, index offset
-    let moved = u32::from_le_bytes(header[field..field + 4].try_into().unwrap()) - shift;
-    header[field..field + 4].copy_from_slice(&moved.to_le_bytes());
-    seed[..0xA8].copy_from_slice(&header);
-    hammer("pack", &[seed, data[..0xA8].to_vec()], 0x4000, 200, |d| {
+    let scripts = PackBuilder {
+        kind: Kind::Tct,
+        dir_name_len: 4,
+        file_name_len: 8,
+        members: vec![member("TXT", "START"), member("TXT", "END")],
+        labels: Some(Labels {
+            first: vec![0, 2, 3],
+            offsets: vec![0, 16, 4],
+            names: vec!["A".into(), "B".into(), "C".into()],
+            extra: vec![0, 1, 2],
+        }),
+        label_len: 8,
+    };
+    let mut seeds = vec![small_pack(images), small_pack(scripts)];
+    // With the game, DATA2.TCD's real names and labels.
+    if let Some(data) = game_file("DATA2.TCD") {
+        let pack = Pack::from_reader(Cursor::new(&data)).unwrap();
+        seeds.push(small_pack(PackBuilder::like(&pack).unwrap()));
+    }
+    for seed in &seeds {
+        assert!(Pack::from_reader(Cursor::new(seed)).is_ok());
+    }
+    let iterations = if seeds.len() > 2 { 300 } else { 1000 };
+    hammer("pack", &seeds, 0x4000, iterations, |d| {
         if let Ok(mut pack) = Pack::from_reader(Cursor::new(d)) {
             let entries = pack.entries().to_vec();
             for e in entries.iter().take(4) {
                 let _ = pack.read(e);
+            }
+            if let Some(labels) = pack.labels() {
+                for file in 0..entries.len().min(4) {
+                    let _ = labels.of_script(file).count();
+                }
             }
         }
     });

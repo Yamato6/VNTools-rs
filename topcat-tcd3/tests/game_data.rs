@@ -402,3 +402,46 @@ fn opening_movie_is_mpeg1_video_and_layer_2_audio() {
     // for the container, under a frame (33 ms) longer.
     assert!((info.duration().unwrap() - 184.555).abs() < 0.033);
 }
+
+#[test]
+fn pack_builder_rebuilds_the_shipped_headers_and_indexes() {
+    use std::io::{Read, Seek, SeekFrom};
+    use topcat_tcd3::pack::{HEADER_SIZE, PackBuilder};
+    for &(name, ..) in PACKS {
+        let Some(path) = game_file(name) else { return };
+        let pack = Pack::open(&path).unwrap();
+        let builder = PackBuilder::like(&pack).unwrap();
+        let (header, index) = builder.header_and_index().unwrap();
+        let mut file = std::fs::File::open(&path).unwrap();
+        let mut original = vec![0u8; HEADER_SIZE];
+        file.read_exact(&mut original).unwrap();
+        assert!(header == original, "{name}: header differs");
+        file.seek(SeekFrom::Start(pack.sections()[0].index_offset.into()))
+            .unwrap();
+        let mut original = Vec::new();
+        file.read_to_end(&mut original).unwrap();
+        assert_eq!(index.len(), original.len(), "{name}: index size");
+        if let Some(at) = index.iter().zip(&original).position(|(a, b)| a != b) {
+            panic!("{name}: index differs at {at:#x}");
+        }
+    }
+}
+
+#[test]
+fn pack_builder_rewrites_the_script_pack_byte_for_byte() {
+    use topcat_tcd3::pack::PackBuilder;
+    let Some(path) = game_file("DATA2.TCD") else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let builder = PackBuilder::like(&pack).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut out = Vec::new();
+    builder
+        .write(&mut out, |i| {
+            pack.read(&entries[i])
+                .map_err(|e| std::io::Error::other(e.to_string()))
+        })
+        .unwrap();
+    assert!(out == std::fs::read(&path).unwrap());
+}

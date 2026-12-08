@@ -30,7 +30,7 @@
 //! that directory's run of files.
 
 use std::fs::File;
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use thiserror::Error;
@@ -134,6 +134,18 @@ pub enum PackError {
     },
     #[error("header counts {header} members but the sections list {listed}")]
     CountMismatch { header: u32, listed: usize },
+    #[error("name {name:?} does not fit in {len} bytes of Shift-JIS")]
+    BadName { name: String, len: u32 },
+    #[error("directory {0:?} appears in two separate runs of members")]
+    SplitDirectory(String),
+    #[error("member {index} is {got} bytes, the builder was told {expected}")]
+    SizeChanged {
+        index: usize,
+        got: usize,
+        expected: u32,
+    },
+    #[error("pack would be larger than 4 GiB")]
+    TooLarge,
 }
 
 /// One section record of the header.
@@ -488,6 +500,206 @@ fn parse_index(s: &Section, index: &[u8]) -> Result<(Vec<Entry>, Option<Labels>)
         }
     });
     Ok((entries, labels))
+}
+
+/// A member to write with [`PackBuilder`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewMember {
+    /// Directory, without a trailing `\` (`GD\SYS`).
+    pub dir: String,
+    /// File name without extension.
+    pub stem: String,
+    pub size: u32,
+}
+
+/// Writes a single-section pack, as all the shipped packs are.
+///
+/// Members keep their order; each directory's members must be one
+/// contiguous run (the engine looks them up that way). Names are encoded
+/// to Shift-JIS, NUL-padded to the given lengths and shifted by the
+/// section key; the shipped packs come out byte for byte the same.
+#[derive(Debug, Clone)]
+pub struct PackBuilder {
+    pub kind: Kind,
+    pub dir_name_len: u32,
+    pub file_name_len: u32,
+    pub members: Vec<NewMember>,
+    /// TCT packs: the label table.
+    pub labels: Option<Labels>,
+    /// TCT packs: bytes per label name.
+    pub label_len: u32,
+}
+
+impl PackBuilder {
+    /// A builder that recreates the layout of an existing pack.
+    pub fn like<R: Read + Seek>(pack: &Pack<R>) -> Option<Self> {
+        let [section] = pack.sections() else {
+            return None;
+        };
+        Some(Self {
+            kind: section.kind,
+            dir_name_len: section.dir_name_len,
+            file_name_len: section.file_name_len,
+            members: pack
+                .entries()
+                .iter()
+                .map(|e| NewMember {
+                    dir: e.dir.clone(),
+                    stem: e.stem.clone(),
+                    size: e.size as u32,
+                })
+                .collect(),
+            labels: pack.labels().cloned(),
+            label_len: section.label_len,
+        })
+    }
+
+    /// The header and index; the member data goes between them.
+    fn layout(&self) -> Result<(Vec<u8>, Vec<u8>), PackError> {
+        let key = self.kind.name_key();
+        let encode = |name: &str, len: u32| -> Result<Vec<u8>, PackError> {
+            let (bytes, _, bad) = encoding_rs::SHIFT_JIS.encode(name);
+            if bad || bytes.len() > len as usize {
+                return Err(PackError::BadName {
+                    name: name.into(),
+                    len,
+                });
+            }
+            let mut out: Vec<u8> = bytes.iter().map(|b| b.wrapping_add(key)).collect();
+            out.resize(len as usize, key);
+            Ok(out)
+        };
+        // Directory runs in order of appearance.
+        let mut dirs: Vec<(&str, u32, u32)> = Vec::new(); // name, first, count
+        for (i, m) in self.members.iter().enumerate() {
+            match dirs.last_mut() {
+                Some((name, _, count)) if *name == m.dir => *count += 1,
+                _ => {
+                    if dirs.iter().any(|(name, _, _)| *name == m.dir) {
+                        return Err(PackError::SplitDirectory(m.dir.clone()));
+                    }
+                    dirs.push((&m.dir, i as u32, 1));
+                }
+            }
+        }
+        let files = self.members.len() as u32;
+        let mut index = Vec::new();
+        for (name, _, _) in &dirs {
+            index.extend(encode(name, self.dir_name_len)?);
+        }
+        for &(_, first, count) in &dirs {
+            for v in [count, first * self.file_name_len, first, 0] {
+                index.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        for m in &self.members {
+            index.extend(encode(&m.stem, self.file_name_len)?);
+        }
+        let mut offset = HEADER_SIZE as u64;
+        for m in &self.members {
+            index.extend_from_slice(&(offset as u32).to_le_bytes());
+            offset += u64::from(m.size);
+        }
+        if offset > u64::from(u32::MAX) {
+            return Err(PackError::TooLarge);
+        }
+        let index_offset = offset as u32;
+        index.extend_from_slice(&index_offset.to_le_bytes());
+        let (label_count, label_len) = match &self.labels {
+            Some(l) if self.kind == Kind::Tct => {
+                let len = self.label_len;
+                let rows = files as usize + 1;
+                if l.first.len() != rows || l.extra.len() != rows {
+                    return Err(PackError::CountMismatch {
+                        header: rows as u32,
+                        listed: l.first.len().min(l.extra.len()),
+                    });
+                }
+                if l.offsets.len() != l.names.len() {
+                    return Err(PackError::CountMismatch {
+                        header: l.names.len() as u32,
+                        listed: l.offsets.len(),
+                    });
+                }
+                for v in l.first.iter().chain(&l.offsets) {
+                    index.extend_from_slice(&v.to_le_bytes());
+                }
+                for n in &l.names {
+                    let mut raw = encode(n, len)?;
+                    // Label names use their own key, 0x84.
+                    for b in &mut raw {
+                        *b = b.wrapping_sub(key).wrapping_add(0x84);
+                    }
+                    index.extend(raw);
+                }
+                for v in &l.extra {
+                    index.extend_from_slice(&v.to_le_bytes());
+                }
+                (l.names.len() as u32, len)
+            }
+            _ => (0, 0),
+        };
+        let mut header = vec![0u8; HEADER_SIZE];
+        header[..4].copy_from_slice(MAGIC);
+        header[4..8].copy_from_slice(&files.to_le_bytes());
+        let slot = Kind::ALL.iter().position(|&k| k == self.kind).unwrap();
+        let fields = [
+            index_offset - HEADER_SIZE as u32,
+            index_offset,
+            dirs.len() as u32,
+            self.dir_name_len,
+            files,
+            self.file_name_len,
+            label_count,
+            label_len,
+        ];
+        let at = 8 + slot * SECTION_RECORD_SIZE;
+        for (i, v) in fields.iter().enumerate() {
+            header[at + 4 * i..at + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let section = Section {
+            kind: self.kind,
+            data_size: fields[0],
+            index_offset,
+            dir_count: fields[2],
+            dir_name_len: self.dir_name_len,
+            file_count: files,
+            file_name_len: self.file_name_len,
+            label_count,
+            label_len,
+        };
+        check_limits(&section)?;
+        Ok((header, index))
+    }
+
+    /// Writes the pack; `data(i)` gives member `i`'s bytes, of the size
+    /// given in [`NewMember::size`].
+    pub fn write<W: Write>(
+        &self,
+        mut out: W,
+        mut data: impl FnMut(usize) -> io::Result<Vec<u8>>,
+    ) -> Result<(), PackError> {
+        let (header, index) = self.layout()?;
+        out.write_all(&header)?;
+        for (i, m) in self.members.iter().enumerate() {
+            let bytes = data(i)?;
+            if bytes.len() != m.size as usize {
+                return Err(PackError::SizeChanged {
+                    index: i,
+                    got: bytes.len(),
+                    expected: m.size,
+                });
+            }
+            out.write_all(&bytes)?;
+        }
+        out.write_all(&index)?;
+        Ok(())
+    }
+
+    /// The header and the index alone, as they will be written.
+    pub fn header_and_index(&self) -> Result<(Vec<u8>, Vec<u8>), PackError> {
+        self.layout()
+    }
 }
 
 fn u32s(bytes: &[u8]) -> Vec<u32> {
