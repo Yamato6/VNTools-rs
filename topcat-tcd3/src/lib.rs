@@ -6,6 +6,7 @@
 
 pub mod lz;
 pub mod pack;
+pub mod save;
 pub mod script;
 pub mod spd;
 pub mod tct;

@@ -22,14 +22,14 @@ executable.
 | Path | Contents |
 |------|----------|
 | `AO_VO.exe` | engine (MSVC, Win32, DirectDraw, DirectSound, Ogg Vorbis built in) |
-| `AO_VO.TSD` | 49 bytes, obfuscated start-up data (not yet decoded) |
+| `AO_VO.TSD` | 49 bytes, start-up list: packs to open and folder names (see [Start-up list](#start-up-list-ao_votsd-)) |
 | `DATA.TCD` | 1467 `.SPD` images in `GD\` and `GD\SYS\` |
 | `DATA2.TCD` | 660 `.TCT` compiled scripts in `TXT\`, and the label table |
 | `DATA3.TCD` | 105 `.OGG` music and effects in `SE\` |
 | `DATA4.TCD` | 8593 `.OGG` voices in `VO\` and 12 subfolders (`VO\AI`, `VO\AMA`, …) |
 | `TITLE.DAT` | opening movie, MPEG-1 program stream, played by `Title_LogoAndMovie` (`0x433b60`) |
-| `SAVE\SYSTEM.DAT` | global save, signature `TSD\0` |
-| `SAVE\SAVEnnn.DAT` | save slots |
+| `SAVE\SYSTEM.DAT` | settings, read lines, seen CGs, `SYS` variables (see [Save files](#save-files--layout--some-fields)) |
+| `SAVE\SAVEnnn.DAT` | save slots, written when the player saves |
 
 Resource names in the executable and the scripts are `DIR\NAME` without
 extension (`GD\SYS\T_TCLOGO`, `SE\BG_TITLE`, `VO\AI_VP01`, `TXT\S0-R0-00-A`);
@@ -491,13 +491,123 @@ All six windows use 22-pixel text, white with a black shadow for frames
 Animations 1 and 2 (`COCKPIT_TR00`, `COCKPIT_TR01`, at 692,536, z 200) are
 given to every style as `anim1`/`anim2` (🔶 click-wait icons).
 
+## Start-up list (`AO_VO.TSD`) ✅
+
+`Tsd_LoadStartup` (`0x431910`) opens the executable's own name with the
+extension `TSD`. Every byte is rotated right by one bit; the result is a
+list of records `key: u8, name: NUL-terminated` ended by a zero key:
+
+| Key | Name in the game | Use |
+|---|---|---|
+| 1 | `TXT` | folder put in front of a script name |
+| 2 | `SYSTEM` | folder 1 (no caller found) |
+| 3 | `GD` | folder put in front of an image name |
+| 4 | `SE` | folder put in front of a sound name |
+| 10 | `DATA2`, `DATA`, `DATA3`, `DATA4` | packs, opened in this order with `.TCD` appended (`Tcd_OpenPacks`) |
+
+`Path_WithFolder` (`0x435bb0`) adds `folder\` only to names that have no
+`\` yet; callers pass the folder (0 scripts, 2 images, 3 sound).
+
+## Save files ✅ layout, 🔶 some fields
+
+All in `SAVE\`, read and written whole with plain `ReadFile`/`WriteFile`
+(`File_Open` `0x431ae0`, `File_Transfer` `0x431c80`). A few fields are
+hidden by adding a constant times their index; `src/save.rs` reads them
+and writes them back byte for byte.
+
+### `SYSTEM.DAT`
+
+Created by `SystemData_CreateDefault` (`0x41d5d0`) when missing or when
+its version is not 100 (`SystemData_Open`, `0x41e100`); saved and loaded
+by `SystemData_Transfer` (`0x41d090`), after endings and on exit. 46 472
+bytes: a 28-byte header, then the block `0x4dcf40`…`0x4e84ac`.
+
+```text
+header
++0x00  "TSD\0"
++0x04  u32  100     version
++0x08  u32  302     🔶 build
++0x0C  u32  0xB56C  size of the block below
++0x10  u32  0x2ACC  size of a slot without thumbnail (0x40 + state)
++0x14  u32  0x2A8C  size of a save state
++0x18  u32  0       bytes between the state and the thumbnail
+
+block (offsets from 0x1C)
++0x000   3 × u32    last slot saved per save book: slot << 16 | index, -1 none (🔶 book)
++0x00C   100 × u32  settings (0x4e84e0), below
++0x19C   50 × u32   SYS variables (0x5302e0), stored as value − 0x25E61AC × i
++0x264   10 × u32   Z flag words (0x5303c0), stored as value − 0x1E5A2907 × i
++0x28C   32 × u32   one bit per SET_GM entry, set when that CG is shown (CgSeen_Mark 0x4105b0)
++0x30C   0x8000     one bit per global source line, set once read (ReadFlag_MarkLine 0x40bbc0)
++0x830C  200 × 44   records: 3 × u32, 32-byte name + 0x25 × record index (no other code uses them)
++0xA56C  0x1000     not used
+```
+
+A record whose name is empty in memory is stored as zeros only after a
+default file is loaded once (the load subtracts `0x25 × index`, the save
+adds it back).
+
+Settings (`Config_Defaults`, `0x417ca0`, resets them; the load keeps the
+flags to 0/1 and the percentages to 0–100):
+
+| Index | Default | Meaning |
+|---:|---:|---|
+| 0 | 0 | the opening movie has played; later starts show only the logo (`Title_LogoAndMovie`) |
+| 1, 2, 3 | 100 | music, voice and effect volume (`Snd_SetVolume`, `0x40c120`: slots 8–15, 0–7, 16–23) |
+| 4, 5, 6 | 0 | music, voice and effect muted |
+| 7 | 0 | 🔶 |
+| 8 | 0 | 🔶 skip mode |
+| 9 | 30 | text delay; the config slider shows `100 − value` |
+| 10 | 50 | 🔶 auto mode: two waits, 100 and 500 ms at 50, 0 and 0 at 0, 300 and 1500 at 100 (`0x417520`) |
+| 11 | 70 | message window opacity, % |
+| 14 | 0 | 0: skipping stops at an unread line |
+| 16 | 0 | 1: vertical writing window (`NOR2`) |
+| 17, 19, 20 | 1 | 🔶 on/off options |
+| 18, 21 | 0 | 🔶 on/off options |
+| 22 | 0 | 🔶 0–2 |
+
+### `SAVEnnn.DAT`
+
+`SaveSlot_Transfer` (`0x41dcf0`). Slot `n − 1` is
+`index + (page + book × 10) × 10`; slot `300 + book` is the quick save.
+
+```text
++0x00  16 × u32  header (0x4f5b40): 100 once written, then year, month,
+                 day, weekday, hour, minute, second (SaveSlot_StampTime
+                 0x41d4c0), 🔶 progress (0x52fbfc − 1); word 11 is the
+                 thumbnail's unpacked size
++0x40  state     0x2A8C bytes, below
+then   "TCTH", u32 packed size, u32 unpacked size, LZ data
+```
+
+The thumbnail is a 160×120 BGR picture (rows top-down) packed with the
+same LZ as the images (`Thumb_Pack` `0x41d7a0`, `Thumb_Unpack`
+`0x41dbb0`); the engine shows it as an `UNPK` image with method
+`0x180001` (`SaveSlot_LoadThumbnail`, `0x41dfb0`).
+
+The state (`State_Snapshot` `0x408690`, `State_Restore` `0x408ac0`):
+
+```text
++0x0000  u32          size (0x2A8C)
++0x0004  9 × u32      🔶 position and mode words
++0x0028  32 bytes     current script "folder\name", + 0x11 × byte index
++0x0048  256 × u32    variables (0x531100), stored as value − 0x62A93E55 × i
++0x0448  99 × u32     S flag words (0x531e20), stored as value + 0x46FDCA10 × i
++0x05D4  32 × 116     picture layers (0x51dc80): 13 × u32, 64-byte file name + 0x25 × byte index
++0x1454  4 × 40       CALL frames (0x4f5f00): 2 × u32, 32-byte script name + 0x11 × frame
++0x14F4  0xC08 bytes  u32 1, u32 count, 0xC00 bytes (🔶 message history)
++0x20FC  32 × 64      sound channels (0x4b9b60): 8 × u32, 32-byte file name + 0x3D × byte index
++0x28FC  100 × u32    🔶 words from 0x52f100, stored as value − 0x62A93E55 × i
+```
+
 ## Still to reverse
 
 * A few `SET_*` details: the `SET_STR` digit bits, the `SET_ANIT` control
   steps, the `SET_TXT` and `SET_FRAME` numbers left marked 🔶.
 * The unused commands, and the looks of the effects that the game never
   uses.
-* `AO_VO.TSD`, `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT`.
+* Save files: the settings and state words marked 🔶, and checking the
+  slot layout against a real `SAVEnnn.DAT` (none was available).
 * The names `GD\SAKURA060`/`GD\SAKURA120` (with `_2`, `_3`) the executable
   uses are not `.SPD` members; how they are resolved is open.
 * `TITLE.DAT`: identified as MPEG-1; how it is played (DirectShow) and

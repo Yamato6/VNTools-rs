@@ -333,3 +333,50 @@ fn text_exports_and_an_identity_translation_applies() {
     }
     assert_eq!(total, translated);
 }
+
+#[test]
+fn startup_list_names_the_packs_and_folders() {
+    use topcat_tcd3::save::Startup;
+    let Some(path) = game_file("AO_VO.TSD") else {
+        return;
+    };
+    let data = std::fs::read(path).unwrap();
+    let startup = Startup::parse(&data).unwrap();
+    assert_eq!(
+        startup.packs().collect::<Vec<_>>(),
+        ["DATA2", "DATA", "DATA3", "DATA4"]
+    );
+    let folders: Vec<_> = (1..=4).map(|k| startup.folder(k).unwrap()).collect();
+    assert_eq!(folders, ["TXT", "SYSTEM", "GD", "SE"]);
+    assert_eq!(startup.to_bytes(), data);
+}
+
+/// `SAVE\SYSTEM.DAT` is the player's own file: read it, never write it.
+#[test]
+fn system_data_reads_and_writes_back_unchanged() {
+    use topcat_tcd3::save::{self, SystemData};
+    let Some(path) = game_file("SAVE/SYSTEM.DAT") else {
+        return;
+    };
+    let Ok(data) = std::fs::read(path) else {
+        return;
+    };
+    let system = SystemData::parse(&data).unwrap();
+    assert_eq!(system.header.system_size as usize, save::SYSTEM_DATA_SIZE);
+    assert_eq!(system.header.state_size as usize, save::STATE_SIZE);
+    assert_eq!(
+        system.header.slot_size as usize,
+        save::SLOT_HEADER_SIZE + save::STATE_SIZE
+    );
+    for i in [
+        save::setting::BGM_VOLUME,
+        save::setting::VOICE_VOLUME,
+        save::setting::SE_VOLUME,
+        save::setting::TEXT_DELAY,
+        save::setting::AUTO_WAIT,
+        save::setting::WINDOW_OPACITY,
+    ] {
+        assert!(system.settings[i] <= 100, "setting {i}");
+    }
+    assert_eq!(system.to_bytes(), data);
+}

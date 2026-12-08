@@ -55,6 +55,15 @@ pub enum Command {
     /// Export the scripts' text for translation, or check a translation.
     #[command(subcommand)]
     Text(TextCommand),
+    /// Show AO_VO.TSD, SAVE\SYSTEM.DAT or a SAVE\SAVEnnn.DAT slot
+    /// (read only).
+    Save {
+        /// Path to one of those files.
+        file: PathBuf,
+        /// For a slot: write its thumbnail to this PNG.
+        #[arg(short, long)]
+        thumbnail: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -102,6 +111,7 @@ pub fn run(command: Command) -> Result<(), String> {
             force,
         }) => text_export(&pack, &output, &lang, force),
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
+        Command::Save { file, thumbnail } => save_info(&file, thumbnail.as_deref()),
     }
 }
 
@@ -322,4 +332,126 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
     } else {
         Err(format!("{} problems found", issues.len()))
     }
+}
+
+fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
+    use topcat_tcd3::save::{self, SaveSlot, Startup, SystemData, c_str, setting};
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let fail = |e: save::SaveError| format!("{}: {e}", path.display());
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_uppercase())
+        .unwrap_or_default();
+    if name.ends_with(".TSD") {
+        let startup = Startup::parse(&data).map_err(fail)?;
+        for (key, value) in &startup.records {
+            println!("{key:>3}  {value}");
+        }
+        return Ok(());
+    }
+    if data.starts_with(b"TSD ") {
+        let sys = SystemData::parse(&data).map_err(fail)?;
+        let h = &sys.header;
+        println!(
+            "version {}, build {}, state {:#x} bytes",
+            h.version, h.build, h.state_size
+        );
+        let s = &sys.settings;
+        println!(
+            "volume: music {} voice {} effects {} (muted {} {} {})",
+            s[setting::BGM_VOLUME],
+            s[setting::VOICE_VOLUME],
+            s[setting::SE_VOLUME],
+            s[setting::BGM_MUTE],
+            s[setting::VOICE_MUTE],
+            s[setting::SE_MUTE]
+        );
+        println!(
+            "text delay {}, auto wait {}, window opacity {}%, vertical text {}, movie seen {}",
+            s[setting::TEXT_DELAY],
+            s[setting::AUTO_WAIT],
+            s[setting::WINDOW_OPACITY],
+            s[setting::VERTICAL_TEXT],
+            s[setting::MOVIE_SEEN]
+        );
+        let other: Vec<String> = s
+            .iter()
+            .enumerate()
+            .filter(|&(_, v)| *v != 0)
+            .map(|(i, v)| format!("{i}={v}"))
+            .collect();
+        println!("non-zero settings: {}", other.join(" "));
+        println!(
+            "lines read: {}, CGs seen: {}",
+            sys.lines_read(),
+            sys.cg_seen.iter().map(|w| w.count_ones()).sum::<u32>()
+        );
+        let sys_set: Vec<String> = sys
+            .sys_vars
+            .iter()
+            .enumerate()
+            .filter(|&(_, v)| *v != 0)
+            .map(|(i, v)| format!("{i}={}", *v as i32))
+            .collect();
+        println!("SYS variables set: {}", sys_set.join(" "));
+        let last: Vec<String> = sys
+            .last_slots
+            .iter()
+            .map(|&v| {
+                if v == u32::MAX {
+                    "-".into()
+                } else {
+                    format!("{}", v >> 16)
+                }
+            })
+            .collect();
+        println!("last slot saved per book: {}", last.join(", "));
+        return Ok(());
+    }
+    let slot = SaveSlot::parse(&data).map_err(fail)?;
+    let h = &slot.header;
+    println!(
+        "saved {}-{:02}-{:02} {:02}:{:02}:{:02}, progress {}",
+        h.year, h.month, h.day, h.hour, h.minute, h.second, h.progress
+    );
+    println!("script {}", c_str(&slot.state.script));
+    for (i, call) in slot.state.calls.iter().enumerate() {
+        let name = c_str(&call.name);
+        if !name.is_empty() {
+            println!("call {i}: {name} {:?}", call.values);
+        }
+    }
+    for (i, layer) in slot.state.layers.iter().enumerate() {
+        let name = c_str(&layer.name);
+        if !name.is_empty() {
+            println!("layer {i}: {name}");
+        }
+    }
+    for (i, sound) in slot.state.sounds.iter().enumerate() {
+        let name = c_str(&sound.name);
+        if !name.is_empty() {
+            println!("sound {i}: {name}");
+        }
+    }
+    if let (Some(out), Some(thumb)) = (thumbnail, &slot.thumbnail) {
+        let mut pixels = thumb.bgr().map_err(fail)?;
+        if pixels.len() != save::THUMB_WIDTH * save::THUMB_HEIGHT * 3 {
+            return Err(format!(
+                "thumbnail is {} bytes, not 160x120 BGR",
+                pixels.len()
+            ));
+        }
+        for px in pixels.chunks_exact_mut(3) {
+            px.swap(0, 2);
+        }
+        let image = overflow_adv2::Image {
+            width: save::THUMB_WIDTH as u32,
+            height: save::THUMB_HEIGHT as u32,
+            format: overflow_adv2::PixelFormat::Rgb8,
+            pixels,
+        };
+        write_png(out, &image, None)?;
+        println!("thumbnail written to {}", out.display());
+    }
+    Ok(())
 }

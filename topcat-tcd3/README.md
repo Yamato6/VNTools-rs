@@ -11,7 +11,8 @@ Readers for **TOPCAT's engine with `TCD3` packs**, used by
 | Scripts (`.TCT`) | ✅ unpack, parse and disassemble; interpreter documented |
 | Script text | ✅ export to PO for translation, check translations |
 | `TITLE.DAT` | MPEG-1 movie, identified only |
-| `AO_VO.TSD`, saves | not yet decoded |
+| `AO_VO.TSD` start-up list | ✅ read and write |
+| `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT` | ✅ read and write; slots not yet checked against a real save |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -26,13 +27,17 @@ vntools tcd3 extract "<game>/DATA3.TCD" --output extracted/se
 vntools tcd3 disasm  "<game>/DATA2.TCD" --output disasm
 vntools tcd3 text export "<game>/DATA2.TCD" --output po --lang es
 vntools tcd3 text check  "<game>/DATA2.TCD" po
+vntools tcd3 save "<game>/SAVE/SYSTEM.DAT"
+vntools tcd3 save "<game>/SAVE/SAVE001.DAT" --thumbnail save001.png
 ```
 
 Members are written under one folder per pack directory (`GD/SYS/…`).
 `--convert` turns `.SPD` into PNG and `.TCT` into its unpacked bytecode
 (`.bin`). `disasm` writes one text file per script with labels, command
 names, arguments, expressions and text; each line starts with the record's
-offset in hex, then its source line number.
+offset in hex, then its source line number. `save` only reads: it shows
+`AO_VO.TSD`, the settings and progress in `SYSTEM.DAT`, or what a slot
+holds, and can write a slot's thumbnail.
 
 ## Translating
 
