@@ -19,7 +19,10 @@ pub enum LzError {
 
 /// Unpacks `input` into exactly `size` bytes.
 pub fn unpack(input: &[u8], size: usize) -> Result<Vec<u8>, LzError> {
-    let mut out = Vec::with_capacity(size);
+    // Each flag byte and its eight 2-byte references give at most 144
+    // bytes, so a size beyond 9 × the input can only end in `Truncated`:
+    // do not reserve it up front.
+    let mut out = Vec::with_capacity(size.min(input.len().saturating_mul(9)));
     let mut src = 0;
     let truncated = |out: &Vec<u8>| LzError::Truncated {
         produced: out.len(),

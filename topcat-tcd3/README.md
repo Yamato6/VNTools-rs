@@ -16,6 +16,23 @@ Readers for **TOPCAT's engine with `TCD3` packs**, used by
 
 Format details: [FORMATS.md](FORMATS.md).
 
+## Tests and fuzzing
+
+`cargo test -p topcat-tcd3` runs the unit tests and
+`tests/robustness.rs`, a small mutation fuzzer on stable Rust: every
+reader (LZ, `.SPD`, `.TCT` and scripts, packs, start-up list and saves,
+the movie container, translation markup) gets damaged input and must
+return an error, never panic. Set `TCD3_GAME_DIR` to the game folder to
+add `tests/game_data.rs` and use real files as seeds.
+
+`fuzz/` has the same targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+(needs a nightly toolchain):
+
+```sh
+cd topcat-tcd3/fuzz
+cargo +nightly fuzz run spd       # also: lz, script, pack, save, movie, markup
+```
+
 ## Command line
 
 ```sh

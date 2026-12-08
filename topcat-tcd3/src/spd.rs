@@ -108,6 +108,10 @@ pub enum Layout {
     Predictive,
 }
 
+/// Largest width or height accepted (the game's largest image is
+/// 1736×600), so a damaged header cannot ask for a huge buffer.
+pub const MAX_SIDE: u32 = 4096;
+
 /// Decrypts the 20-byte header.
 pub fn parse_header(data: &[u8]) -> Result<Header, SpdError> {
     if data.len() < HEADER_SIZE {
@@ -137,7 +141,7 @@ pub fn decode(data: &[u8]) -> Result<Image, SpdError> {
         return Err(SpdError::UnsupportedDepth(header.bpp()));
     }
     let (width, height) = (header.width, header.height);
-    if width == 0 || height == 0 || width > 0x4000 || height > 0x4000 {
+    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
         return Err(SpdError::BadSize { width, height });
     }
     let pixels = width as usize * height as usize;
@@ -256,10 +260,11 @@ fn window(data: &[u8], bit: usize) -> Option<u32> {
 pub fn unpack_spdc(data: &[u8], width: usize, height: usize) -> Result<Vec<u8>, SpdError> {
     let total = width * height;
     let stride = width * 3;
-    let mut out = vec![0u8; total * 3];
-    if data.len() < 3 {
+    // Every pixel after the first takes at least 2 bits.
+    if data.len() < 3 || total > data.len().saturating_mul(4) + 1 {
         return Err(SpdError::BitsTruncated(0));
     }
+    let mut out = vec![0u8; total * 3];
     out[..3].copy_from_slice(&data[..3]);
     let mut bit = 24;
     for pixel in 1..total {
