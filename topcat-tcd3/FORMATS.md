@@ -268,7 +268,7 @@ them in `INIT` (`Cmd_FwInit_DefineVar`, `0x40f180`; lookup
 Scene flags are `S<number><letter>` → `letter << 8 | number - 1` and
 `Z<number>` → `0xFF00 | number - 1`; `FL` keeps the same value in `sub`.
 
-### Text lines ✅ layout, 🔶 inline command meaning
+### Text lines ✅
 
 Opcode 0 (`Compile_TextLine`, `0x404c90`) holds chunks, each
 `u8 code, u16 length` and data:
@@ -284,27 +284,158 @@ Opcode 0 (`Compile_TextLine`, `0x404c90`) holds chunks, each
 Inline command names: 1–17 `CR LF END FS FSE FC FCE FBC FBCE W SE ACR NC
 NWE R S TALK` (table `0x457f60`), `0x32`–`0x34` `F B Q` (table
 `0x4585c0`); in the source they are written `@NAME`. `[a,b]` compiles to
-`R` (ruby: the shipped data has the reading first, e.g. `["あずみ","安曇"]`)
-and `[a]` to `S`.
+`R` and `[a]` to `S`.
 
-Each message is a group of text records, one per source line: the first is
-the speaker (`ＭＥＳ` for narration), the last ends with `@LF`, and
-messages are separated by blank source lines.
+### Messages ✅
+
+`Msg_Build` (`0x41a6f0`) turns a run of consecutive text records into one
+message buffer (0x800 bytes; inline commands become `'I' code args`) and
+`Msg_DrawStep` (`0x41bf70`) types it out:
+
+* A text record whose first chunk is a `SET_NAME` name (`ＭＥＳ` for
+  narration) starts a message; the name's colours are applied. The message
+  runs over the following text records (one per source line) up to the next
+  name record or the first record that is not text. Text after `@LF` or
+  `END` without a new name is an error. If the last chunk is not
+  `@CR`/`@LF`, the engine appends `END`.
+* In the game every name record holds the name alone, every run of text
+  starts with one, and there are 27517 messages over 93 names
+  (`tests/game_data.rs`).
+* `@CR` breaks the line, `@LF` waits for a click and starts a new page,
+  `END` waits for a click (and keeps the page in windows with flag `0x20`).
+* `@TALK("VO\DIR\NAME")` plays a voice on sound channel 0 (not while
+  skipping). In the game it is always the first chunk after the name.
+* `@FS(n)` sets the font size until `@FSE`; `@FC(r,g,b)`/`@FCE` and
+  `@FBC(r,g,b)`/`@FBCE` set and reset the text and shadow colours.
+* `[reading,text]` is ruby: the reading is drawn small and spread above the
+  base text (`Msg_DrawStep` case `0x0F`). `[text]` draws an emphasis dot
+  `・` (SJIS `81 45`) above each character (case `0x10`).
+
+The shipped scripts use only `@LF` (14166), `@TALK` (9134), `@CR` (1413),
+`@FS`/`@FSE` (once) and ruby.
 
 ### Labels and jumps ✅
 
 Each label of the pack's label table sits on an `SC` record whose byte
 offset is the label's offset and whose first argument is the label's
 global number (695 of 695). `GO` and `CALL` carry `(label number, script
-number)`, both resolved by the compiler from the label name, followed by an
-empty expression (🔶). The disassembly prints labels as `*NAME` lines and
-jumps as `GO *NAME`. The label table's `extra` column is the cumulative
-last source line of each script (global line numbering, 🔶 purpose).
+number)`, both resolved by the compiler from the label name; a third,
+empty argument follows and is not read. The disassembly prints labels as
+`*NAME` lines and jumps as `GO *NAME`. The label table's `extra` column is
+the cumulative last source line of each script (global line numbering, 🔶
+purpose).
+
+## Interpreter
+
+### Main loop ✅
+
+`Vm_Run` (`0x416090`) reads the next record (`Vm_NextRecord`,
+`0x40ca50`), evaluates its arguments into a table of 16-byte slots at
+`0x531fe0` (`Vm_ReadArgs`, `0x40c220`: type 0 string with offset and
+length, 1 number, 99 omitted) and switches on the opcode. Commands that
+only change state (SC, FL, FW, GO, IF, MODE, BREAK, CALL, TRND, AUTOSAVE,
+the `SET_*` group, FW_INIT, DEF_GL) run on in the same frame; the others
+return and let `Vm_Frame` (`0x416b50`) wait in a state (`0x520210`):
+
+| State | Waits for |
+|---:|---|
+| 1, 3, 5, 7 | the message: typing, click, auto-mode timer |
+| 8, 9, 10, 0x1c | a GL*/CF transition to finish |
+| 0xC, 0xD | a timed `EFFECT` |
+| 0xE | the choice screen of `SEL` |
+| 0xF | a click (`KEY`) |
+| 0x11 | the title screen (`TITLE`) |
+| 0x12 | the backlog (REC) |
+| 0x18 | the `WAIT`/`WAITM` timer (skipping ends it) |
+| 0x1A | a sound started with `NW` to end |
+| 0x1D | the scene-jump screen (`GD\SYS\S_SJUMP`) |
+
+Script errors go to `Fatal_ScriptError` (`0x403900`). Opcode 100 is a
+no-op and opcode 101 has a handler (`0x40ec20`); neither is produced by the
+compiler.
+
+### Expressions ✅
+
+`Vm_EvalExpr` (`0x40b3c0`) is a 32-bit integer stack machine. `<` `>`
+`<=` `>=` `/` are signed; `&` and `|` are logical (result 0 or 1); `!` is
+logical not; unary `-` negates. Unary `+` (0x15) and `,` (0x0F) are not
+handled at run time (script error). An empty expression yields 0.
+
+Variables (`Var_Access`, `0x403730`): the n-th `FW_INIT` variable is kept
+at `0x531100 + 4n` and every write is clamped to its `[min, max]`; `SYSnn`
+lives at `0x5302e0 + 4nn` with no limits.
+
+Flags (`Flag_Access`, `0x403810`): `S<n><L>` is bit `L & 31` of word
+`n - 1` at `0x531e20` (so 256 words of letters `A`–`Z`); `Z<n>` is bit
+`(n-1) & 31` of word `(n-1) >> 5` at `0x5303c0` (256 flags).
+
+### Commands
+
+✅ = read in the handler; 🔶 = name or meaning inferred. Arguments are
+listed in order; `-` marks the usual omitted ones.
+
+| Command | Handler | Arguments and behaviour |
+|---|---|---|
+| `SC n` | `0x413380` | Scene start: `n` is the label number. Sets the current scene name; for names like `S1-R0-01-A` it records the previous scene as read and enables skip only if this scene was read before (`SysButtons_Update`, `0x4107a0`). ✅ |
+| `FL flag = e` | `0x40df20` | Set (`e ≠ 0`) or clear a flag. ✅ |
+| `FW var = e` | `0x40df50` | Assign a variable (clamped). ✅ |
+| `IF e` / `ELSEIF e` / `ELSE` / `ENDIF` | `0x40e0f0` | Nested blocks: a false `IF` scans forward to the matching `ELSEIF`/`ELSE`/`ENDIF`; reaching `ELSE`/`ELSEIF` from a taken branch skips to `ENDIF`. ✅ |
+| `GO *label` | `0x40df70` | Jump to a label, in another script if the script number is given. ✅ |
+| `CALL *label` / `RET` | `0x40e850` | Call with a 3-deep stack; the return point is stored as (script, source line of the next record) and `RET` finds that line again (`Vm_Jump`, `0x40b720`, mode 2). ✅ |
+| `SEL [e]` / `CASE "text", [cond]` / `BREAK` / `ENDSEL` | `0x40dae0`, `0x40dca0` | `SEL` collects up to 6 `CASE`s up to its `ENDSEL` (nested `SEL`s skipped); a `CASE` is shown if `cond` is omitted or non-zero. The choice continues after its `CASE`; `BREAK` jumps to the matching `ENDSEL`. `SEL`'s own argument is stored (0x51eb80) but unused in the game (always `-`). ✅ |
+| `SELTXT` | `0x4143b0` | Marks the following text as the text after a choice in the system-button state (bit 0 of `0x4f87b8`). 🔶 |
+| `WAIT n` / `WAITM n` | `0x40e0b0` | Wait `n` seconds / milliseconds; skip ends it. ✅ |
+| `KEY [n]` | `0x40e670` | Wait for a click. ✅ |
+| `MODE "NOR"\|"EVENT"` | `0x414020` | Message window: `NOR` uses window 1 or 2 (chosen by a setting at `0x4e8520`, 🔶), `EVENT` window 3 (the wide bottom one, `NOR3`). ✅ |
+| `GLB file, tr, [speed]` | `0x4155a0` | Background (must be ≥ 800×600). ✅ |
+| `GLX`/`GLG slot, file, tr, [speed], [x], [y], [z]` | `0x4155a0` | Picture in slot 1–32 (`GLX` 1–4); `z` is 20–90 (default 50; 50–59 is reserved) and decides the order against the message window (🔶). Shown by `Gfx_ShowLayer` (`0x4115f0`), at most 31 layers. ✅ |
+| `CLB tr, [speed]` / `CLX`/`CLG [slot], tr, [speed]` | `0x412550` | Remove the background / a slot (slot defaults to 1). ✅ |
+| `CF tr, [speed], [file]` | `0x412750` | Clear everything to black (or white with `WO`), or to the image `file` (≥ 800×600). ✅ |
+| `EFFECT code, …` | `0x413520` | Screen effect, see below. ✅ layout, 🔶 looks |
+| `BGM ch, file, mode, [a], [b], [vol]` | `0x412f80` | `ch` is `"A"` (alternates channels 6 and 7 for cross-fading) or `"0"`–`"7"`, slots 8–15. A looping (`LP`) file already playing on its channel is not restarted. ✅ |
+| `SE ch, file, mode, [a], [b], [vol]` / `TALK …` | `0x412f80` | `ch` 1–7: SE on slots 16–23, TALK on slots 0–7. ✅ |
+| `BGM_STOP ch, [ms]` / `SE_STOP ch, [ms]` / `TALK_STOP ch, [ms]` / `SND_STOP [ms]` | `0x413220` | Stop with a fade (`SND_STOP` stops everything). ✅ |
+| `BGM_VOL` / `SE_VOL` / `TALK_VOL` | `0x413300` | Not used by the game. |
+| `END n` | `0x412e20` | `0`: nothing. `1`, `3`: an ending — records the `HnED` variables and endings seen into the system data (`Ending_Record`, `0x407870`) and returns to the title; `2`: the extra ending (records `EX_SC`). `1` and `2` also set `0x52ffd4 = 0xBE` (🔶). `10`: back to the start of the season (stops sound, sets flag `S55H`, jumps to `INIT` at a stored line). `998`–`999`, `9999`: back to the title. ✅ |
+| `ENDST` | `0x412e20` | Sets the end-of-story flag used by the system buttons. 🔶 |
+| `TITLE` | `0x40ebb0` | Shows the title screen when `0x4f8810` is set. ✅ |
+| `REQ` | `0x415830` | Carries out what the title menu chose: 1 new game, 2 the scene list, 3 start at a stored label, 4 load (jump to a saved script and offset). 🔶 numbers |
+| `SET_NAME name, -, r, g, b, [r, g, b]` | `0x40ef10` | Up to 96 speaker names (32 bytes) with a text and a shadow colour. ✅ |
+| `FW_INIT name, init, min, max` | `0x40f180` | Define a variable. ✅ |
+| `SET_PIC`, `SET_TXT`, `SET_FONT`, `SET_LINE`, `SET_STR`, `SET_FRAME`, `SET_ANIM`, `SET_ANIT` | `0x40f9d0`…`0x410220` | Message window and UI set-up, only in `INIT` (see the `INIT` disassembly). 🔶 |
+| `SET_GM`/`SET_GMD`/`SET_MM`/`SET_SM` | `0x40f3d0` | Gallery tables: CGs, music titles (`SET_SM "BG_TITLE", "０１"`) and scenes. 🔶 |
+| `ROLL_*`, `TKCNR`, `TRND`, `AUTOSAVE`, `GTS`/`GTE`, `TM`, `MOVIE`, `GRA`, `LJUMP`, `DEF_GL` | | Handlers named in Ghidra (`Cmd_*`); used once (`ROLL_SET`/`ROLL_END` in the credits) or never. |
+
+Sound `mode` (table `0x459ca8`): `NM` play once, `LP` loop, `NW` play once
+and wait for the end. `vol` is 0–100 (default 100). `a` (fade time in the
+data, e.g. 2400) and `b` (0–100) are passed on but `Snd_Play` (`0x42c970`)
+only uses the volume. 🔶
+
+Transitions `tr` (a trailing `#` reverses the direction):
+
+| Table | Codes |
+|---|---|
+| GL* (`0x459cd0`) | `NM` cut, `ZI`, `FA` cross-fade (speed default 8), `WI` wipe |
+| CL* (`0x459d18`) | `NM`, `ZI`, `FA` fade (default 8), `NC`, `WI` |
+| CF, CLB (`0x459d70`) | `NM` cut to black, `ZI`, `FA` fade to black (default 8), `WO` fade to white, `OO` (default 16), `WI` |
+
+While skipping (flags `0x52f0d4`, `0x52f0c8`, and the setting `0x4e8500`,
+🔶) every transition becomes a cut and every timed fade is 0.
+
+`EFFECT` codes (table `0x459dc8`, kind at `0x459ee0`):
+
+| Kind | Codes | Arguments |
+|---|---|---|
+| timed | `WF` white flash, `BF` black flash, `QU` quake, `CR`, `NE`, `SE`, `MN` | `QU ms, [x], [y]` (amplitude default 16; the game uses `QU 200, 32, 32`); `WF`/`BF ms`; `NE`/`SE`/`MN` colour filters (negative, sepia, mono 🔶); `CR 1|2` |
+| gradual | `SP`, `MO`, `CL`, `BL`, `FB`, `FW`, `FR` | `from, [to], [time], [step], [layer]` 🔶 |
+| lasting | `WA`, `RA`, `NO`, `SW`, `IL`, `QP`, `CP`, `MP` | stay on until `EFFECT "END"` |
+
+The game uses only `WF` (118), `QU` (34), `BF` (7) and `NE` (6).
 
 ## Still to reverse
 
-* The interpreter: what each command does, its arguments and timing; the
-  empty last argument of `GO`, `CALL` and `SC`.
+* What the `SET_*` UI commands' arguments mean field by field, the
+  unused commands, and the looks of the effects that the game never uses.
 * The routine that draws run-length images (modes 0 and 2).
 * `AO_VO.TSD`, `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT`.
 * The names `GD\SAKURA060`/`GD\SAKURA120` (with `_2`, `_3`) the executable

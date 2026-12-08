@@ -196,3 +196,87 @@ fn every_script_parses_and_labels_sit_on_their_sc_records() {
     assert_eq!(sc, 695);
     assert!(records > 100_000);
 }
+
+#[test]
+fn every_message_starts_with_a_set_name_speaker() {
+    use std::collections::BTreeSet;
+    use topcat_tcd3::Script;
+    use topcat_tcd3::script::{Arg, Body, Chunk};
+
+    let Some(path) = game_file("DATA2.TCD") else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let scripts: Vec<Script> = entries
+        .iter()
+        .map(|entry| {
+            let code = topcat_tcd3::tct::unpack(&pack.read(entry).unwrap()).unwrap();
+            Script::parse(&code).unwrap()
+        })
+        .collect();
+
+    // SET_NAME (opcode 58) defines the speakers, all of them in INIT.
+    let mut speakers = BTreeSet::new();
+    for record in scripts.iter().flat_map(|s| &s.records) {
+        if let (58, Body::Args(args)) = (record.opcode, &record.body)
+            && let Some(Arg::Str(name)) = args.first()
+        {
+            speakers.insert(name.clone());
+        }
+    }
+    assert_eq!(speakers.len(), 93);
+
+    let mut messages = 0;
+    let mut voiced = 0;
+    for (entry, script) in entries.iter().zip(&scripts) {
+        let records = &script.records;
+        let chunks = |k: usize| -> Vec<&Chunk> {
+            let Body::Text(chunks) = &records[k].body else {
+                return Vec::new();
+            };
+            chunks
+                .iter()
+                .filter(|c| !matches!(c, Chunk::LineBreak | Chunk::End))
+                .collect()
+        };
+        // A text record whose first chunk is a speaker's name starts a
+        // message; the message runs to the next such record or the first
+        // record that is not text.
+        let starts =
+            |k: usize| matches!(chunks(k).first(), Some(Chunk::Text(t)) if speakers.contains(t));
+        for k in 0..records.len() {
+            if records[k].opcode != 0 {
+                continue;
+            }
+            let line = records[k].line;
+            if k == 0 || records[k - 1].opcode != 0 {
+                assert!(
+                    starts(k),
+                    "{} line {line}: text without a speaker",
+                    entry.name
+                );
+            }
+            if starts(k) {
+                // The name record holds the name alone and text follows.
+                assert_eq!(chunks(k).len(), 1, "{} line {line}", entry.name);
+                assert!(
+                    k + 1 < records.len() && records[k + 1].opcode == 0 && !starts(k + 1),
+                    "{} line {line}: empty message",
+                    entry.name
+                );
+                messages += 1;
+                continue;
+            }
+            // A voice is always the first chunk after the name.
+            for (n, chunk) in chunks(k).iter().enumerate() {
+                if let Chunk::Inline { code: 17, .. } = chunk {
+                    assert!(starts(k - 1) && n == 0, "{} line {line}", entry.name);
+                    voiced += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(voiced, 9134);
+    assert_eq!(messages, 27517);
+}
