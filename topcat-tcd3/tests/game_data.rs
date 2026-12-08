@@ -380,3 +380,25 @@ fn system_data_reads_and_writes_back_unchanged() {
     }
     assert_eq!(system.to_bytes(), data);
 }
+
+#[test]
+fn opening_movie_is_mpeg1_video_and_layer_2_audio() {
+    use topcat_tcd3::movie;
+    let Some(path) = game_file("TITLE.DAT") else {
+        return;
+    };
+    let info = movie::scan(&std::fs::read(path).unwrap()).unwrap();
+    assert!(info.end_code);
+    assert_eq!(
+        info.streams.keys().copied().collect::<Vec<_>>(),
+        [0xC0, 0xE0]
+    );
+    let v = info.video.unwrap();
+    assert_eq!((v.width, v.height, v.frame_rate_code), (640, 480, 4));
+    assert_eq!(info.pictures, 5531);
+    let a = info.audio.unwrap();
+    assert_eq!((a.layer, a.sample_rate, a.bit_rate), (2, 44100, 192_000));
+    // 5531 pictures at 29.97 fps; FFmpeg (as an oracle) reports 184.555 s
+    // for the container, under a frame (33 ms) longer.
+    assert!((info.duration().unwrap() - 184.555).abs() < 0.033);
+}

@@ -10,7 +10,7 @@ Readers for **TOPCAT's engine with `TCD3` packs**, used by
 | Music, effects and voices (`.OGG`) | ✅ plain Ogg Vorbis, extracted as is |
 | Scripts (`.TCT`) | ✅ unpack, parse and disassemble; interpreter documented |
 | Script text | ✅ export to PO for translation, check translations |
-| `TITLE.DAT` | MPEG-1 movie, identified only |
+| `TITLE.DAT` | ✅ MPEG-1 container read and described (640×480, Layer II audio); not decoded |
 | `AO_VO.TSD` start-up list | ✅ read and write |
 | `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT` | ✅ read and write; slots not yet checked against a real save |
 
@@ -29,6 +29,7 @@ vntools tcd3 text export "<game>/DATA2.TCD" --output po --lang es
 vntools tcd3 text check  "<game>/DATA2.TCD" po
 vntools tcd3 save "<game>/SAVE/SYSTEM.DAT"
 vntools tcd3 save "<game>/SAVE/SAVE001.DAT" --thumbnail save001.png
+vntools tcd3 movie "<game>/TITLE.DAT"
 ```
 
 Members are written under one folder per pack directory (`GD/SYS/…`).

@@ -27,7 +27,7 @@ executable.
 | `DATA2.TCD` | 660 `.TCT` compiled scripts in `TXT\`, and the label table |
 | `DATA3.TCD` | 105 `.OGG` music and effects in `SE\` |
 | `DATA4.TCD` | 8593 `.OGG` voices in `VO\` and 12 subfolders (`VO\AI`, `VO\AMA`, …) |
-| `TITLE.DAT` | opening movie, MPEG-1 program stream, played by `Title_LogoAndMovie` (`0x433b60`) |
+| `TITLE.DAT` | opening movie, MPEG-1 program stream (see [Opening movie](#opening-movie-titledat--container)) |
 | `SAVE\SYSTEM.DAT` | settings, read lines, seen CGs, `SYS` variables (see [Save files](#save-files--layout--some-fields)) |
 | `SAVE\SAVEnnn.DAT` | save slots, written when the player saves |
 
@@ -600,6 +600,39 @@ The state (`State_Snapshot` `0x408690`, `State_Restore` `0x408ac0`):
 +0x28FC  100 × u32    🔶 words from 0x52f100, stored as value − 0x62A93E55 × i
 ```
 
+## Opening movie (`TITLE.DAT`) ✅ container
+
+A plain MPEG-1 program stream (`src/movie.rs` walks it; FFmpeg, used as
+an oracle, agrees on the stream values, and gives 184.555 s for the
+container):
+
+| | |
+|---|---|
+| Container | 23 651 packs, mux rate 258 600 bytes/s, ends with `00 00 01 B9` |
+| Video (`0xE0`) | MPEG-1, 640×480, aspect code 1 (square pixels), 29.97 fps, 5531 pictures, bit rate field `0x3FFFF` (variable) |
+| Audio (`0xC0`) | MPEG-1 Layer II, 44.1 kHz, stereo, 192 kbit/s |
+| Length | 184.551 s of video (5531 pictures) |
+
+`Movie_Play` (`0x42b3c0`) does not read the file itself: it builds a
+DirectShow filter graph (`CLSID_FilterGraph`), calls `RenderFile`, makes
+the video window a child of the game window (style `0x46000000`) at
+0,0, 800×600 (the 640×480 picture is stretched), sets the volume through
+`IBasicAudio` and runs the graph. It returns when the graph signals the
+end (`IMediaEventEx` notification `0x8001`) or on a click or a skip key
+(input mask `0x1018`); `Movie_Release` (`0x42ac90`) frees the graph.
+
+The volume is the music volume × 10, turned into hundredths of a dB with
+a table built at sound start-up (`0x42bef0`: entry `i` from
+`20 × log10(i / 1000)`, entry 0 = −10000; 🔶 exact scaling). When the
+music is muted the caller passes −10000 itself, which indexes outside
+that table (a bug in the engine; without the table, any value other than
+0 plays at full volume).
+
+It is played by `Title_LogoAndMovie` the first time the game starts
+(setting 0, see [Save files](#save-files--layout--some-fields)), and by
+the `MOVIE file` command (`Cmd_MOVIE`, `0x40eb70`, which first stops all
+sound), which the game never uses.
+
 ## Still to reverse
 
 * A few `SET_*` details: the `SET_STR` digit bits, the `SET_ANIT` control
@@ -610,5 +643,5 @@ The state (`State_Snapshot` `0x408690`, `State_Restore` `0x408ac0`):
   slot layout against a real `SAVEnnn.DAT` (none was available).
 * The names `GD\SAKURA060`/`GD\SAKURA120` (with `_2`, `_3`) the executable
   uses are not `.SPD` members; how they are resolved is open.
-* `TITLE.DAT`: identified as MPEG-1; how it is played (DirectShow) and
-  its streams are not documented yet.
+* A decoder for `TITLE.DAT` (MPEG-1 video and Layer II audio); only the
+  container is read here.

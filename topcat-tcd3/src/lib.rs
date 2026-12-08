@@ -5,6 +5,7 @@
 //! `AO_VO.exe` 1.0.0.1 with the 2009-11-02 fix (SHA-256 `464d456b…f3e64837`).
 
 pub mod lz;
+pub mod movie;
 pub mod pack;
 pub mod save;
 pub mod script;

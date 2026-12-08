@@ -64,6 +64,11 @@ pub enum Command {
         #[arg(short, long)]
         thumbnail: Option<PathBuf>,
     },
+    /// Describe TITLE.DAT, the opening movie (an MPEG-1 program stream).
+    Movie {
+        /// Path to TITLE.DAT.
+        file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -112,6 +117,7 @@ pub fn run(command: Command) -> Result<(), String> {
         }) => text_export(&pack, &output, &lang, force),
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
         Command::Save { file, thumbnail } => save_info(&file, thumbnail.as_deref()),
+        Command::Movie { file } => movie_info(&file),
     }
 }
 
@@ -452,6 +458,45 @@ fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
         };
         write_png(out, &image, None)?;
         println!("thumbnail written to {}", out.display());
+    }
+    Ok(())
+}
+
+fn movie_info(path: &Path) -> Result<(), String> {
+    use topcat_tcd3::movie;
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let info = movie::scan(&data).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!(
+        "MPEG-1 program stream: {} packs, mux rate {} bytes/s, end code {}",
+        info.packs, info.mux_rate, info.end_code
+    );
+    for (id, s) in &info.streams {
+        println!(
+            "stream {id:#04x}: {} packets, {} bytes, PTS {:?}..{:?}",
+            s.packets, s.bytes, s.first_pts, s.last_pts
+        );
+    }
+    if let Some(v) = info.video {
+        println!(
+            "video: {}x{}, aspect code {}, {:.3} fps, {} pictures",
+            v.width,
+            v.height,
+            v.aspect_code,
+            v.frame_rate().unwrap_or(0.0),
+            info.pictures
+        );
+    }
+    if let Some(a) = info.audio {
+        println!(
+            "audio: MPEG-1 layer {}, {} Hz, {} kbit/s, mode {}",
+            a.layer,
+            a.sample_rate,
+            a.bit_rate / 1000,
+            a.mode
+        );
+    }
+    if let Some(d) = info.duration() {
+        println!("duration: {d:.3} s");
     }
     Ok(())
 }
