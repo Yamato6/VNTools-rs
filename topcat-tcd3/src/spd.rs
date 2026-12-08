@@ -306,10 +306,11 @@ pub fn unpack_spdc(data: &[u8], width: usize, height: usize) -> Result<Vec<u8>, 
     Ok(out)
 }
 
-/// [`Layout::Runs`]: `u32` colour offset, `u32` (unused here), `u32` first
-/// run kind (0 = starts transparent), then `u32` run lengths alternating
-/// transparent / opaque; opaque runs take BGR triples from the colour
-/// offset. Output is BGRA.
+/// [`Layout::Runs`], as the blitter (`Spd_Blit`, `0x431880`) reads it: `u32`
+/// colour offset, `u32` (not read), `u32` first run kind (0 = starts
+/// transparent), then `u32` run lengths alternating transparent / opaque.
+/// Runs go through the image as one line, not row by row; opaque runs take
+/// BGR triples from the colour offset. Output is BGRA.
 fn expand_runs(data: &[u8], pixels: usize) -> Result<Vec<u8>, SpdError> {
     let word = |at: usize| -> Result<usize, SpdError> {
         data.get(at..at + 4)
@@ -344,11 +345,15 @@ fn expand_runs(data: &[u8], pixels: usize) -> Result<Vec<u8>, SpdError> {
     Ok(out)
 }
 
-/// [`Layout::AlphaRuns`]: `u32` colour offset, `u32` (unused here), then
-/// `u16` run words from offset 8: bits 14-15 kind, bits 0-13 length.
-/// Kind 0 is transparent, 1 opaque, 2 and 3 carry one alpha byte per pixel
-/// right after the word. Colours are BGR triples from the colour offset.
-/// Output is BGRA.
+/// [`Layout::AlphaRuns`], as the blitter reads it: `u32` colour offset,
+/// `u32` (not read), then `u16` run words from offset 8: bits 14-15 kind,
+/// bits 0-13 length. Kind 0 is transparent; 2 carries one alpha byte per
+/// pixel right after the word; 1 and 3 are opaque (the game never uses 3).
+/// Colours are BGR triples from the colour offset. Output is BGRA.
+///
+/// The engine blends kind 2 as `dst + ((src - dst) * a >> 8)`, so `a` is
+/// close to, not exactly, straight alpha `a / 255`; the shipped alpha bytes
+/// are all 1-254.
 fn expand_alpha_runs(data: &[u8], pixels: usize) -> Result<Vec<u8>, SpdError> {
     let mut colour = data
         .get(0..4)
@@ -373,12 +378,12 @@ fn expand_alpha_runs(data: &[u8], pixels: usize) -> Result<Vec<u8>, SpdError> {
             for (i, bgr) in src.chunks_exact(3).enumerate() {
                 let at = (done + i) * 4;
                 out[at..at + 3].copy_from_slice(bgr);
-                out[at + 3] = if kind == 1 {
-                    0xFF
-                } else {
+                out[at + 3] = if kind == 2 {
                     let &alpha = data.get(ctl).ok_or(SpdError::BadRuns(ctl))?;
                     ctl += 1;
                     alpha
+                } else {
+                    0xFF
                 };
             }
             colour += run * 3;

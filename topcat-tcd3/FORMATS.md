@@ -11,6 +11,8 @@ prior work (GARbro) and not yet confirmed in the executable.
 Addresses are for `AO_VO.exe` 1.0.0.1 after the 2009-11-02 fix
 (425 984 bytes,
 SHA-256 `464d456ba44522e3560c2e01bfbce571f4bd9c3826759094e5bee1e8f3e64837`).
+The function names used below are applied to a Ghidra project by
+`re/ghidra/Tcd3NameFunctions.java`.
 Prior work: GARbro's `ArcFormats/TopCat` (MIT) reads `TCD2`/`TCD3` and
 `SPD`; it was used as a map, and every field below was checked in the
 executable.
@@ -115,9 +117,9 @@ coder. Counts in `DATA.TCD`:
 
 | Method | Images | Layout |
 |---|---:|---|
-| `0x000` | 135 | LZ, then runs 🔶 (system parts with transparent holes) |
+| `0x000` | 135 | LZ, then runs ✅ (system parts with transparent holes) |
 | `0x001` | 10 | LZ, then plain BGR, rows top-down ✅ |
-| `0x002` | 801 | LZ, then runs with alpha 🔶 (characters, effects) |
+| `0x002` | 801 | LZ, then runs with alpha ✅ (characters, effects) |
 | `0x101` | 521 | predictive bit coder ✅ (backgrounds, event CGs) |
 | `0x100`, `0x102` | 0 | second bit coder (`0x432080`), not used |
 
@@ -128,28 +130,42 @@ copies a literal byte; `0` reads a little-endian `u16` `w` and copies
 `(w & 0xF) + 3` bytes from `w >> 4` bytes back (overlap allowed). It stops
 when the output size is reached. Scripts use the same coder.
 
-### Runs (mode 0) 🔶
+### Runs (mode 0) ✅
 
 ```text
 u32  offset of the BGR colours
-u32  (not used by the decoder)
-u32  first run kind: 0 = starts transparent
+u32  (not read)
+u32  first run kind: 0 = transparent, otherwise opaque
 u32  run lengths, alternating transparent / opaque
 ```
 
-### Runs with alpha (mode 2) 🔶
+### Runs with alpha (mode 2) ✅
 
 ```text
 u32  offset of the BGR colours
-u32  (not used by the decoder)
+u32  (not read)
 u16  run words from offset 8: bits 14-15 kind, bits 0-13 length
-       0 transparent, 1 opaque, 2-3 one alpha byte per pixel follows the word
+       0 transparent
+       1 opaque
+       2 one alpha byte per pixel follows the word
+       3 opaque, like 1 (not used by the game)
 ```
 
-Both run layouts come from GARbro. For every shipped image the runs add up
-to exactly `width × height` and the colours fit in the buffer, and the
-results look right, but the drawing routine that reads them has not been
-found yet.
+Both layouts are read straight from the `UNPK` buffer by the blitter:
+`Gfx_DrawImage` (`0x424160`, image, x, y, alpha) clips to 800×600, and
+`Spd_BlitSetup` (`0x431150`) picks the routine in `Spd_Blit` (`0x431880`)
+from `method & 0x3F`. The runs go through the image as one line
+(`y × width + x`), not row by row: the set-up skips runs up to the first
+visible pixel, and each row skips `width − visible width` pixels the same
+way. Opaque pixels are copied; mode 2 blends kind 2 as
+`dst + ((src − dst) × a >> 8)`. The alpha bytes in the shipped images are
+all 1–254 (kind 2 is never fully clear or fully solid), so writing `a` as
+straight alpha in a PNG is off by at most one step. With a layer alpha
+other than 255 the same runs are drawn with an extra blend.
+
+In the shipped images the runs add up to exactly `width × height` and the
+colours fit in the buffer. Mode 2 uses 344 215 transparent, 353 415 opaque
+and 687 368 alpha runs.
 
 ### Predictive coder (`Spdc_Unpack`, `0x431f40`) ✅
 
@@ -481,7 +497,6 @@ given to every style as `anim1`/`anim2` (🔶 click-wait icons).
   steps, the `SET_TXT` and `SET_FRAME` numbers left marked 🔶.
 * The unused commands, and the looks of the effects that the game never
   uses.
-* The routine that draws run-length images (modes 0 and 2).
 * `AO_VO.TSD`, `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT`.
 * The names `GD\SAKURA060`/`GD\SAKURA120` (with `_2`, `_3`) the executable
   uses are not `.SPD` members; how they are resolved is open.
