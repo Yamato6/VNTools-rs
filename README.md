@@ -18,6 +18,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 |---|---|---|---|
 | [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | Large PonPon (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler, text export for translation (PO) |
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO) |
+| [`topcat-tcd3`](topcat-tcd3/) | TOPCAT (TCD3 packs) | 果てしなく青い、この空の下で…。[完全版] (2009) | `.TCD` packs, images (to PNG), Ogg audio, scripts (unpacked bytecode) |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write |
 
@@ -37,11 +38,12 @@ vntools adv2 text check  "<game>/PACK/SCRIPT.DAT" po
 vntools lpp  extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --convert
 vntools lpp  disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools lpp  text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
+vntools tcd3 extract "<game>/DATA.TCD" --output extracted/gd --convert
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 ```
 
-Each engine (`adv2`, `lpp`, and `avi` for movies) is a subcommand;
+Each engine (`adv2`, `lpp`, `tcd3`, and `avi` for movies) is a subcommand;
 `vntools <engine> --help` lists what it can do.
 
 ## Using a crate from another project

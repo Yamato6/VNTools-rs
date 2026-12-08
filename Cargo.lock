@@ -293,6 +293,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "topcat-tcd3"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "overflow-adv2",
+ "thiserror",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -313,6 +322,7 @@ dependencies = [
  "overflow-adv2",
  "overflow-lpp",
  "png",
+ "topcat-tcd3",
  "vntools-po",
 ]
 

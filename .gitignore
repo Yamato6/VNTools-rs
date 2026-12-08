@@ -7,6 +7,16 @@
 *.avi
 *.SAV
 *.sav
+*.TCD
+*.tcd
+*.TSD
+*.tsd
+*.OGG
+*.ogg
+*.SPD
+*.spd
+*.TCT
+*.tct
 /extracted/
 /out/
 

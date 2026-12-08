@@ -11,6 +11,7 @@ use clap::{Parser, Subcommand};
 mod adv2;
 mod avi;
 mod lpp;
+mod tcd3;
 mod wav;
 
 #[derive(Parser)]
@@ -31,6 +32,9 @@ enum Engine {
     /// Overflow's first engine (Large PonPon): .DAT packs.
     #[command(subcommand)]
     Lpp(lpp::Command),
+    /// TOPCAT's TCD3 engine (果てしなく青い、この空の下で…): .TCD packs.
+    #[command(subcommand)]
+    Tcd3(tcd3::Command),
 }
 
 fn main() -> ExitCode {
@@ -39,6 +43,7 @@ fn main() -> ExitCode {
         Engine::Adv2(command) => adv2::run(command),
         Engine::Avi(command) => avi::run(command),
         Engine::Lpp(command) => lpp::run(command),
+        Engine::Tcd3(command) => tcd3::run(command),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

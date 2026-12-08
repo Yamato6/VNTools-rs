@@ -1,0 +1,152 @@
+//! Checks against a real game install.
+//!
+//! Set `TCD3_GAME_DIR` to the folder that contains `DATA.TCD` (the
+//! 果てしなく青い、この空の下で…。[完全版] install). Without it these tests are
+//! skipped, so CI never needs copyrighted data.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use topcat_tcd3::spd::{self, Layout};
+use topcat_tcd3::{Kind, Pack};
+
+fn game_file(name: &str) -> Option<PathBuf> {
+    let dir = std::env::var_os("TCD3_GAME_DIR")?;
+    Some(PathBuf::from(dir).join(name))
+}
+
+/// `(pack, kind, members, directories)` for the shipped install.
+const PACKS: &[(&str, Kind, usize, &[&str])] = &[
+    ("DATA.TCD", Kind::Spd, 1467, &["GD", "GD\\SYS"]),
+    ("DATA2.TCD", Kind::Tct, 660, &["TXT"]),
+    ("DATA3.TCD", Kind::Ogg, 105, &["SE"]),
+    (
+        "DATA4.TCD",
+        Kind::Ogg,
+        8593,
+        &[
+            "VO", "VO\\AI", "VO\\AMA", "VO\\ASU", "VO\\DOU", "VO\\ERI", "VO\\ETC", "VO\\FUM",
+            "VO\\HOT", "VO\\SAI", "VO\\SOU", "VO\\TUJ", "VO\\YUU",
+        ],
+    ),
+];
+
+#[test]
+fn packs_open_and_members_tile_the_data() {
+    for &(name, kind, count, _) in PACKS {
+        let Some(path) = game_file(name) else { return };
+        let pack = Pack::open(&path).unwrap();
+        assert_eq!(pack.entries().len(), count, "{name}");
+        assert_eq!(pack.sections().len(), 1, "{name}");
+        let section = &pack.sections()[0];
+        assert_eq!(section.kind, kind, "{name}");
+        assert_eq!(
+            section.data_size + topcat_tcd3::pack::HEADER_SIZE as u32,
+            section.index_offset,
+            "{name}"
+        );
+        // Members follow each other with no gap from 0xA8 to the index.
+        let mut end = topcat_tcd3::pack::HEADER_SIZE as u64;
+        for entry in pack.entries() {
+            assert_eq!(entry.offset, end, "{name}: {}", entry.name);
+            end += entry.size;
+        }
+        assert_eq!(end, u64::from(section.index_offset), "{name}");
+    }
+}
+
+#[test]
+fn directories_match_the_engine_paths() {
+    for &(name, _, _, dirs) in PACKS {
+        let Some(path) = game_file(name) else { return };
+        let pack = Pack::open(&path).unwrap();
+        let mut found: Vec<&str> = pack.entries().iter().map(|e| e.dir.as_str()).collect();
+        found.dedup();
+        assert_eq!(found, dirs, "{name}");
+    }
+    let Some(path) = game_file("DATA.TCD") else {
+        return;
+    };
+    let pack = Pack::open(&path).unwrap();
+    // Names the executable asks for.
+    for wanted in [
+        "GD\\SYS\\T_TCLOGO",
+        "GD\\SYS\\CONF_MAIN",
+        "GD\\SYS\\KAISOU_ERIKO",
+    ] {
+        assert!(pack.find(wanted).is_some(), "{wanted}");
+    }
+}
+
+#[test]
+fn every_ogg_member_is_plain_ogg() {
+    for name in ["DATA3.TCD", "DATA4.TCD"] {
+        let Some(path) = game_file(name) else { return };
+        let mut pack = Pack::open(&path).unwrap();
+        let entries = pack.entries().to_vec();
+        for entry in &entries {
+            let data = pack.read(entry).unwrap();
+            assert_eq!(&data[..4], b"OggS", "{}", entry.name);
+        }
+    }
+}
+
+#[test]
+fn every_image_decodes() {
+    let Some(path) = game_file("DATA.TCD") else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut layouts: BTreeMap<Layout, usize> = BTreeMap::new();
+    let mut failures = Vec::new();
+    for entry in &entries {
+        let data = pack.read(entry).unwrap();
+        let header = spd::parse_header(&data).unwrap();
+        *layouts.entry(header.layout().unwrap()).or_default() += 1;
+        match spd::decode(&data) {
+            Ok(image) => assert_eq!(
+                image.pixels.len(),
+                image.width as usize * image.height as usize * image.format.bytes_per_pixel()
+            ),
+            Err(e) => failures.push(format!("{}: {e}", entry.name)),
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} failures: {failures:#?}",
+        failures.len()
+    );
+    let expected = BTreeMap::from([
+        (Layout::Runs, 135),
+        (Layout::Raw, 10),
+        (Layout::AlphaRuns, 801),
+        (Layout::Predictive, 521),
+    ]);
+    assert_eq!(layouts, expected);
+}
+
+#[test]
+fn every_script_unpacks_and_labels_point_inside() {
+    let Some(path) = game_file("DATA2.TCD") else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let labels = pack.labels().unwrap().clone();
+    assert_eq!(labels.names.len(), 695);
+    assert_eq!(labels.first.len(), entries.len() + 1);
+    assert_eq!(*labels.first.last().unwrap() as usize, labels.names.len());
+    for (i, entry) in entries.iter().enumerate() {
+        let code = topcat_tcd3::tct::unpack(&pack.read(entry).unwrap()).unwrap();
+        for (name, offset) in labels.of_script(i) {
+            assert!(
+                (offset as usize) < code.len(),
+                "{}: label {name} at {offset}",
+                entry.name
+            );
+        }
+    }
+    let init: Vec<&str> = labels.of_script(0).map(|(name, _)| name).collect();
+    assert_eq!(init, ["INIT_WORK", "INITIALIZE"]);
+}
