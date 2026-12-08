@@ -52,6 +52,7 @@ vntools tcd3 text check  "<game>/DATA2.TCD" po
 vntools tcd3 save "<game>/SAVE/SYSTEM.DAT"
 vntools tcd3 save "<game>/SAVE/SAVE001.DAT" --thumbnail save001.png
 vntools tcd3 movie "<game>/TITLE.DAT"
+vntools tcd3 census "<game>"
 ```
 
 Members are written under one folder per pack directory (`GD/SYS/…`).

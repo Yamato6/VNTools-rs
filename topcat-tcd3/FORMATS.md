@@ -639,6 +639,33 @@ It is played by `Title_LogoAndMovie` the first time the game starts
 the `MOVIE file` command (`Cmd_MOVIE`, `0x40eb70`, which first stops all
 sound), which the game never uses.
 
+## Files the scripts name ✅
+
+`Script::asset_refs` lists every file a script names, and `vntools tcd3
+census` checks them against the packs. Names without a `\` go inside the
+folder of their kind ([Start-up list](#start-up-list-ao_votsd-)):
+
+| Folder | Arguments |
+|---|---|
+| images (`GD`) | `GLB` #0, `GLX`/`GLG` #1, `CF` #2, `SET_PIC` #2, `SET_ANIT` #4 (not the `"0"` of control steps), `SET_GM`/`SET_GMD` #0, `SET_MM` #2, `ROLL_SET` #0 |
+| sound (`SE`) | `BGM`/`SE`/`TALK` #1, `SET_SM` #0, inline `@SE` and `@TALK` (voices are written in full, `VO\YUU\YUU_S1-R0-01_001`) |
+
+The 660 scripts name files 16687 times; every name is a member. The
+engine opens more by itself:
+
+* the CG gallery shows `TH_<name>` for each `SET_GM` image, `TH_` going
+  after the last `\` (`Gallery_ShowPage`, `0x4058c0`);
+* paths written in the executable, e.g. `GD\SYS\SHIORI_ANK_0`; the
+  save/load screen also loads each digit's `_R` variant (`SaveLoad_Screen`,
+  `0x40a5e0`), and paths ending in two digits (`GD\SYS\SUJI_01`) get the
+  digits rewritten before use, so the other numbers are used too.
+
+Counted that way (265 members named by the executable), what is left are
+members nothing seems to name: 449 images in `GD` (mostly `_E`/`_N`
+variants of character sprites; nothing in the executable appends those
+suffixes), 61 in `GD\SYS`, 3 sounds and 167 voices. They are probably
+leftovers; 🔶 until the system screens are fully reversed.
+
 ## Still to reverse
 
 * A few `SET_*` details: the `SET_STR` digit bits, the `SET_ANIT` control

@@ -445,3 +445,33 @@ fn pack_builder_rewrites_the_script_pack_byte_for_byte() {
         .unwrap();
     assert!(out == std::fs::read(&path).unwrap());
 }
+
+#[test]
+fn every_file_a_script_names_is_in_a_pack() {
+    use std::collections::BTreeSet;
+    use topcat_tcd3::Script;
+
+    let mut members = BTreeSet::new();
+    for &(name, ..) in PACKS {
+        let Some(path) = game_file(name) else { return };
+        let pack = Pack::open(&path).unwrap();
+        members.extend(pack.entries().iter().map(|e| e.path().to_uppercase()));
+    }
+    let mut pack = Pack::open(game_file("DATA2.TCD").unwrap()).unwrap();
+    let mut refs = 0;
+    for entry in pack.entries().to_vec() {
+        let code = topcat_tcd3::tct::unpack(&pack.read(&entry).unwrap()).unwrap();
+        for r in Script::parse(&code).unwrap().asset_refs() {
+            refs += 1;
+            assert!(
+                members.contains(&r.path().to_uppercase()),
+                "{}:{:#x} {} {}",
+                entry.name,
+                r.offset,
+                r.command,
+                r.path()
+            );
+        }
+    }
+    assert_eq!(refs, 16687);
+}

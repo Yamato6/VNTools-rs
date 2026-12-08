@@ -5,9 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use topcat_tcd3::script::{Body, Names};
+use topcat_tcd3::script::{self, Body, Chunk, Folder, Names};
 use topcat_tcd3::text::{self, Translation};
-use topcat_tcd3::{Entry, Kind, Pack, Script, spd, tct};
+use topcat_tcd3::{Entry, Kind, Pack, Script, save, spd, tct};
 
 use crate::adv2::{percent, write_png};
 use crate::safe_file_name;
@@ -69,6 +69,16 @@ pub enum Command {
         /// Path to TITLE.DAT.
         file: PathBuf,
     },
+    /// Count how the scripts use each command, inline command and
+    /// argument value, and check the files they name: missing members and
+    /// never-used ones.
+    Census {
+        /// The game folder (the one that contains AO_VO.TSD and the packs).
+        game: PathBuf,
+        /// How many distinct values to show per argument.
+        #[arg(short, long, default_value_t = 12)]
+        values: usize,
+    },
 }
 
 #[derive(Subcommand)]
@@ -118,6 +128,7 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
         Command::Save { file, thumbnail } => save_info(&file, thumbnail.as_deref()),
         Command::Movie { file } => movie_info(&file),
+        Command::Census { game, values } => census(&game, values),
     }
 }
 
@@ -355,7 +366,7 @@ fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
         }
         return Ok(());
     }
-    if data.starts_with(b"TSD ") {
+    if data.starts_with(b"TSD\0") {
         let sys = SystemData::parse(&data).map_err(fail)?;
         let h = &sys.header;
         println!(
@@ -497,6 +508,226 @@ fn movie_info(path: &Path) -> Result<(), String> {
     }
     if let Some(d) = info.duration() {
         println!("duration: {d:.3} s");
+    }
+    Ok(())
+}
+
+/// `values` most common first, at most `max` of them, as `v xN, …`.
+fn top(values: &BTreeMap<String, usize>, max: usize) -> String {
+    let mut seen: Vec<_> = values.iter().collect();
+    seen.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let mut shown: Vec<String> = seen
+        .iter()
+        .take(max)
+        .map(|(v, n)| format!("{v} x{n}"))
+        .collect();
+    if seen.len() > max {
+        shown.push(format!("+{} more", seen.len() - max));
+    }
+    shown.join(", ")
+}
+
+/// Upper-case ASCII strings of the game's executable (named like its
+/// start-up list), or nothing if it is not there.
+fn engine_names(game: &Path) -> std::collections::BTreeSet<String> {
+    let Ok(exe) = fs::read(game.join("AO_VO.exe")) else {
+        return Default::default();
+    };
+    exe.split(|&b| !(0x20..0x7F).contains(&b))
+        .filter(|s| s.len() >= 4)
+        .map(|s| String::from_utf8_lossy(s).to_uppercase())
+        .collect()
+}
+
+fn census(game: &Path, max_values: usize) -> Result<(), String> {
+    // The start-up list names the packs and folders; fall back to the
+    // shipped ones without it.
+    let startup = fs::read(game.join("AO_VO.TSD"))
+        .ok()
+        .and_then(|d| save::Startup::parse(&d).ok());
+    let pack_names: Vec<String> = match &startup {
+        Some(s) => s.packs().map(String::from).collect(),
+        None => ["DATA2", "DATA", "DATA3", "DATA4"]
+            .map(String::from)
+            .to_vec(),
+    };
+    let folder = |f: Folder| {
+        startup
+            .as_ref()
+            .and_then(|s| s.folder(f.key()))
+            .unwrap_or(f.default_name())
+            .to_string()
+    };
+
+    let mut members: BTreeMap<String, (String, Entry)> = BTreeMap::new();
+    let mut script_pack = None;
+    for name in &pack_names {
+        let path = game.join(format!("{name}.TCD"));
+        let pack = open(&path)?;
+        for entry in pack.entries() {
+            if entry.kind == Kind::Tct && script_pack.is_none() {
+                script_pack = Some(path.clone());
+            }
+            // The first pack that holds a name wins, as in the engine.
+            members
+                .entry(entry.path().to_uppercase())
+                .or_insert_with(|| (name.clone(), entry.clone()));
+        }
+    }
+    let script_pack = script_pack.ok_or("no pack holds scripts")?;
+    let (pack, scripts) = read_scripts(&script_pack)?;
+    let variables = scripts
+        .iter()
+        .find(|(e, _)| e.stem == "INIT")
+        .map(|(_, s)| s.variable_names())
+        .unwrap_or_default();
+    let labels = pack.labels().cloned().unwrap_or_default();
+    let names = Names {
+        variables: &variables,
+        labels: &labels.names,
+    };
+
+    // Commands, inline commands, and the values each argument takes.
+    let mut commands: BTreeMap<String, usize> = BTreeMap::new();
+    let mut inline: BTreeMap<String, usize> = BTreeMap::new();
+    let mut values: BTreeMap<(String, usize), BTreeMap<String, usize>> = BTreeMap::new();
+    for (_, script) in &scripts {
+        for record in &script.records {
+            let keyword = match record.keyword() {
+                "?" => format!("?{}.{}", record.opcode, record.sub),
+                k => k.to_string(),
+            };
+            *commands.entry(keyword.clone()).or_default() += 1;
+            match &record.body {
+                Body::Args(args) => {
+                    for (i, arg) in args.iter().enumerate() {
+                        *values
+                            .entry((keyword.clone(), i))
+                            .or_default()
+                            .entry(script::arg_to_string(arg, &names))
+                            .or_default() += 1;
+                    }
+                }
+                Body::Text(chunks) => {
+                    for chunk in chunks {
+                        if let Chunk::Inline { code, .. } = chunk {
+                            let name = match script::inline_name(*code) {
+                                Some(n) => format!("@{n}"),
+                                None => format!("@?{code:#x}"),
+                            };
+                            *inline.entry(name).or_default() += 1;
+                        }
+                    }
+                }
+                Body::End => {}
+            }
+        }
+    }
+    let mut by_count: Vec<_> = commands.iter().chain(&inline).collect();
+    by_count.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let unknown = by_count.iter().filter(|(k, _)| k.contains('?')).count();
+    println!(
+        "records ({} scripts, {unknown} unknown commands):",
+        scripts.len()
+    );
+    for (name, count) in &by_count {
+        println!("  {count:>7} {name}");
+    }
+    println!("argument values:");
+    for ((name, i), seen) in &values {
+        println!("  {name} #{i}: {}", top(seen, max_values));
+    }
+
+    // Files the scripts name, against the packs.
+    let mut used: std::collections::BTreeSet<String> = Default::default();
+    let mut missing: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut total = 0;
+    for (entry, script) in &scripts {
+        for r in script.asset_refs() {
+            total += 1;
+            let path = script::resolve_path(&folder(r.folder), &r.name).to_uppercase();
+            if members.contains_key(&path) {
+                used.insert(path);
+            } else {
+                missing
+                    .entry(format!("{} {path}", r.command))
+                    .or_default()
+                    .push(format!("{}:{:#x}", entry.stem, r.offset));
+            }
+        }
+    }
+    // Scripts are reached by label, so they all count as used.
+    for (path, (_, entry)) in &members {
+        if entry.kind == Kind::Tct {
+            used.insert(path.clone());
+        }
+    }
+    // The CG gallery shows TH_<name> for each SET_GM image
+    // (Gallery_ShowPage, 0x4058c0).
+    for (_, script) in &scripts {
+        for r in script.asset_refs() {
+            if r.command == "SET_GM" || r.command == "SET_GMD" {
+                let path = script::resolve_path(&folder(r.folder), &r.name).to_uppercase();
+                let (dir, stem) = path.rsplit_once('\\').unwrap_or(("", &path));
+                used.insert(format!("{dir}\\TH_{stem}"));
+            }
+        }
+    }
+    // Files the executable opens itself: paths written in it, their `_R`
+    // variants (SaveLoad_Screen, 0x40a5e0) and, for a path ending in two
+    // digits, the other numbers (the digits are rewritten at run time).
+    let exe_names = engine_names(game);
+    let mut by_engine = 0;
+    for path in members.keys() {
+        if used.contains(path) {
+            continue;
+        }
+        let base = path.strip_suffix("_R").unwrap_or(path);
+        let numbered = base.len() > 2
+            && base.is_char_boundary(base.len() - 2)
+            && base[base.len() - 2..].bytes().all(|b| b.is_ascii_digit())
+            && exe_names.iter().any(|n| {
+                n.len() == base.len()
+                    && n.starts_with(&base[..base.len() - 2])
+                    && n[n.len() - 2..].bytes().all(|b| b.is_ascii_digit())
+            });
+        let stem = base.rsplit('\\').next().unwrap_or(base);
+        if exe_names.contains(base) || exe_names.contains(stem) || numbered {
+            by_engine += 1;
+            used.insert(path.clone());
+        }
+    }
+    if !exe_names.is_empty() {
+        println!("members the executable names: {by_engine}");
+    }
+    println!("file references: {total}, missing: {} names", missing.len());
+    for (name, sites) in &missing {
+        let more = match sites.len() {
+            n if n > 3 => format!(" +{}", n - 3),
+            _ => String::new(),
+        };
+        println!(
+            "  missing {name} ({}{more})",
+            sites[..sites.len().min(3)].join(", ")
+        );
+    }
+    println!("members never named by a script (the engine may still open them):");
+    let mut unused: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    for (path, (pack, entry)) in &members {
+        if !used.contains(path) {
+            unused
+                .entry((pack.clone(), entry.dir.clone()))
+                .or_default()
+                .push(entry.stem.clone());
+        }
+    }
+    for ((pack, dir), stems) in &unused {
+        let shown = stems[..stems.len().min(max_values)].join(" ");
+        let more = match stems.len() {
+            n if n > max_values => format!(" +{} more", n - max_values),
+            _ => String::new(),
+        };
+        println!("  {pack} {dir} {}: {shown}{more}", stems.len());
     }
     Ok(())
 }

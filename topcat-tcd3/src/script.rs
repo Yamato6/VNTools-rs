@@ -613,3 +613,184 @@ impl fmt::Display for Operator {
         f.write_str(self.symbol())
     }
 }
+
+/// The folder the engine puts in front of a file name that has no `\`:
+/// the start-up list key (`AO_VO.TSD`, see [`crate::save::Startup`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Folder {
+    Scripts = 1,
+    System = 2,
+    Images = 3,
+    Sound = 4,
+}
+
+impl Folder {
+    /// The start-up list key that names this folder.
+    pub fn key(self) -> u8 {
+        self as u8
+    }
+
+    /// The folder name the shipped `AO_VO.TSD` gives.
+    pub fn default_name(self) -> &'static str {
+        match self {
+            Folder::Scripts => "TXT",
+            Folder::System => "SYSTEM",
+            Folder::Images => "GD",
+            Folder::Sound => "SE",
+        }
+    }
+}
+
+/// `Path_WithFolder` (`0x435bb0`): a name with a `\` is used as is,
+/// otherwise it goes inside `folder`.
+pub fn resolve_path(folder: &str, name: &str) -> String {
+    if name.contains('\\') {
+        name.to_string()
+    } else {
+        format!("{folder}\\{name}")
+    }
+}
+
+/// A file a script names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetRef {
+    /// Offset of the record in the unpacked script.
+    pub offset: usize,
+    /// The command (`GLB`, `BGM`, …) or inline command (`@TALK`).
+    pub command: String,
+    pub folder: Folder,
+    /// The name as written, without extension.
+    pub name: String,
+}
+
+impl AssetRef {
+    /// The pack path, with the shipped folder names (`GD\BGT_HARU`).
+    pub fn path(&self) -> String {
+        resolve_path(self.folder.default_name(), &self.name)
+    }
+}
+
+/// `(keyword, argument index, folder)` of every command argument that
+/// names a file.
+const FILE_ARGS: &[(&str, usize, Folder)] = &[
+    ("GLB", 0, Folder::Images),
+    ("GLX", 1, Folder::Images),
+    ("GLG", 1, Folder::Images),
+    ("CF", 2, Folder::Images),
+    ("SET_PIC", 2, Folder::Images),
+    ("SET_ANIT", 4, Folder::Images),
+    ("SET_GM", 0, Folder::Images),
+    ("SET_GMD", 0, Folder::Images),
+    ("SET_MM", 2, Folder::Images),
+    ("ROLL_SET", 0, Folder::Images),
+    ("BGM", 1, Folder::Sound),
+    ("SE", 1, Folder::Sound),
+    ("TALK", 1, Folder::Sound),
+    ("SET_SM", 0, Folder::Sound),
+];
+
+impl Script {
+    /// Every file the script names: images, music, effects and voices
+    /// (commands and the inline `@SE`/`@TALK`). `SET_ANIT` control steps,
+    /// whose file argument is `"0"`, are left out.
+    pub fn asset_refs(&self) -> Vec<AssetRef> {
+        let mut out = Vec::new();
+        let mut push = |offset, command: String, folder, arg: Option<&Arg>| {
+            if let Some(Arg::Str(bytes)) = arg {
+                let name = decode_sjis(bytes);
+                if !name.is_empty() && name != "0" {
+                    out.push(AssetRef {
+                        offset,
+                        command,
+                        folder,
+                        name,
+                    });
+                }
+            }
+        };
+        for record in &self.records {
+            match &record.body {
+                Body::Args(args) => {
+                    let keyword = record.keyword();
+                    for &(_, index, folder) in FILE_ARGS.iter().filter(|(k, ..)| *k == keyword) {
+                        push(record.offset, keyword.to_string(), folder, args.get(index));
+                    }
+                }
+                Body::Text(chunks) => {
+                    for chunk in chunks {
+                        if let Chunk::Inline { code, args } = chunk {
+                            if let name @ ("SE" | "TALK") = inline_name(*code).unwrap_or("") {
+                                push(
+                                    record.offset,
+                                    format!("@{name}"),
+                                    Folder::Sound,
+                                    args.first(),
+                                );
+                            }
+                        }
+                    }
+                }
+                Body::End => {}
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(offset: usize, opcode: u16, body: Body) -> Record {
+        Record {
+            offset,
+            opcode,
+            sub: 0,
+            line: 0,
+            body,
+        }
+    }
+
+    fn s(text: &str) -> Arg {
+        Arg::Str(text.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn paths_with_a_backslash_ignore_the_folder() {
+        assert_eq!(resolve_path("GD", "BGT_HARU"), "GD\\BGT_HARU");
+        assert_eq!(resolve_path("GD", "GD\\SYS\\LOGO"), "GD\\SYS\\LOGO");
+    }
+
+    #[test]
+    fn asset_refs_cover_commands_and_inline_voices() {
+        let voice = Chunk::Inline {
+            code: 17,
+            args: vec![s("VO\\YUU\\YUU_001")],
+        };
+        let script = Script {
+            records: vec![
+                record(0, 1, Body::Args(vec![s("BGT_HARU"), s("FA")])),
+                record(8, 6, Body::Args(vec![s("A"), s("BG_GAKKOU"), s("LP")])),
+                // A SET_ANIT control step: its "0" is not a file.
+                record(
+                    16,
+                    56,
+                    Body::Args(vec![Arg::Expr(vec![]), s("x"), s("x"), s("x"), s("0")]),
+                ),
+                record(24, 0, Body::Text(vec![voice, Chunk::End])),
+            ],
+        };
+        let paths: Vec<(String, String)> = script
+            .asset_refs()
+            .iter()
+            .map(|r| (r.command.clone(), r.path()))
+            .collect();
+        let expected = [
+            ("GLB", "GD\\BGT_HARU"),
+            ("BGM", "SE\\BG_GAKKOU"),
+            ("@TALK", "VO\\YUU\\YUU_001"),
+        ]
+        .map(|(c, p)| (c.to_string(), p.to_string()));
+        assert_eq!(paths, expected);
+    }
+}
