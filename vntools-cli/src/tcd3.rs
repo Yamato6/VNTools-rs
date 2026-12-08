@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use topcat_tcd3::{Entry, Kind, Pack, spd, tct};
+use topcat_tcd3::script::{Body, Names};
+use topcat_tcd3::{Entry, Kind, Pack, Script, spd, tct};
 
 use crate::adv2::write_png;
 use crate::safe_file_name;
@@ -41,6 +42,15 @@ pub enum Command {
         #[arg(short, long)]
         convert: bool,
     },
+    /// Disassemble every script of DATA2.TCD (one <name>.txt per script),
+    /// naming variables from INIT's FW_INIT and labels from the pack.
+    Disasm {
+        /// Path to DATA2.TCD.
+        pack: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -53,6 +63,7 @@ pub fn run(command: Command) -> Result<(), String> {
             filter,
             convert,
         } => extract(&pack, &output, filter.as_deref(), convert),
+        Command::Disasm { pack, output } => disasm(&pack, &output),
     }
 }
 
@@ -150,6 +161,72 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
     println!(
         "extracted {} members to {}",
         entries.len(),
+        output.display()
+    );
+    Ok(())
+}
+
+/// The open pack and every script in it, parsed.
+type Scripts = (Pack<std::io::BufReader<fs::File>>, Vec<(Entry, Script)>);
+
+/// Every script of a pack, parsed, as `(entry, script)`.
+fn read_scripts(path: &Path) -> Result<Scripts, String> {
+    let mut pack = open(path)?;
+    let entries: Vec<Entry> = pack
+        .entries()
+        .iter()
+        .filter(|e| e.kind == Kind::Tct)
+        .cloned()
+        .collect();
+    let mut scripts = Vec::new();
+    for entry in entries {
+        let data = pack
+            .read(&entry)
+            .map_err(|e| format!("{}: {e}", entry.name))?;
+        let code = tct::unpack(&data).map_err(|e| format!("{}: {e}", entry.name))?;
+        let script = Script::parse(&code).map_err(|e| format!("{}: {e}", entry.name))?;
+        scripts.push((entry, script));
+    }
+    Ok((pack, scripts))
+}
+
+fn disasm(path: &Path, output: &Path) -> Result<(), String> {
+    let (pack, scripts) = read_scripts(path)?;
+    let variables = scripts
+        .iter()
+        .find(|(e, _)| e.stem == "INIT")
+        .map(|(_, s)| s.variable_names())
+        .unwrap_or_default();
+    let labels = pack.labels().cloned().unwrap_or_default();
+    let names = Names {
+        variables: &variables,
+        labels: &labels.names,
+    };
+    fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    for (entry, script) in &scripts {
+        let stem = safe_file_name(&entry.stem)
+            .ok_or_else(|| format!("refusing unsafe member name {:?}", entry.name))?;
+        let mut text = String::new();
+        for record in &script.records {
+            for (label, offset) in labels.of_script(entry.index as usize) {
+                if offset as usize == record.offset {
+                    text.push_str(&format!("*{label}\n"));
+                }
+            }
+            text.push_str(&record.disassemble(&names));
+            text.push('\n');
+        }
+        let target = output.join(format!("{stem}.txt"));
+        fs::write(&target, text).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    let unused = scripts
+        .iter()
+        .flat_map(|(_, s)| &s.records)
+        .filter(|r| matches!(r.body, Body::Args(_)) && r.keyword() == "?")
+        .count();
+    println!(
+        "disassembled {} scripts to {} ({unused} records with unknown opcodes)",
+        scripts.len(),
         output.display()
     );
     Ok(())

@@ -6,8 +6,10 @@
 
 pub mod lz;
 pub mod pack;
+pub mod script;
 pub mod spd;
 pub mod tct;
 
 pub use pack::{Entry, Kind, Labels, Pack, PackError};
+pub use script::{Script, ScriptError};
 pub use spd::{Layout, SpdError};

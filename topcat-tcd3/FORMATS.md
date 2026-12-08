@@ -77,7 +77,7 @@ Each shipped pack holds a single section. The member count, the tiling of
 the members from `0xA8` up to the index, and the names were checked for all
 four packs (`tests/game_data.rs`).
 
-### Label table (TCT section) ✅ layout, 🔶 meaning
+### Label table (TCT section) ✅ layout, 🔶 `extra`
 
 Read right after the TCT offsets:
 
@@ -90,8 +90,9 @@ extra   (file_count + 1) × u32   per-script value; the engine checks the last
 ```
 
 Shipped: 695 labels of 12 bytes; `INIT` holds `INIT_WORK` and
-`INITIALIZE`. Every label offset lies inside its unpacked script. What the
-offsets count (bytes or records) and what `extra` holds is still open.
+`INITIALIZE`. Each offset is the byte offset of the label's `SC` record in
+the unpacked script (see [Labels and jumps](#labels-and-jumps-)); `extra`
+is the cumulative last source line of each script.
 
 ## Images (`.SPD`) ✅
 
@@ -179,28 +180,131 @@ page CRCs of TopCat's Ogg files; the files of this game need no repair to
 be found by the signature check, but whether every CRC is valid has not
 been tested.
 
-## Scripts (`.TCT`) ✅ container, bytecode open
+## Scripts (`.TCT`) ✅ container and bytecode, 🔶 semantics
 
 `Script_Load` (`0x433150`): a member is a `u32` unpacked size followed by
 LZ data; every unpacked byte is then rotated right by one bit
 (`Script_Decrypt`, `0x4321c0`). `src/tct.rs` follows it.
 
 Without packs the engine reads a loose text `NAME.TCT` and compiles it
-(`Script_Compile`, `0x405540`), so the bytecode is that compiler's output.
-Its keyword table (`0x454300`, 32 bytes per entry) names the commands:
-`GLB GLX GLG CLB CLX CLG CF SEL CASE ENDSEL END ENDST BGM SE TALK BGM_STOP
-SE_STOP TALK_STOP SND_STOP BGM_VOL SE_VOL TALK_VOL SC FL FW GO WAIT WAITM IF
-ENDIF ELSE ELSEIF EFFECT KEY ROLL_SET ROLL_START ROLL_END ROLL_WAIT REQ MODE
-BREAK TKCNR CALL RET TRND TITLE AUTOSAVE GTS GTE TM MOVIE GRA SELTXT LJUMP
-SET_PIC SET_TXT SET_FONT SET_LINE SET_STR SET_ANIM SET_ANIT DEF_GL SET_NAME
-FW_INIT SET_GM SET_GMD SET_MM SET_SM SET_FRAME`. The compiler ends a script
-with a record of opcode 999 and size 8; records carry their size and the
-source line number. Text is Shift-JIS.
+(`Script_Compile`, `0x405540`; one statement per line in
+`Compile_Statement`, `0x405270`), so the bytecode is that compiler's output
+and its grammar is read off the compiler. `src/script.rs` parses it and
+`vntools tcd3 disasm` prints it back as source-like text. All 660 shipped
+scripts parse with no unknown opcode (`tests/game_data.rs`).
+
+### Records ✅
+
+A script is a sequence of records, all little-endian
+(`Vm_ReadRecordHeader`, `0x40bd10`):
+
+```text
+u16 opcode
+u16 sub       sub-command, or the flag/variable assigned (FL, FW)
+u16 size      whole record, header included
+u16 line      source line number
+...           body: text chunks (opcode 0) or arguments
+```
+
+The compiler ends every script with opcode 999, size 8.
+
+### Opcodes ✅
+
+Keywords come from the table at `0x454300` (0x20 bytes each, 69 entries),
+their `(opcode, sub)` pairs from `0x4540d8`:
+
+| op | sub → keyword |
+|---:|---|
+| 0 | text line |
+| 1 | 0 GLB, 1 GLX, 2 GLG |
+| 2 | 0 CLB, 1 CLX, 2 CLG |
+| 3 | 0 CF |
+| 4 | 0 SEL, 1 CASE, 2 ENDSEL |
+| 5 | 0 END, 1 ENDST |
+| 6 | 0 BGM, 1 SE, 2 TALK |
+| 7 | 3 BGM_STOP, 4 SE_STOP, 5 TALK_STOP, 6 SND_STOP |
+| 8 | 0 BGM_VOL, 1 SE_VOL, 2 TALK_VOL |
+| 10 | 0 SC |
+| 11 | FL (sub = scene flag) |
+| 12 | FW (sub = variable); a bare `NAME = expr` also compiles to FW |
+| 13 | 0 GO |
+| 14 | 0 WAIT, 1 WAITM |
+| 15 | 0 IF, 1 ENDIF, 2 ELSE, 3 ELSEIF |
+| 16 | 0 EFFECT |
+| 17 | 0 KEY |
+| 19 | 0 ROLL_SET, 1 ROLL_START, 2 ROLL_END, 3 ROLL_WAIT |
+| 20–23 | REQ, MODE, BREAK, TKCNR |
+| 24 | 0 CALL, 1 RET |
+| 25–33 | TRND, TITLE, AUTOSAVE, GTS/GTE (28.0/28.1), TM, MOVIE, GRA, SELTXT, LJUMP |
+| 50–59 | SET_PIC, SET_TXT, SET_FONT, SET_LINE, SET_STR, SET_ANIM, SET_ANIT, DEF_GL, SET_NAME, FW_INIT |
+| 60 | 0 SET_GM, 1 SET_GMD, 2 SET_MM, 3 SET_SM |
+| 61 | 0 SET_FRAME |
+| 999 | end of script |
+
+### Arguments ✅
+
+Commands other than text carry a list of arguments up to the record's end
+(`Compile_Args`, `0x404160`), each one of:
+
+```text
+00 bytes 00     string (Shift-JIS)
+63              omitted optional argument ("-" in the disassembly)
+tokens… 02      expression in reverse Polish order; may be empty
+```
+
+Expression tokens (`Compile_ExprToRpn`, `0x4039a0`):
+
+```text
+01 i32          number
+10 u32          variable
+11 u32          scene flag, printed L(S12A)
+05 + 06 - 07 * 08 / 09 < 0A > 0B == 0C ! 0D & 0E | 0F ,
+12 <= 13 >= 14 != 15 unary + 16 unary -
+```
+
+Variables are numbered in the order `FW_INIT name, init, min, max` defines
+them in `INIT` (`Cmd_FwInit_DefineVar`, `0x40f180`; lookup
+`Var_FindByName`, `0x403fd0`); `0x8000 | n` is the system variable `SYSnn`.
+Scene flags are `S<number><letter>` → `letter << 8 | number - 1` and
+`Z<number>` → `0xFF00 | number - 1`; `FL` keeps the same value in `sub`.
+
+### Text lines ✅ layout, 🔶 inline command meaning
+
+Opcode 0 (`Compile_TextLine`, `0x404c90`) holds chunks, each
+`u8 code, u16 length` and data:
+
+```text
+66 len text     Shift-JIS text; len counts only the text
+64 00 00        end of a source line inside the message
+00              end of the record
+01-11, 32-34    inline command; len covers the whole chunk, the arguments
+                (as above) follow
+```
+
+Inline command names: 1–17 `CR LF END FS FSE FC FCE FBC FBCE W SE ACR NC
+NWE R S TALK` (table `0x457f60`), `0x32`–`0x34` `F B Q` (table
+`0x4585c0`); in the source they are written `@NAME`. `[a,b]` compiles to
+`R` (ruby: the shipped data has the reading first, e.g. `["あずみ","安曇"]`)
+and `[a]` to `S`.
+
+Each message is a group of text records, one per source line: the first is
+the speaker (`ＭＥＳ` for narration), the last ends with `@LF`, and
+messages are separated by blank source lines.
+
+### Labels and jumps ✅
+
+Each label of the pack's label table sits on an `SC` record whose byte
+offset is the label's offset and whose first argument is the label's
+global number (695 of 695). `GO` and `CALL` carry `(label number, script
+number)`, both resolved by the compiler from the label name, followed by an
+empty expression (🔶). The disassembly prints labels as `*NAME` lines and
+jumps as `GO *NAME`. The label table's `extra` column is the cumulative
+last source line of each script (global line numbering, 🔶 purpose).
 
 ## Still to reverse
 
-* The script record layout, opcodes and the interpreter; label offsets and
-  the label table's `extra` column.
+* The interpreter: what each command does, its arguments and timing; the
+  empty last argument of `GO`, `CALL` and `SC`.
 * The routine that draws run-length images (modes 0 and 2).
 * `AO_VO.TSD`, `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT`.
 * The names `GD\SAKURA060`/`GD\SAKURA120` (with `_2`, `_3`) the executable

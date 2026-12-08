@@ -150,3 +150,49 @@ fn every_script_unpacks_and_labels_point_inside() {
     let init: Vec<&str> = labels.of_script(0).map(|(name, _)| name).collect();
     assert_eq!(init, ["INIT_WORK", "INITIALIZE"]);
 }
+
+#[test]
+fn every_script_parses_and_labels_sit_on_their_sc_records() {
+    use topcat_tcd3::Script;
+    use topcat_tcd3::script::{Arg, Body, Token};
+
+    let Some(path) = game_file("DATA2.TCD") else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let labels = pack.labels().unwrap().clone();
+    let mut records = 0;
+    let mut sc = 0;
+    for (i, entry) in entries.iter().enumerate() {
+        let code = topcat_tcd3::tct::unpack(&pack.read(entry).unwrap()).unwrap();
+        let script = Script::parse(&code).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+        records += script.records.len();
+        for record in &script.records {
+            assert_ne!(record.keyword(), "?", "{}: {record:?}", entry.name);
+        }
+        // Every label is an SC record whose first argument is the label's
+        // global number.
+        let first = labels.first[i] as usize;
+        for (n, (name, offset)) in labels.of_script(i).enumerate() {
+            let record = script
+                .records
+                .iter()
+                .find(|r| r.offset == offset as usize)
+                .unwrap_or_else(|| panic!("{}: label {name} off a record", entry.name));
+            assert_eq!(record.keyword(), "SC", "{}: {name}", entry.name);
+            let Body::Args(args) = &record.body else {
+                panic!()
+            };
+            assert_eq!(
+                args.first(),
+                Some(&Arg::Expr(vec![Token::Int((first + n) as i32)])),
+                "{}: {name}",
+                entry.name
+            );
+            sc += 1;
+        }
+    }
+    assert_eq!(sc, 695);
+    assert!(records > 100_000);
+}

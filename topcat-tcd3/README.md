@@ -22,11 +22,13 @@ vntools tcd3 list    "<game>/DATA4.TCD" --filter VO\AI
 vntools tcd3 extract "<game>/DATA.TCD"  --output extracted/gd --convert
 vntools tcd3 extract "<game>/DATA2.TCD" --output extracted/txt --convert
 vntools tcd3 extract "<game>/DATA3.TCD" --output extracted/se
+vntools tcd3 disasm  "<game>/DATA2.TCD" --output disasm
 ```
 
 Members are written under one folder per pack directory (`GD/SYS/…`).
 `--convert` turns `.SPD` into PNG and `.TCT` into its unpacked bytecode
-(`.bin`).
+(`.bin`). `disasm` writes one text file per script with labels, command
+names, arguments, expressions and text.
 
 ## Tests
 
