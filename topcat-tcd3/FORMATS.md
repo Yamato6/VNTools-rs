@@ -27,7 +27,7 @@ executable.
 | `DATA2.TCD` | 660 `.TCT` compiled scripts in `TXT\`, and the label table |
 | `DATA3.TCD` | 105 `.OGG` music and effects in `SE\` |
 | `DATA4.TCD` | 8593 `.OGG` voices in `VO\` and 12 subfolders (`VO\AI`, `VO\AMA`, …) |
-| `TITLE.DAT` | opening movie, MPEG-1 program stream (see [Opening movie](#opening-movie-titledat--container)) |
+| `TITLE.DAT` | opening movie, MPEG-1 program stream (see [Opening movie](#opening-movie-titledat-)) |
 | `SAVE\SYSTEM.DAT` | settings, read lines, seen CGs, `SYS` variables (see [Save files](#save-files--layout--some-fields)) |
 | `SAVE\SAVEnnn.DAT` | save slots, written when the player saves |
 
@@ -606,11 +606,13 @@ The state (`State_Snapshot` `0x408690`, `State_Restore` `0x408ac0`):
 +0x28FC  100 × u32    🔶 words from 0x52f100, stored as value − 0x62A93E55 × i
 ```
 
-## Opening movie (`TITLE.DAT`) ✅ container
+## Opening movie (`TITLE.DAT`) ✅
 
-A plain MPEG-1 program stream (`src/movie.rs` walks it; FFmpeg, used as
-an oracle, agrees on the stream values, and gives 184.555 s for the
-container):
+A plain MPEG-1 program stream. The [`mpeg1`](../mpeg1/README.md) crate
+decodes its pictures and sound (`vntools mpeg info|frames|audio`; see
+[its notes](../mpeg1/FORMATS.md)), and `src/movie.rs` summarises it on
+top of that crate. FFmpeg, used as an oracle, agrees on the stream
+values and gives 184.555 s for the container:
 
 | | |
 |---|---|
@@ -676,5 +678,3 @@ leftovers; 🔶 until the system screens are fully reversed.
   slot layout against a real `SAVEnnn.DAT` (none was available).
 * The names `GD\SAKURA060`/`GD\SAKURA120` (with `_2`, `_3`) the executable
   uses are not `.SPD` members; how they are resolved is open.
-* A decoder for `TITLE.DAT` (MPEG-1 video and Layer II audio); only the
-  container is read here.

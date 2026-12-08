@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 indeo.workspace = true
+mpeg1.workspace = true
 overflow-adv2.workspace = true
 overflow-lpp.workspace = true
 topcat-tcd3.workspace = true

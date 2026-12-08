@@ -194,6 +194,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mpeg1"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -297,6 +304,7 @@ name = "topcat-tcd3"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "mpeg1",
  "overflow-adv2",
  "thiserror",
  "vntools-po",
@@ -320,6 +328,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "indeo",
+ "mpeg1",
  "overflow-adv2",
  "overflow-lpp",
  "png",

@@ -20,6 +20,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO), save files |
 | [`topcat-tcd3`](topcat-tcd3/) | TOPCAT (TCD3 packs) | 果てしなく青い、この空の下で…。[完全版] (2009) | `.TCD` packs, images (to PNG), Ogg audio, script disassembler, text export for translation (PO), save files |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
+| [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write |
 
 ## Command line
@@ -43,9 +44,12 @@ vntools tcd3 disasm  "<game>/DATA2.TCD" --output disasm
 vntools tcd3 text export "<game>/DATA2.TCD" --output po --lang es
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
+vntools mpeg info    "<game>/TITLE.DAT"
+vntools mpeg frames  "<game>/TITLE.DAT" --output frames --every 30
+vntools mpeg audio   "<game>/TITLE.DAT" --output title.wav
 ```
 
-Each engine (`adv2`, `lpp`, `tcd3`, and `avi` for movies) is a subcommand;
+Each engine (`adv2`, `lpp`, `tcd3`, and `avi` and `mpeg` for movies) is a subcommand;
 `vntools <engine> --help` lists what it can do.
 
 ## Using a crate from another project
@@ -79,6 +83,7 @@ points at the install; see each crate's README.
 <engine>/          one library crate per engine: readers (and later writers)
   FORMATS.md       reverse-engineering notes for that engine
 indeo/             AVI movies and the Indeo 5 video codec
+mpeg1/             MPEG-1 movies: program streams, video, Layer II sound
 vntools-po/        PO files, the format game translations are exchanged in
 vntools-cli/       the `vntools` command, one subcommand per engine
 ```

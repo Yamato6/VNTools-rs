@@ -10,7 +10,7 @@ Readers for **TOPCAT's engine with `TCD3` packs**, used by
 | Music, effects and voices (`.OGG`) | ✅ plain Ogg Vorbis, extracted as is |
 | Scripts (`.TCT`) | ✅ unpack, parse and disassemble; interpreter documented |
 | Script text | ✅ export to PO for translation, check translations |
-| `TITLE.DAT` | ✅ MPEG-1 container read and described (640×480, Layer II audio); not decoded |
+| `TITLE.DAT` | ✅ MPEG-1 movie (640×480, Layer II audio); decoded by the [`mpeg1`](../mpeg1/README.md) crate (`vntools mpeg`) |
 | `AO_VO.TSD` start-up list | ✅ read and write |
 | `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT` | ✅ read and write; slots not yet checked against a real save |
 

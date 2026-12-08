@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["indeo", "overflow-adv2", "overflow-lpp", "topcat-tcd3", "vntools-cli", "vntools-po"]
+members = ["indeo", "mpeg1", "overflow-adv2", "overflow-lpp", "topcat-tcd3", "vntools-cli", "vntools-po"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ repository = "https://github.com/Yamato6/VNTools-rs"
 
 [workspace.dependencies]
 indeo = { path = "indeo" }
+mpeg1 = { path = "mpeg1" }
 overflow-adv2 = { path = "overflow-adv2" }
 overflow-lpp = { path = "overflow-lpp" }
 topcat-tcd3 = { path = "topcat-tcd3" }
