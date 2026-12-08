@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use topcat_tcd3::script::{Body, Names};
+use topcat_tcd3::text::{self, Translation};
 use topcat_tcd3::{Entry, Kind, Pack, Script, spd, tct};
 
-use crate::adv2::write_png;
+use crate::adv2::{percent, write_png};
 use crate::safe_file_name;
 
 #[derive(Subcommand)]
@@ -51,6 +52,36 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Export the scripts' text for translation, or check a translation.
+    #[command(subcommand)]
+    Text(TextCommand),
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script with the text shown to the player
+    /// (messages, speaker names, choices), ready for translation.
+    Export {
+        /// Path to DATA2.TCD.
+        pack: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO headers (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Overwrite PO files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a folder of translated PO files against the game: stale or
+    /// unknown entries, malformed markup, and progress.
+    Check {
+        /// Path to DATA2.TCD.
+        pack: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -64,6 +95,13 @@ pub fn run(command: Command) -> Result<(), String> {
             convert,
         } => extract(&pack, &output, filter.as_deref(), convert),
         Command::Disasm { pack, output } => disasm(&pack, &output),
+        Command::Text(TextCommand::Export {
+            pack,
+            output,
+            lang,
+            force,
+        }) => text_export(&pack, &output, &lang, force),
+        Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
     }
 }
 
@@ -230,4 +268,58 @@ fn disasm(path: &Path, output: &Path) -> Result<(), String> {
         output.display()
     );
     Ok(())
+}
+
+fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {
+    let (_, scripts) = read_scripts(pack)?;
+    let speakers = text::speaker_names(scripts.iter().map(|(_, s)| s));
+    let catalogs = scripts
+        .iter()
+        .map(|(entry, script)| {
+            let file = output.join(format!("{}.po", text::script_key(&entry.name)));
+            (file, text::export(&entry.name, script, &speakers, lang))
+        })
+        .collect();
+    crate::write_catalogs(output, catalogs, force)
+}
+
+fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
+    let (_, scripts) = read_scripts(pack)?;
+    let speakers = text::speaker_names(scripts.iter().map(|(_, s)| s));
+    let (translation, mut issues) =
+        Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    issues.extend(translation.unknown_scripts(scripts.iter().map(|(e, _)| e.name.as_str())));
+
+    let (mut total, mut translated) = (0, 0);
+    let mut rows = Vec::new();
+    for (entry, script) in &scripts {
+        let (_, progress, found) = translation.apply(&entry.name, script, &speakers);
+        total += progress.total;
+        translated += progress.translated;
+        if progress.translated > 0 {
+            rows.push((text::script_key(&entry.name), progress));
+        }
+        issues.extend(found);
+    }
+    for issue in &issues {
+        eprintln!("{issue}");
+    }
+    for (key, p) in &rows {
+        println!(
+            "{key:<12} {:>5} / {:<5} {:>3}%",
+            p.translated,
+            p.total,
+            percent(p.translated, p.total)
+        );
+    }
+    println!(
+        "translated {translated} of {total} texts ({}%) in {} scripts",
+        percent(translated, total),
+        rows.len()
+    );
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} problems found", issues.len()))
+    }
 }

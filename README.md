@@ -18,7 +18,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 |---|---|---|---|
 | [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | Large PonPon (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler, text export for translation (PO) |
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO) |
-| [`topcat-tcd3`](topcat-tcd3/) | TOPCAT (TCD3 packs) | 果てしなく青い、この空の下で…。[完全版] (2009) | `.TCD` packs, images (to PNG), Ogg audio, scripts (disassembler) |
+| [`topcat-tcd3`](topcat-tcd3/) | TOPCAT (TCD3 packs) | 果てしなく青い、この空の下で…。[完全版] (2009) | `.TCD` packs, images (to PNG), Ogg audio, script disassembler, text export for translation (PO) |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write |
 
@@ -40,6 +40,7 @@ vntools lpp  disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools lpp  text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools tcd3 extract "<game>/DATA.TCD" --output extracted/gd --convert
 vntools tcd3 disasm  "<game>/DATA2.TCD" --output disasm
+vntools tcd3 text export "<game>/DATA2.TCD" --output po --lang es
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 ```

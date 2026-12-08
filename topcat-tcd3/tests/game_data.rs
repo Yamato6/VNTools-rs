@@ -280,3 +280,56 @@ fn every_message_starts_with_a_set_name_speaker() {
     assert_eq!(voiced, 9134);
     assert_eq!(messages, 27517);
 }
+
+#[test]
+fn text_exports_and_an_identity_translation_applies() {
+    use topcat_tcd3::Script;
+    use topcat_tcd3::text::{self, Role, Translation};
+
+    let Some(path) = game_file("DATA2.TCD") else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let scripts: Vec<(String, Script)> = pack
+        .entries()
+        .to_vec()
+        .iter()
+        .map(|entry| {
+            let code = topcat_tcd3::tct::unpack(&pack.read(entry).unwrap()).unwrap();
+            (entry.name.clone(), Script::parse(&code).unwrap())
+        })
+        .collect();
+    let speakers = text::speaker_names(scripts.iter().map(|(_, s)| s));
+
+    let mut roles: BTreeMap<Role, usize> = BTreeMap::new();
+    let mut messages = 0;
+    let mut translation = Translation::new();
+    for (name, script) in &scripts {
+        messages += text::messages(script, &speakers).len();
+        let mut catalog = text::export(name, script, &speakers, "es");
+        for m in &mut catalog.messages {
+            // The markup reads back to the same text.
+            let lines = text::parse_markup(&m.id).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(text::lines_to_markup(&lines), m.id, "{name}");
+            m.string = m.id.clone();
+        }
+        assert!(translation.add_catalog(name, &catalog).is_empty());
+        for entry in text::analyze(script, &speakers) {
+            *roles.entry(entry.role).or_default() += 1;
+        }
+    }
+    assert_eq!(messages, 27517);
+    assert_eq!(roles[&Role::Speaker], 93);
+    assert_eq!(roles[&Role::Choice], 301);
+    assert!(roles[&Role::Dialogue] > 27000, "{roles:?}");
+
+    let (mut total, mut translated) = (0, 0);
+    for (name, script) in &scripts {
+        let (applied, progress, issues) = translation.apply(name, script, &speakers);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(applied.texts.len(), progress.total);
+        total += progress.total;
+        translated += progress.translated;
+    }
+    assert_eq!(total, translated);
+}

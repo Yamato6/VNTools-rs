@@ -299,6 +299,7 @@ dependencies = [
  "encoding_rs",
  "overflow-adv2",
  "thiserror",
+ "vntools-po",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ pub mod pack;
 pub mod script;
 pub mod spd;
 pub mod tct;
+pub mod text;
 
 pub use pack::{Entry, Kind, Labels, Pack, PackError};
 pub use script::{Script, ScriptError};

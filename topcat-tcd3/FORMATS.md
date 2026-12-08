@@ -295,9 +295,11 @@ message buffer (0x800 bytes; inline commands become `'I' code args`) and
 * A text record whose first chunk is a `SET_NAME` name (`ＭＥＳ` for
   narration) starts a message; the name's colours are applied. The message
   runs over the following text records (one per source line) up to the next
-  name record or the first record that is not text. Text after `@LF` or
-  `END` without a new name is an error. If the last chunk is not
-  `@CR`/`@LF`, the engine appends `END`.
+  name record or the first record that is not text. Text right after
+  `@LF` or `END` is an error; another command in between (one message has
+  `@LF`, then `@CR`, then text) makes it a page break inside the message.
+  Repeated `@LF`s fold into one. If the last chunk is not `@CR`/`@LF`, the
+  engine appends `END`.
 * In the game every name record holds the name alone, every run of text
   starts with one, and there are 27517 messages over 93 names
   (`tests/game_data.rs`).

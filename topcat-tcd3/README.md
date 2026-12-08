@@ -8,7 +8,8 @@ Readers for **TOPCAT's engine with `TCD3` packs**, used by
 | `.TCD` packs (`DATA`, `DATA2`, `DATA3`, `DATA4`) | ✅ read, list, extract |
 | Images (`.SPD`) | ✅ decode all four methods, export to PNG |
 | Music, effects and voices (`.OGG`) | ✅ plain Ogg Vorbis, extracted as is |
-| Scripts (`.TCT`) | ✅ unpack to bytecode; label table read; bytecode not yet decoded |
+| Scripts (`.TCT`) | ✅ unpack, parse and disassemble; interpreter documented |
+| Script text | ✅ export to PO for translation, check translations |
 | `TITLE.DAT` | MPEG-1 movie, identified only |
 | `AO_VO.TSD`, saves | not yet decoded |
 
@@ -23,12 +24,56 @@ vntools tcd3 extract "<game>/DATA.TCD"  --output extracted/gd --convert
 vntools tcd3 extract "<game>/DATA2.TCD" --output extracted/txt --convert
 vntools tcd3 extract "<game>/DATA3.TCD" --output extracted/se
 vntools tcd3 disasm  "<game>/DATA2.TCD" --output disasm
+vntools tcd3 text export "<game>/DATA2.TCD" --output po --lang es
+vntools tcd3 text check  "<game>/DATA2.TCD" po
 ```
 
 Members are written under one folder per pack directory (`GD/SYS/…`).
 `--convert` turns `.SPD` into PNG and `.TCT` into its unpacked bytecode
 (`.bin`). `disasm` writes one text file per script with labels, command
-names, arguments, expressions and text.
+names, arguments, expressions and text; each line starts with the record's
+offset in hex, then its source line number.
+
+## Translating
+
+Translations are PO files for
+[VNRevival](https://github.com/Yamato6/VNRevival), which applies them
+when it loads a script, so they can use any character, not only
+Shift-JIS. They are never written back into `DATA2.TCD`.
+
+1. Export the text: `vntools tcd3 text export "<game>/DATA2.TCD" --output
+   po --lang es`. This writes one `<script>.po` per script that has text
+   (645 files, 27 911 texts: 27 517 messages, 93 speaker names, 301
+   choices). It refuses to overwrite existing files unless given `--force`.
+2. Translate the `msgstr` of each message with any PO editor (Poedit,
+   Lokalize, Weblate, Crowdin, OmegaT) or a text editor. Above each
+   message, the editor shows its role (`dialogue`, `speaker` or `choice`)
+   and, for dialogue, who says it (`speaker: 悠夏`, `ＭＥＳ` for narration)
+   and its voice file.
+3. Check the folder: `vntools tcd3 text check "<game>/DATA2.TCD" po`. It
+   prints the progress of each script and the problems it finds.
+
+Rules:
+
+* A message is its lines joined with line breaks. The original breaks
+  lines by hand (about 17 full-width characters in the side window, 28 in
+  the wide `EVENT` window); break the translation where it should break.
+* `[reading,text]` is ruby (the reading drawn small above the text) and
+  `[text]` puts emphasis dots on the text; both may be kept or dropped.
+* `@CR` breaks the line and may be kept, moved or dropped; `@FS(n)` …
+  `@FSE` changes the font size. The voice (`@TALK`) and the final `@LF`
+  (click, new page) are not in the text: they are kept from the original.
+  `@LF` inside a message needs a command after it (`@LF@CR`).
+* Write a literal `[`, `]`, `@` or `\` as `\[`, `\]`, `\@`, `\\` (and `,`
+  inside brackets as `\,`).
+* Leave `msgctxt` and `msgid` unchanged: `msgctxt` says where the text
+  goes (`s1-r0-01-a:000070` is the record at offset `0x70` of
+  `TXT\S1-R0-01-A`, as `disasm` prints it) and `msgid` lets the checker
+  notice a translation made for another version of the game.
+* Speaker names live in `init.po`; translate them there once. Each name
+  also has a `★` variant to translate the same way.
+* Empty and *fuzzy* (needs review) translations are not used; the game
+  shows the original text for them.
 
 ## Tests
 
@@ -38,4 +83,5 @@ TCD3_GAME_DIR="D:/Games/AO_VO" cargo test -p topcat-tcd3
 
 Without `TCD3_GAME_DIR` the game-data tests are skipped. With it they open
 the four packs, check the counts, directories and member tiling, decode
-every image and unpack every script.
+every image, parse every script, check the message structure and export
+the text, applying an identity translation.
