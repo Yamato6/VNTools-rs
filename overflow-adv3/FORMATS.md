@@ -120,11 +120,38 @@ object:
 So `w` and `h` are confirmed as the sprite's size. `x` and `y` are confirmed
 against the pixels only for the `.anm` cases above.
 
-### `.snw` (3 files) ❓
+### `.snw` (3 files) ✅ decoded, 🟡 first word
 
-`SLINE01.SNW` (2 492 bytes): `u32 6`, `u32 0`, `u32 620`, then `u32 405`
-repeated, which looks like a per-row table. Not decoded yet. Names suggest
-scrolling line effects. Needs Ghidra.
+The falling-line effect on the logo and credit screens (`sline01`–`sline03`,
+2 492 bytes each, members of `GRAPHIC.DAT`, read as the decompressed data,
+not `--raw`).
+
+| Offset | Field |
+|---|---|
+| 0 | `6` in all three. Meaning ❓ |
+| 4 | `0` in all three |
+| 8 | `620`: number of rows |
+| 12 | `u32` per row (620 entries): horizontal position of the line in that row |
+
+The values are between 395 and 405, so the line sways about 5 px either side
+of the centre. `overflow_adv3::snw::Snw` reads this; `tests/snw.rs` checks the
+three files against the game.
+
+How the engine uses it (`OF_ADV3.EXE`):
+
+* `FUN_0043d013` builds one effect object (0x1c bytes per object, in the
+  arrays at `DAT_006e3478` for the logo and `DAT_00bb2be0` for the credits).
+  It picks `sline` by `rand() % 10` through a 10-entry table: `sline01` 4
+  times, `sline02` 3 times, `sline03` 3 times. Word 0 is `rand() & 1` (kind 0 or 1),
+  which also picks the `snow09.chd` or `snow11.chd` sprite. Word 2 is
+  `rand() % 800 − 400`, the object's horizontal offset.
+* `FUN_0043d155` draws one row per frame. For row `r`, `x = word2 + column[r]`,
+  then −4 and `y = r − 14` for kind 0, or −5 and `y = r − 15` for kind 1. The
+  row is drawn with `FUN_004226ae` only if `x < 800` and `y < 600`. It stops
+  at row 620, which is the word at offset 8.
+* Each object restarts when it finishes (`FUN_0043cfbe` then `FUN_0043d013`).
+
+Not known: the meaning of the first header word (6).
 
 ## Audio ✅ container and decoders, 🟡 quality
 
