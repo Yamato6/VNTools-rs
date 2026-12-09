@@ -45,6 +45,22 @@ pub fn decode_img(data: &[u8]) -> Result<Image, ImageError> {
 /// is the whole screen, with the sprite's transparent surroundings; cropping
 /// to the sprite's rectangle waits on the header fields.
 pub fn decode_sprite(data: &[u8]) -> Result<Image, ImageError> {
-    word(data, 0)?;
+    if data.len() < SPRITE_HEADER {
+        return Err(ImageError::Truncated("sprite header"));
+    }
     image::decode_char(&data[SPRITE_HEADER..], SCREEN.0, SCREEN.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Found by fuzzing: a sprite shorter than its header used to panic
+    /// when sliced.
+    #[test]
+    fn short_sprites_are_errors_not_panics() {
+        for len in 0..SPRITE_HEADER {
+            assert!(decode_sprite(&vec![1u8; len]).is_err(), "{len} bytes");
+        }
+    }
 }
