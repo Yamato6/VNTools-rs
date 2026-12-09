@@ -188,3 +188,50 @@ fn snow_radish_string_table_is_read_from_the_script() {
     assert_eq!(script.string(1), Some(&b"1"[..]));
     assert_eq!(script.string(519), None);
 }
+
+/// The function table entries of the 33 scripts, checked against the layout
+/// in `FORMATS.md`: `entry - 1` is a `begin` marker, `end - 1` is an `end`
+/// marker, the global function numbers are unique, and the function table
+/// starts at the next multiple of four after the last string.
+#[test]
+fn snow_radish_function_entries_are_bracketed_by_markers() {
+    let Some(dir) = std::env::var_os("ADV3_GAME_DIR") else {
+        return;
+    };
+    let path = PathBuf::from(dir).join("PACK").join("SCRIPT.DAT");
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+
+    let mut numbers = std::collections::BTreeSet::new();
+    let mut functions = 0usize;
+    for entry in &entries {
+        let data = pack.read(entry).unwrap();
+        let script = Script::parse(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+
+        // The string count at offset 4 gives the records, and the strings
+        // follow them without gaps. The table starts at the next multiple of four.
+        let count = u16::from_le_bytes([data[4], data[5]]) as usize;
+        let table = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+        assert_eq!(script.strings.len(), count, "{}: string count", entry.name);
+        let strings_end = (0..count)
+            .map(|i| {
+                let at = 6 + 6 * i;
+                let off = u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+                let len = u16::from_le_bytes([data[at + 4], data[at + 5]]) as u32;
+                (off + len) as usize
+            })
+            .max()
+            .unwrap_or(6 + 6 * count);
+        assert_eq!(table, (strings_end + 3) & !3, "{}: table offset", entry.name);
+
+        for f in &script.functions {
+            functions += 1;
+            assert!(numbers.insert(f.number), "{}: function {} repeated", entry.name, f.number);
+            let entry_op = script.instructions[f.entry as usize - 1] >> 24;
+            let end_op = script.instructions[f.end as usize - 1] >> 24;
+            assert_eq!(entry_op, 0x07, "{}: function {} entry", entry.name, f.number);
+            assert_eq!(end_op, 0x08, "{}: function {} end", entry.name, f.number);
+        }
+    }
+    assert_eq!(functions, 39);
+}

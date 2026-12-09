@@ -181,7 +181,21 @@ where the table offset is a **u32**. ADV2's `u16` reading fails on `srvtmr.obj`.
 | 4 | `u16` string count (519 in `main.obj`, 4288 in `srvtmr.obj`) |
 | 6 | `count` records of `u32` offset + `u16` length (the length includes the NUL) |
 | after the records | the strings: Shift-JIS, NUL-terminated, contiguous, before the function table |
-| table offset | `u32` table size, then 8-byte functions |
+| table offset | `u32` table size, then 8-byte functions. The table starts at the next multiple of four after the last string (0–3 bytes of padding, checked in all 33 scripts) |
+
+Function entry (8 bytes, from the table offset + 4):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | `u8` | Function number: global, unique across the scripts (39 functions, numbers 0–113). `usr` uses it |
+| 1 | `u8` | Always 0 in all 39 functions. The loader does not read it. Meaning ❓ |
+| 2 | `i16` | `params`: values 0–5. Meaning ❓, see below |
+| 4 | `u16` | `entry`: instruction index. The instruction before it is `begin` (`07`) in all 39 |
+| 6 | `u16` | `end`: one past the last instruction. The instruction at `end − 1` is `end` (`08`) in all 39 |
+
+Checked by `snow_radish_function_entries_are_bracketed_by_markers`
+(`tests/scripts.rs`). The `u16` at offset 4 is the string record count: the
+records are contiguous from `6 + 6 n` in all 33 scripts (`srvetc.obj` has 0).
 | then | the `u32` instructions |
 | last 4 bytes | `u16` script id, `u16` version (3) |
 
@@ -654,12 +668,17 @@ uses it as the offset of the function table:
 
 ```
 u32  table_offset    function table; code starts at table_offset + table_size
-u16  field           at offset 4; not a pool count (519 in main.obj, 4288 in srvtmr.obj)
+u16  string_count    at offset 4: the string records (see File layout)
 ...
 u32  table_size      at table_offset; 4 + 8 × functions
-function × n        8 bytes: u8 number at +0, u8 at +1 (group?), i16 params at +2, entry u16 at +4 (bytes 4–7 of the record), end u16 at +6
+function × n        8 bytes: u8 number at +0, u8 at +1 (not read by the loader), i16 params at +2, entry u16 at +4, end u16 at +6
 ...  code           instructions, then u16 id at end−4 and u16 version at end−2
 ```
+
+The loader's per-function loop (`FUN_0040438c`) stores, for each function number
+`N`, a 0x2a-byte slot at `DAT_004789a4 + N × 0x2a`: a flag of 1, then the
+`params`, `entry` and `end` fields, then a copy of the loader state. Reading
+`+1` does not appear in this loop.
 
 The optional `STACKFile:` 32-byte header is skipped when the file is longer
 than 32 bytes and starts with that tag (same as ADV2).
@@ -667,9 +686,9 @@ than 32 bytes and starts with that tag (same as ADV2).
 Consequence: ADV2's `Script::parse` reads `pool_end` as `u16` at offset 0 and
 `pool_count` at offset 2. In `srvtmr.obj` that gives a bogus table offset of
 0x2d04; the real one is 0x12d04 (table size 4, no functions). `main.obj` only
-matches because its high halfword is zero. ❓ The meaning of the `u16` at 4
-and whether the "pool" of ADV2 exists in ADV3 is still open; no pool-reading
-code appears in this loader.
+matches because its high halfword is zero. The `u16` at 4 is the string count
+(see File layout). No pool-reading code appears in this loader, so ADV2's pool
+does not exist in ADV3 scripts.
 
 ### Sprite drawing 🟡
 
@@ -710,8 +729,10 @@ ADV2 prints.
 ### Open
 
 1. (Resolved: the sprite dispatcher is `FUN_004226ae`, see above.) The meaning of `x` and `y` for sprites that are not animation frames.
-2. The `.obj` function-table entry layout in full, and the instruction
-   encoding (ADV2 notes apply only if unchanged).
+2. (Resolved 2026-12-09 for the table: entry fields, padding and string count,
+   checked against the 33 scripts.) Still open: the meaning of the byte at +1
+   (always 0) and of `params` (0–5). The stack slots used in function bodies
+   (modes `42`/`44`, top-relative) do not settle `params` by themselves.
 3. Resolved (2026-12-09): the `sys` table is named and verified, all 82 entries.
    See `sys` handlers.
 
