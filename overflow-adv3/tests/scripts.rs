@@ -47,3 +47,144 @@ fn snow_radish_main_script_matches_its_layout() {
     assert_eq!(script.instructions.len(), (data.len() - 0x2b78 - 4 - 4) / 4);
     assert_eq!(script.instructions.len(), 4978);
 }
+
+/// Every instruction of every script decodes to an operation and an operand
+/// the engine knows, every `sys` id has a name, and every jump and `usr`
+/// call lands on something that exists.
+#[test]
+fn snow_radish_instructions_decode_to_known_operations() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use overflow_adv3::script::{Opcode, Operand, sys_name};
+
+    let Some(dir) = std::env::var_os("ADV3_GAME_DIR") else {
+        return;
+    };
+    let path = PathBuf::from(dir).join("PACK").join("SCRIPT.DAT");
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+
+    let mut scripts = Vec::new();
+    for entry in &entries {
+        let data = pack.read(entry).unwrap();
+        scripts.push((entry.name.clone(), Script::parse(&data).unwrap()));
+    }
+
+    let exported: BTreeSet<u8> = scripts
+        .iter()
+        .flat_map(|(_, s)| s.functions.iter().map(|f| f.number))
+        .collect();
+    let mut opcodes: BTreeMap<u8, usize> = BTreeMap::new();
+    let mut modes: BTreeMap<u8, usize> = BTreeMap::new();
+    let mut sys_ids: BTreeMap<u8, usize> = BTreeMap::new();
+    let mut unknown_sys = BTreeSet::new();
+    let mut bad = Vec::new();
+    for (name, script) in &scripts {
+        let code = script.decoded();
+        for (pc, ins) in code.iter().enumerate() {
+            *opcodes.entry(ins.opcode).or_default() += 1;
+            *modes.entry(ins.mode).or_default() += 1;
+            if ins.op().is_none() {
+                bad.push(format!("{name}:{pc} opcode {:02x}", ins.opcode));
+                continue;
+            }
+            match ins.operand() {
+                Operand::Unknown { mode, value } => {
+                    bad.push(format!("{name}:{pc} operand {mode:02x} {value:04x}"));
+                }
+                Operand::Pair(id, _) if ins.op() == Some(Opcode::Sys) => {
+                    *sys_ids.entry(id).or_default() += 1;
+                    if sys_name(id).is_none() {
+                        unknown_sys.insert(id);
+                    }
+                }
+                Operand::High(n) if ins.op() == Some(Opcode::Usr) && !exported.contains(&n) => {
+                    bad.push(format!("{name}:{pc} usr {n} not exported"));
+                }
+                Operand::String(n) | Operand::Expression(n)
+                    if usize::from(n) >= script.strings.len() =>
+                {
+                    bad.push(format!("{name}:{pc} string {n} past the table"));
+                }
+                _ => {}
+            }
+            // One past the last instruction is the trailer, read as halt.
+            if let Some(target) = ins.jump_target(pc).filter(|&t| t > code.len()) {
+                bad.push(format!("{name}:{pc} jump to {target} past the code"));
+            }
+        }
+    }
+    eprintln!("opcodes {opcodes:02x?}");
+    eprintln!("modes {modes:02x?}");
+    eprintln!("sys ids used {sys_ids:02x?}");
+    assert!(
+        unknown_sys.is_empty(),
+        "sys ids without a name: {unknown_sys:02x?}"
+    );
+    assert!(
+        bad.is_empty(),
+        "{} problems: {:?}",
+        bad.len(),
+        &bad[..bad.len().min(20)]
+    );
+}
+
+/// Each function's entry is the instruction after its `begin` marker, and
+/// the code ends with the trailer, which reads as `halt`.
+#[test]
+fn snow_radish_function_entries_follow_begin_and_trailer_halts() {
+    use overflow_adv3::script::Opcode;
+
+    let Some(dir) = std::env::var_os("ADV3_GAME_DIR") else {
+        return;
+    };
+    let path = PathBuf::from(dir).join("PACK").join("SCRIPT.DAT");
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut total = 0usize;
+    for entry in &entries {
+        let data = pack.read(entry).unwrap();
+        let script = Script::parse(&data).unwrap();
+        let code = script.decoded();
+        for f in &script.functions {
+            total += 1;
+            let at = usize::from(f.entry);
+            assert!(at > 0, "{}: entry at 0 has no begin marker", entry.name);
+            assert_eq!(
+                code[at - 1].op(),
+                Some(Opcode::Begin),
+                "{}: entry {at} is not after a begin",
+                entry.name
+            );
+            assert!(
+                usize::from(f.end) <= code.len(),
+                "{}: end past the code",
+                entry.name
+            );
+        }
+        // The trailer is the u32 after the code: id, then version. Its top
+        // byte is the version's high byte, 0, so the engine reads halt.
+        let tail = data.len() - 2;
+        assert_eq!(data[tail + 1], 0, "{}: trailer top byte", entry.name);
+    }
+    eprintln!("functions {total}");
+    assert!(total > 0);
+}
+
+/// The string table lives in the script itself: `main.obj` has 519 entries
+/// from offset 6, and the first two are "はい" and "1".
+#[test]
+fn snow_radish_string_table_is_read_from_the_script() {
+    let Some(dir) = std::env::var_os("ADV3_GAME_DIR") else {
+        return;
+    };
+    let path = PathBuf::from(dir).join("PACK").join("SCRIPT.DAT");
+    let mut pack = Pack::open(&path).unwrap();
+    let entry = pack.find("main.obj").unwrap().clone();
+    let data = pack.read(&entry).unwrap();
+    let script = Script::parse(&data).unwrap();
+    assert_eq!(script.strings.len(), 519);
+    assert_eq!(script.text(0).as_deref(), Some("はい"));
+    assert_eq!(script.string(1), Some(&b"1"[..]));
+    assert_eq!(script.string(519), None);
+}

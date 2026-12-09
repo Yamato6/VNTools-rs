@@ -139,16 +139,149 @@ scrolling line effects. Needs Ghidra.
   The effects may be noise-like, as in Pure Mail, but that is not verified by
   ear. Treat them as unconfirmed until someone listens to them.
 
-## Scripts (`.obj`) ✅ layout, 🟡 meaning of the fields
+## Scripts (`.obj`) ✅ layout, string table and instruction set, 🟡 meaning of the fields
 
 `overflow_adv3::script::Script::parse` reads all 33 scripts (`tests/scripts.rs`):
 version 3 in every file, 39 functions and 109 532 instructions in total.
 The layout follows the loader in `OF_ADV3.EXE` (see Ghidra findings below),
 where the table offset is a **u32**. ADV2's `u16` reading fails on `srvtmr.obj`.
 
-Still open: the `u16` at offset 4 (519 in `main.obj`, 4288 in `srvtmr.obj`),
-and the instruction set (the ADV2 opcodes are not checked against these files).
-The `sys` handler ids that the instructions call are named in `sys` handlers.
+### File layout ✅
+
+| Offset | Field |
+|---|---|
+| 0 | `u32` function table offset |
+| 4 | `u16` string count (519 in `main.obj`, 4288 in `srvtmr.obj`) |
+| 6 | `count` records of `u32` offset + `u16` length (the length includes the NUL) |
+| after the records | the strings: Shift-JIS, NUL-terminated, contiguous, before the function table |
+| table offset | `u32` table size, then 8-byte functions |
+| then | the `u32` instructions |
+| last 4 bytes | `u16` script id, `u16` version (3) |
+
+The string table is the script's own: the loader (`script_string_table_get`,
+`FUN_0040429a`) finds the script's `.obj` by id (`FUN_0041cf7e` matches the
+pack entry's `u16` id), then takes the string offset from record `n`, at byte
+`6 + 6 n`. The offsets are from the start of the file. The `.obj` data is the only table:
+no other member of the four packs has an id.
+
+Offsets, lengths and the NUL are checked for every string of the 33 scripts
+by `Script::parse`.
+
+Still open: the meaning of most script variables (see Script variables below).
+
+### Script VM (`FUN_00404694`) ✅
+
+The runner is `FUN_00436500`, which calls the VM once per instruction. Each
+instruction word is `opcode << 24 | mode << 16 | value`. The VM has an
+**accumulator** (`DAT_0047b7b4`): the value, a kind in bits 16–19 (0 number,
+1 variable reference, 2 string) and the string table id in bits 20–31. That is
+the form the `sys` arguments take (see `sys` handlers).
+
+| Op | Mnemonic | Effect |
+|---|---|---|
+| `00` | `halt` | Ends the script; the runner returns to the engine |
+| `01` | `jmp` | Jump by the mode operand (`10` forward, `11` backward) |
+| `02` / `03` | `jt` / `jf` | Jump if the accumulator is non-zero / zero |
+| `04` | `ret` | Returns from a `usr` call |
+| `05` | `sys` | Calls `sys` handler `value` high byte with `value` low byte arguments |
+| `06` | `usr` | Calls script function `n` (the function table, global numbers) |
+| `07` / `08` | `begin` / `end` | No-ops: the dispatcher has no case for them. They bracket each function |
+| `09` | `text` | Appends the accumulator to the text log, if it is a string |
+| `0a` | `cleartext` | Clears the text log |
+| `10` | `store` | Stores the accumulator in the variable the operand names |
+| `11` | `load` | Loads the operand into the accumulator |
+| `20` | `push` | Pushes the accumulator (8-byte entries, up to 0x10000) |
+| `21` | `pop n` | Removes `n` entries; the last one becomes the accumulator |
+
+Operand modes (bits 16–23):
+
+| Mode | Operand | Meaning |
+|---|---|---|
+| `00` / `01` | `0` / `1` | Constants |
+| `02` | high byte | Used by `usr` |
+| `03` | `#n` | The 16-bit value |
+| `04` | `id, argc` | `sys` handler id (high byte) and argument count (low byte) |
+| `05` | `expr[n]` | String table entry `n` is an expression, evaluated by `FUN_004051e3` (see Expressions below) |
+| `10` / `11` | `+n` / `-n` | Relative jump from the next instruction |
+| `20` | `g[slot]` / `vN[slot]` | Variable. Bits 12–15 are the class; class `5` is the saved global (`SAVEFL.SAV`). Classes 6 and up are an engine error |
+| `40`–`45` | `stack[±n]` | Stack slot: even modes count down from the top (`n` = 1 is the top), odd modes count up from the base |
+| `80` | `str[n]` | String table entry `n` of the script's id (`script_string_table_get`) |
+
+The string table is the script's own, see File layout above.
+
+### Expressions (mode `05`) ✅ grammar and operators, 🟡 runtime not checked
+
+An expression is a string of space-separated tokens in **reverse Polish
+order**, evaluated by `FUN_004051e3` from left to right. `FUN_00412d5e`
+cuts each token at the next space. A token that is an operator pops two
+values and pushes the result. Any other token pushes a value. At the end the
+stack must hold exactly one value, which is the result. Examples from the
+scripts: `$12489 1 ==` is `variable 12489 == 1`; `V N == V N == &&` is
+`(V == N) && (V == N)`.
+
+Tokens that are values (`FUN_004058f4`):
+
+| Token | Value |
+|---|---|
+| `$N` | the variable with operand `N` (decimal), `vm_operand_get`. Only the low 16 bits are used |
+| `\xFF I n` | the low 16 bits of stack entry `n` from the top (`n` = 1 is the top, `FUN_00404fee`) |
+| `\xFF F n` | the variable whose operand is the low 16 bits of stack entry `n` |
+| `\xFF S` | not supported: error 10 |
+| `@` | the absolute value of the engine's random number, `FUN_00412284` (below) |
+| anything else | a decimal number read like C's `atoi` (`FUN_00443697`): optional sign, digits, then stop |
+
+Random: `FUN_00412284` is a linear congruential step on a global 32-bit
+state, `seed = seed * 0x41c64e6d + 0x3039`. The result is
+`(seed + (seed < 0 ? 0xFFFF : 0)) >> 16`, keeping bits 0–14 and bit 31, read
+as a 16-bit signed value. `@` takes its absolute value. The first seed is not
+known; the crate takes it from the VM.
+
+Errors do not stop the script. The engine prints `ERROR n` and uses 0:
+division by zero is error 8, modulo by zero error 9, a stack reference past
+the stack is error 5. A missing operand, a `(` or `)` (error 7), and a result
+with other than one value are not recoverable: the string is malformed.
+
+The operator table is read from the EXE's strings at `0x44d574`–`0x44d5b6`,
+and the `switch` in `FUN_004051e3` uses these indices:
+
+| Index | Token | Operation |
+|---|---|---|
+| 1–5 | `*` `/` `%` `+` `-` | multiply, divide, modulo, add, subtract (`/` and `%` by 0 give 0 and set error 8/9) |
+| 6–9 | `>>` `<<` `>>>` `<<<` | arithmetic shift right, shift left, rotate right, rotate left |
+| 10–15 | `>` `<` `>=` `<=` `==` `!=` | comparisons, 1 or 0 |
+| 16–18 | `&` `^` `\|` | bitwise and, xor, or |
+| 19–20 | `&&` `\|\|` | logical and, or |
+| 21–22 | `(` `)` | not supported: the engine sets error 7 |
+
+Checked on the 33 scripts: all 2 349 expression references are well-formed
+(`tests/expressions.rs`) with a stub machine. They do not run in the game
+here, so the values they produce are not checked against the engine yet.
+`overflow_adv3::expr::evaluate` implements this section; the VM supplies the
+variables, the stack and the random seed through `expr::Machine`.
+
+Other rules, confirmed on the 33 scripts:
+
+* `sys` reads its arguments from the stack without removing them. The script
+  removes them with `pop n` after the call (`main.obj`: `load #1`, `push`,
+  `sys 0x1e store_scene_value, 1`, `pop #1`).
+* A function's entry is the instruction **after** its `begin` marker.
+* A jump may land on the instruction count, one past the last instruction.
+  That is the trailer, whose top byte is 0, so it reads as `halt`. Two
+  scripts jump there (`lib.obj` at 3740, `sub.obj` at 57).
+* Every instruction in the shipped scripts decodes to a known opcode and
+  operand, and every `sys` id they call has a name.
+
+`overflow_adv3::script::disassemble` prints a listing. For example:
+
+```text
+0023  sys       0x03 transition_if_state1, 0
+0024  load      #255
+0025  push
+```
+
+Opcodes `00`–`21` and the mode numbers match OverflowADV2's (see
+`overflow-adv2/FORMATS.md`), but the VM is a different program. Do not
+reuse ADV2's VM code for ADV3 without checking it against this section.
 
 ## Savegames ✅ sizes and load/save paths, ❓ contents
 
@@ -449,10 +582,11 @@ Screen:
 ## Ghidra findings (`OF_ADV3.EXE`, 2026-12-09)
 
 Functions are named by Ghidra (`FUN_xxxxxxxx`); addresses are from the
-loaded EXE (image base 0x400000). The renames made so far (`sys_*`, `main_wndproc`,
-`scene_snapshot_*`, `engine_startup_init`, and the others in `sys` handlers) are
-in the open Ghidra project for `OF_ADV3.EXE`. They are not yet in the repo as a
-script like `re/ghidra/Tcd3NameFunctions.java`.
+loaded EXE (image base 0x400000). The renames (`sys_*`, `main_wndproc`,
+`scene_snapshot_*`, `engine_startup_init`, and the others) are in
+[`re/ghidra/Adv3NameFunctions.java`](../re/ghidra/Adv3NameFunctions.java), which
+names 188 functions when run from Ghidra's Script Manager. Library symbols
+(imports and the C runtime) are not included.
 
 ### Script loader (`FUN_0040438c`) ✅
 

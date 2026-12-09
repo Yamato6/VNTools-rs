@@ -6,6 +6,7 @@
 //! [`overflow_adv2::Pack`]. Formats that differ are added here, with notes in
 //! `FORMATS.md`.
 
+pub mod expr;
 pub mod graphic;
 pub mod save;
 pub mod script;
