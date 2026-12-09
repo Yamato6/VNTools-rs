@@ -285,3 +285,44 @@ fn snow_radish_usr_pushes_match_function_params() {
     }
     assert_eq!(calls, 3780);
 }
+
+/// The flag slots the 33 scripts touch (`FORMATS.md`, "Who uses which slot"):
+/// written by `load`/`store` operands of class 5, and read by `$N` operands
+/// inside expression strings (`N` is the decimal operand, class 5 = 20480+slot).
+#[test]
+fn snow_radish_flag_slots_used_by_scripts() {
+    let Some(dir) = std::env::var_os("ADV3_GAME_DIR") else {
+        return;
+    };
+    let path = PathBuf::from(dir).join("PACK").join("SCRIPT.DAT");
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+
+    let mut stored = std::collections::BTreeSet::new();
+    let mut in_expressions = std::collections::BTreeSet::new();
+    for entry in &entries {
+        let data = pack.read(entry).unwrap();
+        let script = Script::parse(&data).unwrap();
+        for &w in &script.instructions {
+            let (op, mode, value) = (w >> 24, (w >> 16) & 0xff, w & 0xffff);
+            if op == 0x10 && mode == 0x20 && value >> 12 == 5 {
+                stored.insert(value & 0xfff);
+            }
+        }
+        for i in 0..script.strings.len() as u16 {
+            let text = script.text(i).unwrap_or_default();
+            for token in text.split_whitespace() {
+                if let Some(n) = token.strip_prefix('$').and_then(|t| t.parse::<u32>().ok()) {
+                    if (20480..24576).contains(&n) {
+                        in_expressions.insert(n - 20480);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(stored.into_iter().collect::<Vec<_>>(), vec![203, 209, 210, 211]);
+    assert_eq!(
+        in_expressions.into_iter().collect::<Vec<_>>(),
+        vec![2, 7, 33, 42, 44, 45, 47, 48, 209, 210, 211]
+    );
+}

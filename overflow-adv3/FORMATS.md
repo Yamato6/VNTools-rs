@@ -148,11 +148,14 @@ Animation track (`.anm`, words 19–24, verified by `anm_track` and
 the only exceptions. `FUN_0040b972` draws the object at `x + x0`, `y + y0`
 with size `w × h`.
 
-What remains open for `.chd` headers: the 112 files with `x + w = 800` and the
-64 with `y + h = 600` do not make one rule over the 248 files, so the
-header rectangle is not a screen bounding box. The `.anm` pixel check above
-(354 of 400 bottom-edge) is a metadata question now, not a rendering one, and
-it does not change what the engine draws.
+`.chd` headers (checked by `snow_radish_chd_header_is_the_visible_box`, 2026-12-09):
+the header is the bounding box of the visible pixels. `x` is the left edge and
+`w`, `h` the size. `y` is the top edge in 125 files and the bottom edge in 102;
+no file-name or format rule decides which, and the engine never reads `y`. 14
+full-screen overlays (`cgmL`, `cgmR`) have `(0, 0, 800, 600)`, which is the screen,
+not a box. Six `STHTK` files and one `MAP_H` file fit neither rule (`x` is not
+the left edge of the pixels). So the rule only matters to tools that crop
+sprites, and it is not needed to render.
 
 ### `.snw` (3 files) ✅ decoded, 🟡 first word
 
@@ -396,8 +399,9 @@ Checked 2026-12-09 (disassembly of the 33 scripts):
   or stack values: a value from the stack, `0`, a string index (`0xf9`, `0x11b`,
   `0x13d`), and then `800`, `600`, `24`, `10`, `1`, `12`. The three strings are
   `$12524 36 >=`, `I2 0 ==` and `I2 4 ==`. They read like variable-condition
-  labels, not dialogue, so they are not exported. Which string table the stack
-  value names was not traced, so this is 🟡.
+  labels, not dialogue, so they are not exported. They are in function 85,
+  which no `usr` in the 33 scripts calls, and `call_script` (`sys 1c`) loads
+  scripts by name only. So these calls are not reached in this install.
 
 So the story text in the scripts is the `text` log plus the `sys` handlers above.
 Nothing else in these scripts carries player-visible text.
@@ -482,9 +486,29 @@ Slots inside the block that are known:
   from these flags. Its names are in the table at `0x44d8e0`, 0x118 bytes per
   row, comma-separated per column. So the gallery state is saved here.
 
-Slots `0`–`0x215`: general script variables. Their meaning is not mapped yet;
-the next step is the script handlers that read operands of class `5` (the
-callers of `FUN_00405095`).
+Who uses which slot (2026-12-09). Scripts reach the block in two ways: the
+`load`/`store` operands (mode `20`, class 5) and `$N` operands inside expression
+strings (`$N` is the decimal of the operand, so `$20690` is `0x50d2`, slot 210).
+Engine code reaches it only through the setter `FUN_004186b9` and the getter
+`var_get_special_or_flag` (no other accessor of `DAT_006adb28` exists).
+
+| Slots | Meaning | Evidence |
+|---|---|---|
+| 203 | Set to 0, then 1, in `main.obj` (4920, 4947). Reader not found | disassembly |
+| 209 | Set to 1 in `main.obj` right after the scene `srv1p2` | `store` after `sys 1c` |
+| 210 | Counter: `+1` in `main.obj` (4967), clamped to 10 (4973) | `expr` `$20690 1 +` and `>= 10` |
+| 211 | Ending seen: 0 at the start of `start.obj` (57), 1 in `srvend2.obj` (5715), after the last line of the ending; `start.obj` reads it | `store` and `expr` `$20691` |
+| 2, 7, 33 | Read in `start.obj`, `srvend1.obj`, `lib.obj`, `sub.obj` expressions. No writer found | `expr` only |
+| 42–48 | Read by `lib.obj` (`EV02`–`EV04` choosing the `H` or `N` version of an event). No writer found | `expr` only |
+| 0 | Set to 0 on load (`FUN_00418570` calls `FUN_004186b9(0, 0)`) | Ghidra |
+| 384 + row (`0x180`–`0x215`) | Gallery event row seen. `FUN_0040ae7c` sets it from `gallery_mark_event` | Ghidra |
+| 534+ (`0x216`) | Gallery table, see above | Ghidra |
+| 3534 + k (`0xdce`–`0xe4d`) | "etc" event seen, by name, `k < 128`. `mark_etc_seen_by_name` | Ghidra |
+
+Slots 2, 7, 33 and 42–48 are never written in this install's scripts or by any
+engine path found, so in these scripts they stay at 0. That makes the `H`
+branches dead here, unless a path outside these 33 scripts sets them. Check
+that with a run of the game before claiming it.
 
 ## `sys` handlers (82) ✅ names and roles, see the table
 
@@ -837,8 +861,9 @@ ADV2 prints.
 1. (Resolved 2026-12-09: the engine never reads a sprite's header `x` and `y`.
    Positions come from the caller, and an animation's track is in the `.anm`
    header, words 19–24. See "Where the position really comes from".) What is
-   still open is what the header's `x` and `y` mean for `.chd` files, which only
-   matters to tools that crop sprites, not to rendering.
+   The `.chd` header is the visible box, except for `y`, which is the top edge
+   in some files and the bottom edge in others, with no rule found. It matters
+   only to tools that crop sprites.
 2. (Resolved 2026-12-09: entry fields, padding, string count, and `params` as the
    argument count, checked against the 33 scripts.) The byte at +1 (always 0)
    is not read by the loader and not copied into the VM's slot, so it has no
