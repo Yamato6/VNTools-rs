@@ -208,3 +208,30 @@ fn snow_radish_anm_sprite_pixels_match_header() {
     }
     eprintln!("sprites {checked}, empty {empty}, inside header top-down {top_ok}, bottom-up {bottom_ok}");
 }
+
+/// The track rectangle of each `.anm` (words 19–24) has `w` and `h` equal to
+/// its far corner minus the near one, plus one. The two cursor animations
+/// have no track (all zero).
+#[test]
+fn snow_radish_anm_track_size_matches_its_corners() {
+    let Some(path) = graphic_pack() else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let (mut sized, mut empty) = (0usize, Vec::new());
+    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".anm")) {
+        let data = pack.read(entry).unwrap();
+        let track = graphic::anm_track(&data).expect("track");
+        if track == (graphic::Track { x: 0, y: 0, x1: 0, y1: 0, w: 0, h: 0 }) {
+            empty.push(entry.name.clone());
+            continue;
+        }
+        assert_eq!(track.w, track.x1 - track.x + 1, "{}: width", entry.name);
+        assert_eq!(track.h, track.y1 - track.y + 1, "{}: height", entry.name);
+        sized += 1;
+    }
+    assert_eq!(sized, 182);
+    empty.sort();
+    assert_eq!(empty, vec!["cursor01.anm".to_string(), "cursor02.anm".to_string()]);
+}

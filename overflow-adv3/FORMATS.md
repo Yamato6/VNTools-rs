@@ -117,8 +117,42 @@ object:
 * Type `2`: composite (words 5–8 hold a position and size, and a member name
   at word 15).
 
-So `w` and `h` are confirmed as the sprite's size. `x` and `y` are confirmed
-against the pixels only for the `.anm` cases above.
+So `w` and `h` are confirmed as the sprite's size.
+
+**Where the position really comes from (2026-12-09, Ghidra):** the engine
+never reads header words 1 and 2 when it draws a sprite:
+
+* `FUN_004226ae`, type 1: passes the stream (header + 20) and the **caller's**
+  `x, y` to `FUN_0042291e` → `FUN_0040daec` → `FUN_0040e220`, which calls
+  `LoadChr` through `this+0x164`. The header's `x` and `y` are not among these
+  arguments.
+* `FUN_0043d155` (the falling-line effect) and `FUN_0040b972`
+  (`obj_anim_sprite_add`) also pass only the object's own positions.
+* So for the 648 sprites the header's `x` and `y` are **metadata**. Changing them
+  would not move anything on screen. The position is the `sys` argument, or
+  for an animation the object's `x, y` plus the track offset below.
+
+Animation track (`.anm`, words 19–24, verified by `anm_track` and
+`snow_radish_anm_track_size_matches_its_corners`):
+
+| Word | Field |
+|---|---|
+| 19 | `x0`: track left, offset from the object's `x` |
+| 20 | `y0`: track top, offset from the object's `y` |
+| 21 | `x1`: right corner, inclusive |
+| 22 | `y1`: bottom corner, inclusive |
+| 23 | `w` = `x1 − x0 + 1` (182 files) |
+| 24 | `h` = `y1 − y0 + 1` (182 files) |
+
+`cursor01.anm` and `cursor02.anm` have all six words at 0 (no track). They are
+the only exceptions. `FUN_0040b972` draws the object at `x + x0`, `y + y0`
+with size `w × h`.
+
+What remains open for `.chd` headers: the 112 files with `x + w = 800` and the
+64 with `y + h = 600` do not make one rule over the 248 files, so the
+header rectangle is not a screen bounding box. The `.anm` pixel check above
+(354 of 400 bottom-edge) is a metadata question now, not a rendering one, and
+it does not change what the engine draws.
 
 ### `.snw` (3 files) ✅ decoded, 🟡 first word
 
@@ -703,8 +737,9 @@ does not exist in ADV3 scripts.
 * The caller in `OF_ADV3.EXE` passes the screen as **800 × 600**
   (`FUN_004225ca` calls `FUN_0042291e(..., 800, 600)`), which matches the
   full-screen stream found above.
-* The call site that reads the sprite header and passes `x`, `y` and size to
-  `LoadChr` is not yet located. The EXE calls the DLL through function
+* The sprite path passes the stream and the caller's `x`, `y` to `LoadChr`; no
+  function on that path reads the header's `x` or `y` (see "Where the position
+  really comes from"). The EXE calls the DLL through function
   pointers stored in the object (`this+0x164`, `this+0x178`); the wrappers
   `FUN_0040e220` and `FUN_0040e350` forward to them.
 
@@ -728,7 +763,11 @@ ADV2 prints.
 
 ### Open
 
-1. (Resolved: the sprite dispatcher is `FUN_004226ae`, see above.) The meaning of `x` and `y` for sprites that are not animation frames.
+1. (Resolved 2026-12-09: the engine never reads a sprite's header `x` and `y`.
+   Positions come from the caller, and an animation's track is in the `.anm`
+   header, words 19–24. See "Where the position really comes from".) What is
+   still open is what the header's `x` and `y` mean for `.chd` files, which only
+   matters to tools that crop sprites, not to rendering.
 2. (Resolved 2026-12-09 for the table: entry fields, padding and string count,
    checked against the 33 scripts.) Still open: the meaning of the byte at +1
    (always 0) and of `params` (0–5). The stack slots used in function bodies

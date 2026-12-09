@@ -15,6 +15,40 @@ pub const SPRITE_HEADER: usize = 20;
 /// Sprites are streams for the whole screen, whatever part of it they show.
 const SCREEN: (u32, u32) = (800, 600);
 
+/// Byte offset of the track rectangle in an `.anm` file (`u32` words 19–24).
+pub const ANM_TRACK: usize = 76;
+
+/// The track rectangle of an `.anm` animation, as the engine reads it
+/// (`obj_anim_sprite_add`, `FUN_0040b972`). `x` and `y` are offsets from the
+/// position the object is drawn at, and `x1`/`y1` are the inclusive far corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Track {
+    pub x: u32,
+    pub y: u32,
+    pub x1: u32,
+    pub y1: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// Reads the track rectangle of an `.anm` file. Returns `None` if the file is
+/// too short to hold it.
+pub fn anm_track(data: &[u8]) -> Option<Track> {
+    let word = |i: usize| -> Option<u32> {
+        let at = ANM_TRACK + 4 * i;
+        data.get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    Some(Track {
+        x: word(0)?,
+        y: word(1)?,
+        x1: word(2)?,
+        y1: word(3)?,
+        w: word(4)?,
+        h: word(5)?,
+    })
+}
+
 /// Reads the `u32` at `at`, or fails if the header is cut short.
 fn word(data: &[u8], at: usize) -> Result<u32, ImageError> {
     data.get(at..at + 4)
