@@ -346,8 +346,9 @@ global number (695 of 695). `GO` and `CALL` carry `(label number, script
 number)`, both resolved by the compiler from the label name; a third,
 empty argument follows and is not read. The disassembly prints labels as
 `*NAME` lines and jumps as `GO *NAME`. The label table's `extra` column is
-the cumulative last source line of each script (global line numbering, 🔶
-purpose).
+the cumulative last source line of each script: the base of the script's
+lines in the global line numbering of the read-text bits (see [Messages on
+screen](#messages-on-screen-)).
 
 ## Interpreter
 
@@ -373,6 +374,11 @@ return and let `Vm_Frame` (`0x416b50`) wait in a state (`0x520210`):
 | 0x18 | the `WAIT`/`WAITM` timer (skipping ends it) |
 | 0x1A | a sound started with `NW` to end |
 | 0x1D | the scene-jump screen (`GD\SYS\S_SJUMP`) |
+
+The window loop (`0x436be0`) runs one frame every 16 ms (`0x435450`; no
+wait while skipping). Each frame goes to the frame driver (`0x40c990`),
+which switches on a mode at `0x45956c`: 10 the title, `0x14` `Vm_Run`,
+`0x1E` `Vm_Frame`, `0x28` the end of the program.
 
 Script errors go to `Fatal_ScriptError` (`0x403900`). Opcode 100 is a
 no-op and opcode 101 has a handler (`0x40ec20`); neither is produced by the
@@ -443,6 +449,14 @@ Transitions `tr` (a trailing `#` reverses the direction):
 | CL* (`0x459d18`) | `NM`, `ZI`, `FA` fade (default 8), `NC`, `WI` |
 | CF, CLB (`0x459d70`) | `NM` cut to black, `ZI`, `FA` fade to black (default 8), `WO` fade to white, `OO` (default 16), `WI` |
 
+The names become numbers before use: `GL*` `NM` 1, `ZI` 4, `FA` 6, `WI`
+`0x22`; `CL*` `NC` 0, `NM` 2, `ZI` 5, `FA` 7; CF also `WO` 8 and `OO`
+`0x1D`. A `FA` speed is the number of alpha steps, one per frame (the
+interval table at `0x454030` is 0 for this kind), so `FA` 8 takes eight
+frames. Fades are done per layer by the sprite effects (`0x422880`,
+`0x423840`), not on the whole screen. `GLB`, `CF` and `MODE` close the
+message window first (see [Messages on screen](#messages-on-screen-)).
+
 While skipping (flags `0x52f0d4`, `0x52f0c8`, and the setting `0x4e8500`,
 🔶) every transition becomes a cut and every timed fade is 0.
 
@@ -454,7 +468,10 @@ While skipping (flags `0x52f0d4`, `0x52f0c8`, and the setting `0x4e8500`,
 | gradual | `SP`, `MO`, `CL`, `BL`, `FB`, `FW`, `FR` | `from, [to], [time], [step], [layer]` 🔶 |
 | lasting | `WA`, `RA`, `NO`, `SW`, `IL`, `QP`, `CP`, `MP` | stay on until `EFFECT "END"` |
 
-The game uses only `WF` (118), `QU` (34), `BF` (7) and `NE` (6).
+The game uses only `WF` (118), `QU` (34), `BF` (7) and `NE` (6): `WF`
+and `BF` always for 100 ms, `QU` always as `200, 32, 32`, and `NE` in
+on/off pairs (each one flips the negative filter). `QU` and `NE` close the
+message window first; `WF` and `BF` do not.
 
 ### UI set-up (`INIT`)
 
@@ -473,7 +490,7 @@ written as the decimal number `RRRGGGBBB` (`255255255` is white).
 | `SET_STR id, font, line, flag, digits, keep, anim1, anim2` | `0x40fee0` | `id` 1–15; `font` a `SET_FONT` id, `line` a `SET_LINE` id. `flag` ≠ 0 sets bit 0. `digits` is `ABCD` in decimal: a zero digit sets a bit (A → 2, B → 4, C → 8, D → `0x10`; 🔶 what each turns off). `keep` = 0 sets `0x20`, which makes `END` keep the page. `anim1`, `anim2` are `SET_ANIM` ids, 0–31 (the click-wait icons, 🔶). ✅ layout |
 | `SET_TXT window, style, x, y, w, h, n, name` | `0x40fc20` | `window` 1–15, `style` a `SET_STR` id. Makes a 32-bit `w`×`h` surface and a sprite at z 150 (`0x428350`). `n` is stored at `0x51c7bc` (110 in the data, 🔶). `name` is a label (`NOR1`). ✅ |
 | `SET_FRAME frame, window, picture, name window, name picture, n` | `0x410220` | `frame` 1–7. Frames 1–3 are the message windows chosen by the window mode, 4–6 the backlog windows. For frames below 4 the picture's alpha comes from the window opacity setting (`0x4e850c`, percent). Fills the current window (`0x52f0e8`) and name window (`0x52f0e4`) pointers; `n` ≥ 0 (🔶). ✅ |
-| `SET_ANIT 0, ms, a, b, file` / `SET_ANIT 1, op, p1, p2, "0"` | `0x40f740` | Adds a step (up to 127) to the animation being built: an image shown for `ms`, or a control step `op` 0–3 (the game uses 3, 1, 0 after each image; 🔶). ✅ layout |
+| `SET_ANIT 0, ms, a, b, file` / `SET_ANIT 1, op, p1, p2, "0"` | `0x40f740` | Adds a step (up to 127) to the animation being built: an image shown for `ms`, or a control step `op` 0–3. The animation runner (`0x426ad0`) hides the image for the step's time on `op` 3 and starts again from the first step on `op` 1; the game's icons are image 300 ms, `op` 3 300 ms, `op` 1, so they blink (🔶 `op` 0 and 2). ✅ layout |
 | `SET_ANIM id, mode, link, x, y, z` | `0x40f850` | `id` 1–31; `mode` 1–3 (mode 2 needs `link`, another animation). Turns the pending steps into an animation at `x`,`y`,`z` (`0x426df0`). ✅ layout |
 | `SET_GM file` / `SET_GMD file` | `0x40f3d0` | A CG gallery entry, and a variant of the previous one (up to 512 images; `SET_GMD` is not used). ✅ |
 | `SET_MM label, title, thumbnail, [n]` | `0x40f3d0` | A scene for the scene list (up to 128): `label` to jump to, `title` up to 32 bytes, `n` 1–99. `SET_MM "S3-R1-03-C", "MEM", "TH_HGRP06B", 61`. ✅ |
@@ -495,7 +512,204 @@ What `INIT` sets up:
 All six windows use 22-pixel text, white with a black shadow for frames
 1–3. Which of frames 1 and 2 is used comes from the setting `0x4e8520`.
 Animations 1 and 2 (`COCKPIT_TR00`, `COCKPIT_TR01`, at 692,536, z 200) are
-given to every style as `anim1`/`anim2` (🔶 click-wait icons).
+given to every style as `anim1`/`anim2`: the click-wait icons, `anim1`
+at an `END` that keeps the page and `anim2` at an `@LF` (`0x419750`).
+
+`SET_LINE` keeps the directions at `+0x34` (character) and `+0x38` (line)
+of the window entry, and a flag at `+0x54` set when the characters run
+along x. With vertical writing on (setting 16) `MODE "NOR"` uses frame 2
+and the backlog frame 5 (`0x410dc0`: `(vertical ≠ 0) + 4`).
+
+## Messages on screen ✅
+
+**Building a page.** `Msg_Build` turns a message's records into the text
+of the current window. The window's page is kept for the next message
+when the style has flag `0x20` (`keep` = 0: `NOR1` and `NOR2`) and the
+message ended with `END`; otherwise the page starts empty. The code
+`0x12` marks where a speaker starts: it breaks the line between two
+messages, except between two messages of `ＭＥＳ` (the narration). When
+the window has no name window and the speaker is not `ＭＥＳ`, the name
+is copied into the text, followed by a line break. Codes `0x69` and
+`0x6A` select the speaker's `SET_NAME` colours (🔶 which is which). A
+message's final `@LF` ends the page (`messages()` gives it as
+`DialogueMessage::page_break`).
+
+**Line breaks and overflow.** A character goes on the current line when
+there is room for it and for one more character; characters of the
+`HALF` table (`0x44d06c`, closing punctuation) need room only for
+themselves (`0x419a70`). In `NOR1` that gives 17 characters a line, which
+matches the breaks the scripts make themselves. Text that runs past the
+window's last line is a fatal error (`Msg_DrawStep` calls `0x403900` with
+code `0x27`), and so is an `END` that keeps the page without room for
+three more lines (`0x419d80`); the shipped scripts never do either (a
+side page holds at most 13 lines).
+
+**Window modes.** `0x41a130` changes the message window: 1 open, 2 close
+and empty the page, 3 hide, 4 clear the surface, 5 empty the page (no
+callers). `GLB`, `CF`, `MODE`, `EFFECT "QU"` and `EFFECT "NE"` use mode
+2.
+
+**Timing.** Typing shows one character per text-speed interval (ms, at
+`0x4e8504`). Auto mode waits `characters × a + b` ms, or for the voice to end;
+`a` and `b` (`0x459564`, `0x459568`) come from setting 10 and are 100 and
+500 at its default.
+
+**Choices.** `SEL` draws its `CASE`s (`0x4147e0`) as text sprites inside
+the message window: white, red under the pointer, in rows 30 pixels high
+and 416 wide. In `NOR` they come after one empty line below the text
+(at the origin if the page is empty); in `EVENT` there is no empty line.
+With vertical writing the rows are two line pitches apart.
+
+**Read text.** `Vm_NextRecord` sets the read bit of every record it reads
+(`ReadFlag_MarkLine`, `0x40bbc0`): bit `extra[script] + line` of the read
+lines in `SYSTEM.DAT`, so the label table's `extra` column is each
+script's base in the global line numbering. Of a message only the first
+record is marked; `Msg_Build` reads the rest without marking them.
+
+## System screens ✅ layout
+
+Every screen is drawn from tables in the executable: a picture per
+button, shown only under the pointer, and its hit box. Pictures are in
+`GD\SYS`. Confirmations are a `KAKUNIN_*_BASE` picture at 296,246 with
+`KAKUNIN_YES_ON` (313,315) and `KAKUNIN_NO_ON` (407,315), each 82×25.
+
+### Title and save books (`Vm_Frame` state `0x11`, `0x408d80`)
+
+The tables are at `0x458ee4`–`0x459788`. Three books (栞, `SHIORI_*`) at
+8,71, 145,247 and 247,422 each hold one play-through. A book shows its
+bookmark (`SHIORI_<WHITE|BLUE|PINK>0n`), its play time in
+`SHIORI_DEGITnn` digits (`0x458ff0`) and a mark per heroine whose winter
+it finished (`0x458fa0`), drawn by `0x407590`. Its buttons, from its
+corner, are 最初から (72,52), 続きから (72,76) and 初期化 (72,100), each
+188×23; the screen's own are ETURAN (CGs), KAISOU (memories), KANSYOU
+(music), CONFIG and GAMEEND. Before any book has finished winter the
+title is `SHIORI_BASE2` and the music room is closed.
+
+最初から opens the season select (`KISETU`, state 200): `MODORU` at
+636,16 and six rows of 690×82 from 70,68, 96 pixels apart (`0x459048`):
+始業式, spring, summer, autumn, winter and the extra story. A book may
+start a season up to one after the last it finished, and the extra story
+only once it has `H6ED` ≠ 0. Each of rows 1–5 shows one of 16 texts
+(`0x4591e8`, placed by `0x459118` at 146, 96 + 96 × (row − 1)), chosen by
+the book's season flags.
+
+What a book keeps is in the settings block, one value per book (index
+`i`, `i + 1`, `i + 2`):
+
+| Index | Address | Value |
+|---:|---|---|
+| 24 | `0x4e8540` | `H6ED` as the extra story left it |
+| 27 | `0x4e854c` | the bookmark: 0 white, 1 blue (a bad ending, `H0ED` 1), 2 pink (`H6ED` 2) |
+| 30 | `0x4e8558` | play time, ms |
+| 33 | `0x4e8564` | the heroines' winter endings, two bits each for `H1ED`–`H5ED` (雨音, 悠夏, 藍, 明日菜, 文乃; 2 true, 1 bad) |
+| 36 | `0x4e8570` | the last season finished, 0–5 |
+| 39 | `0x4e857c` | `EX_SC` as the extra story left it |
+
+and in twenty `Z` flags per book, `Z(20·book + 1)`–`Z(20·book + 20)`,
+copies of the season flags (`0x459228`): `S01D S02G S02H S02I S03K S03L
+S03M S03N S04I S04J S04K S04L S04V S04X S04W S14A S15M S15N S16A S16B`.
+
+* `END 1` and `END 3` call `Ending_Record` (`0x407870`): the bookmark
+  turns blue on `H0ED` 1 (unless it is pink) and pink on `H6ED` 2; a
+  non-zero `H6ED` is kept unless the book already has 2; winter keeps the
+  `HnED` values; the season's flags (`0x4591b0`: 始業式 flag 0, spring
+  1–3, summer 4–7, autumn 8–19) are copied into the book; progress and
+  play time go up. `END 2` keeps only `EX_SC`.
+* Starting a season (`0x407b20`) sets the season flags back from the
+  book (`0x459140`, two ranges per season); winter also sets `H0ED` and
+  `H1ED`–`H5ED`, the extra story `EX_SC` and `H6ED`.
+* 初期化 (state 500, after `KAKUNIN_SHOKIKA_BASE`) zeroes the book's six
+  values and its first 18 flags.
+
+### Cockpit buttons (`0x414c20`)
+
+Ten buttons under the message window, `SA L QS QL SY J SK A R W` (save,
+load, quick save, quick load, settings, jump to the next choice, skip,
+auto, history, hide the window), in two sets: `COCKPIT_MES_*` under the
+side window (`COCKPIT_MES` at 346,518, boxes `0x459790`) and
+`COCKPIT_EV_*` under the bottom one (`COCKPIT_EVENT_MES` at 37,570,
+`0x459b60`). A button shows `*_ON` under the pointer and `*OFF` when it
+cannot be used; `AON` and `SKON` mark auto and skip while they run.
+`SysButtons_Update` (`0x4107a0`, table `0x459880`) decides which work:
+only `SK` while skipping, only `A` in auto mode, no saving or `J` while a
+memory replays, `J` only in a scene finished before (`Cmd_SC` keeps them
+at `0x4e74ac`) and not at a choice. `J` asks first (`S_SJUMP` at
+252,279) and skips to the next `SEL`. Input is read by `0x4164e0`.
+
+### Settings (`CONF`, state `0x14`, `0x417e90`)
+
+Tables `0x45a1f8`–`0x45a8b4`: 36 buttons (`0x45a1f8`), their pictures
+`CONF_SELnn` and places (`0x45a558`, `0x45a438`), 16 row captions
+`CONF_TSELn` (`0x45a788`, `0x45a708`) and the caption each button lights
+(`0x45a7c8`). The chosen value of each row stays lit. Buttons 0–20 are
+ten rows of choices, 21–26 six sliders (`CONF_BAR` cut to the value with
+the knob `CONF_SLIDE`, 200 pixels for 100 %; starts at `0x45a860`,
+`0x45a878`), 27–28 the effect and voice tests (`SE\SE_03`, and one of
+five voices such as `VO\AI_VP01`; `0x45a890`, `0x45a894`), 29–31 the mutes, then
+初期化, ゲーム終了, タイトル and 戻る (`0x45a8a8` their confirmations).
+From the title the screen is `CONF_MAIN2`, where ゲーム終了 and タイトル
+are off. The rows and sliders set these settings:
+
+| Row | Setting |
+|---|---|
+| スクリーンモード | 7 |
+| 画面エフェクト | 8 (1: transitions are cuts) |
+| 文章の表示形式 | 16 (1: vertical writing) |
+| 早送りモード | 14 (0: skipping stops at unread text) |
+| 音声再生時にBGM音量を落とす | 17 (0: music and effects drop to 70 % under a voice, `0x42baf0`) |
+| クリックでの音声停止 | 18 (0: a click stops the voice) |
+| 選択肢後の早送り | 19 (1: skipping goes on after a choice) |
+| 選択肢後の自動送り | 20 (1: auto mode goes on after a choice) |
+| 自動送り中のクリックで自動送り解除 | 21 (0: a click ends auto mode) |
+| 自動送り中の音声待機時間 | 22 (three choices) |
+| sliders | 9 text speed, 10 auto wait, 11 window opacity, 1–3 volumes |
+
+### History (`REC`, state `0x12`, `0x414e50`)
+
+One page of the message window at a time, rebuilt from the messages'
+records in the backlog frames (`0x410dc0`): 4 for the side window, 5 for
+the vertical one, 6 for the bottom one, over `REC_BACK`. The bar
+`REC_BAR` at 685,137 (`0x459730`) has five buttons `REC_BT_01`–`05`
+(`0x4596e0`): five pages back, one back, one on, five on, close. One on
+from the last page, the wheel down or a right click closes it. A voiced
+message is framed under the pointer (400 pixels in the side window, 640
+in the bottom one) and a click plays its voice again.
+
+### Save and load (`SaveLoad_Screen`, `0x40a5e0`)
+
+A notebook in the colour of the book's bookmark (`SAVE_WHITE|BLUE|RED`,
+`LOAD_*`, `0x4593dc`, `0x4593e8`) at 80,184 in the game, or by the book
+on the title. Ten pages of ten rows (`0x4593f8`: 192×16 at 304, 30 +
+16 × row from the corner), and on the load screen an eleventh row at 194
+for the quick save. A row is a line of digit pictures (`FUN_00407f20`,
+`0x4594a8`: `SHIORI_ANK_0`–`9`, `_100`, `SL_QUICK`, colon, slash, the
+seasons `SHIORI_KAN_*` and `SHIORI_ANK_NO` for an empty slot): the number,
+the season and the date and time of the save; the row last saved or
+loaded uses the red `_R` digits. The row under the pointer is lit
+(`SL_DATA_SEL`) and its thumbnail shows at 78,55 (`0x4083d0`). The arrows
+`SL_PREV`/`SL_NEXT` (`0x459524`, `0x459554`) and the wheel turn the pages
+(`SL_PAGE_nn` at 499,104); a click asks first (`KAKUNIN_SAVE_BASE`,
+`KAKUNIN_LOAD_BASE`, `0x45955c`). The game behind is darkened
+(`0x402ee0`, `0x80`).
+
+### Extras (`ETURAN`, `KAISOU`, `KANSYOU`, `0x405ce0`)
+
+`OMAKE` fills the tables with `SET_GM`, `SET_MM` and `SET_SM`
+(`Cmd_SET_GM`, `0x40f3d0`).
+
+* CGs: 127 `SET_GM` images on ten pages, one per part of the year
+  (`0x4587c0`; first and count at `0x458830`, `0x458808`). A CG counts as
+  seen once `Gfx_ShowLayer`, `CF` or `ROLL` shows it (`CgSeen_Mark`,
+  `0x4105b0`); the page shows `TH_<name>` (`Gallery_ShowPage`,
+  `0x4058c0`).
+* Memories: 27 `SET_MM` scenes on six pages by heroine (`0x458860`; first
+  and count at `0x458890`, `0x458878`): 悠夏, 雨音, 藍, 明日菜, 文乃,
+  英里子. Each opens once its `Z` flag (`Z61`–`Z87`) is set (`KAISOU`,
+  `0x405b40`). Replaying one sets `S55H` and jumps to the label (`MEM`) in
+  the scene's script; the scene then ends at `IF L(S55H)` `END 10`, and
+  played normally goes on to its `FL Z…`.
+* Music: 37 `SET_SM` tracks; the room opens once a book has finished
+  winter.
 
 ## Start-up list (`AO_VO.TSD`) ✅
 
@@ -561,16 +775,16 @@ flags to 0/1 and the percentages to 0–100):
 | 0 | 0 | the opening movie has played; later starts show only the logo (`Title_LogoAndMovie`) |
 | 1, 2, 3 | 100 | music, voice and effect volume (`Snd_SetVolume`, `0x40c120`: slots 8–15, 0–7, 16–23) |
 | 4, 5, 6 | 0 | music, voice and effect muted |
-| 7 | 0 | 🔶 |
-| 8 | 0 | 🔶 skip mode |
+| 7 | 0 | screen mode (スクリーンモード) |
+| 8 | 0 | 1: no transition effects (画面エフェクト) |
 | 9 | 30 | text delay; the config slider shows `100 − value` |
-| 10 | 50 | 🔶 auto mode: two waits, 100 and 500 ms at 50, 0 and 0 at 0, 300 and 1500 at 100 (`0x417520`) |
+| 10 | 50 | auto mode wait: two waits, 100 and 500 ms at 50, 0 and 0 at 0, 300 and 1500 at 100 (`0x417520`) |
 | 11 | 70 | message window opacity, % |
+| 12, 13, 15 | 0 | 🔶 not on the settings screen |
 | 14 | 0 | 0: skipping stops at an unread line |
 | 16 | 0 | 1: vertical writing window (`NOR2`) |
-| 17, 19, 20 | 1 | 🔶 on/off options |
-| 18, 21 | 0 | 🔶 on/off options |
-| 22 | 0 | 🔶 0–2 |
+| 17–22 | 1, 0, 1, 1, 0, 0 | the other rows of the settings screen, see [Settings](#settings-conf-state-0x14-0x417e90) |
+| 24–41 | 0 | the save books, three values each, see [Title and save books](#title-and-save-books-vm_frame-state-0x11-0x408d80) |
 
 ### `SAVEnnn.DAT`
 
@@ -666,12 +880,18 @@ Counted that way (265 members named by the executable), what is left are
 members nothing seems to name: 449 images in `GD` (mostly `_E`/`_N`
 variants of character sprites; nothing in the executable appends those
 suffixes), 61 in `GD\SYS`, 3 sounds and 167 voices. They are probably
-leftovers; 🔶 until the system screens are fully reversed.
+leftovers: the tables of the [system screens](#system-screens--layout) do
+not name them either (🔶).
 
 ## Still to reverse
 
 * A few `SET_*` details: the `SET_STR` digit bits, the `SET_ANIT` control
-  steps, the `SET_TXT` and `SET_FRAME` numbers left marked 🔶.
+  steps 0 and 2, the `SET_TXT` and `SET_FRAME` numbers left marked 🔶.
+* Which of the codes `0x69` and `0x6A` is the text colour and which the
+  shadow.
+* The cockpit's enable table (`0x459880`) in full; the rules above cover
+  what the game reaches.
+* Settings 12, 13 and 15, which the settings screen does not show.
 * The unused commands, and the looks of the effects that the game never
   uses.
 * Save files: the settings and state words marked 🔶, and checking the
