@@ -153,9 +153,10 @@ the header is the bounding box of the visible pixels. `x` is the left edge and
 `w`, `h` the size. `y` is the top edge in 125 files and the bottom edge in 102;
 no file-name or format rule decides which, and the engine never reads `y`. 14
 full-screen overlays (`cgmL`, `cgmR`) have `(0, 0, 800, 600)`, which is the screen,
-not a box. Six `STHTK` files and one `MAP_H` file fit neither rule (`x` is not
-the left edge of the pixels). So the rule only matters to tools that crop
-sprites, and it is not needed to render.
+not a box. Seven more (six `STHTK` and `map_h01`) are the box with one edge one
+pixel larger or smaller, which `snow_radish_chd_header_is_the_visible_box` allows.
+So every header is explained: the box, within one pixel, or the screen. The rule
+only matters to tools that crop sprites, and it is not needed to render.
 
 ### `.snw` (3 files) ✅ decoded, 🟡 first word
 
@@ -452,11 +453,55 @@ so these layouts come only from the engine's writers:
 `read_all` checks the size first.
 
 Not yet known: the meaning of most flag slots (see Script variables below), and
-the `savedata%02d.dat` slot format (named in the EXE, not present in this install).
+the writer of the `savedata%02d.dat` slots (the reader is decoded below).
 `overflow_adv3::save` checks the sizes. The fifth byte of `SAVERD` and the flag
 byte of `SAVESW` are never read by the game's logic (`SAVESW` is read only by
 `FUN_0040602e` and the duplicate check `FUN_00406172`, bytes 0–3 and the stamp
 at write time).
+
+### Slot saves: `savedata%02d.dat` and `MAINSYS.INI` (startup scan) ✅ reader, ❓ writer
+
+Read by `FUN_0041b9c0`, called once from `engine_startup_init` (`0041e75b`).
+The install has no `savedata` folder, so nothing here is checked against data.
+
+1. **Root.** `InstallDIR` under `HKCU\Software\Overflow\L_PONPON` (`FUN_00441c1a`).
+   The value ends with `\`, because the code appends names to it directly. If
+   the value is missing, the scan does nothing.
+2. **Index.** `base + MAINSYS.INI`, section `[SaveData]`. For each slot `i` in
+   `00`–`19`, the keys are `SaveTime%02d`, `SaveName0%02d`, `SaveName2%02d`,
+   `SaveName1%02d` and `SaveName3%02d`. A name is read into a 30-byte entry.
+   Missing keys fall back to a default string in the EXE (`0x45538c`–`0x4553a0`,
+   Shift-JIS).
+3. **Slot files.** `base + savedata\savedata%02d.dat` for `i` = `00`–`19`, and
+   `savedata\savedata99.dat` for slot 99. Each file is read whole, but only its
+   first **0x620 bytes** are used, with no header or compression. They are
+   copied to the slot block: slot `i` at `DAT_006bbe78 + i*0x620` (21 blocks,
+   zeroed first), and slot 99 at `DAT_006c38f8`, the block after slot 19. A file
+   shorter than 0x620 bytes is read past its end: the copy is not clamped.
+   The layout inside the 0x620 bytes is not decoded. The only code that
+   references `DAT_006bbe78` or `DAT_006c38f8` is this function.
+4. **`SaveTime` decoding.** The value is read at fixed offsets, not by
+   separators: the year is at 0 (4 digits), then month at 6, day at 10, hour at
+   14, minute at 18 and second at 22 (2 digits each). The bytes at 4, 8, 12, 16,
+   20 and 24 are set to NUL after the read. An empty value gives 0. The timestamp
+   is `sec + min*60 + hour*3600 + day*86400 + month*2678400 + (year-1999)*32140800`.
+   That is 31-day months and 372-day years, so it only orders slots.
+5. **Selection.** The slot with the largest timestamp (`>` strictly, so the first
+   of equal slots wins) fills the globals `DAT_006c3f30` (`SaveName0`),
+   `DAT_006c4130` (`SaveName1`), `DAT_006c4030` (`SaveName2`) and
+   `DAT_006c4230` (`SaveName3`). `DAT_006c3f18`, `1c`, `20` and `24` are set to 1
+   when the matching name equals its default, and to 0 otherwise. If no slot has
+   a timestamp, nothing is selected.
+
+The writer of `SaveTime`, the names, and the `.dat` files is not found. The
+imports show `GetPrivateProfileStringA` and `WritePrivateProfileSectionA`, but no
+`WritePrivateProfileStringA`. Functions checked and ruled out: `FUN_00405d40`
+and `FUN_00405d64` (`SAVERD` and `SAVESW`), `FUN_00436d7e` (writes `SAVEAL`),
+`FUN_00436ece` (reads `SAVEAL`), `FUN_0041d79e` and `FUN_0041d227` (archive
+readers with a trailer XOR'd with `0xf0f0f0f0`), and `FUN_00410682` (a dialog).
+The next step is to find the code that writes 0x620-byte blocks, for example by
+searching for the constant `0x620` in the disassembly, or by breaking on
+`CreateFileA` with `GENERIC_WRITE` while saving in the game.
 
 ## Script variables (`SAVEFL.SAV`) 🟡
 
@@ -498,17 +543,27 @@ Engine code reaches it only through the setter `FUN_004186b9` and the getter
 | 209 | Set to 1 in `main.obj` right after the scene `srv1p2` | `store` after `sys 1c` |
 | 210 | Counter: `+1` in `main.obj` (4967), clamped to 10 (4973) | `expr` `$20690 1 +` and `>= 10` |
 | 211 | Ending seen: 0 at the start of `start.obj` (57), 1 in `srvend2.obj` (5715), after the last line of the ending; `start.obj` reads it | `store` and `expr` `$20691` |
-| 2, 7, 33 | Read in `start.obj`, `srvend1.obj`, `lib.obj`, `sub.obj` expressions. No writer found | `expr` only |
-| 42–48 | Read by `lib.obj` (`EV02`–`EV04` choosing the `H` or `N` version of an event). No writer found | `expr` only |
+| 2, 7, 33 | Read in `start.obj`, `srvend1.obj`, `lib.obj`, `sub.obj` expressions. Never written (see below) | `expr` only |
+| 42–48 | Read by `lib.obj` (`EV02`–`EV04` choosing the `H` or `N` version of an event). Never written (see below) | `expr` only |
 | 0 | Set to 0 on load (`FUN_00418570` calls `FUN_004186b9(0, 0)`) | Ghidra |
 | 384 + row (`0x180`–`0x215`) | Gallery event row seen. `FUN_0040ae7c` sets it from `gallery_mark_event` | Ghidra |
 | 534+ (`0x216`) | Gallery table, see above | Ghidra |
 | 3534 + k (`0xdce`–`0xe4d`) | "etc" event seen, by name, `k < 128`. `mark_etc_seen_by_name` | Ghidra |
 
-Slots 2, 7, 33 and 42–48 are never written in this install's scripts or by any
-engine path found, so in these scripts they stay at 0. That makes the `H`
-branches dead here, unless a path outside these 33 scripts sets them. Check
-that with a run of the game before claiming it.
+Slots 2, 7, 33 and 42–48 are never written, which is shown statically:
+
+* The only writers of the block are the setter `FUN_004186b9` and the load
+  (`FUN_00418570`, `FUN_004185f7`). The setter has four callers: the load
+  (slot 0), `FUN_0040ae7c` (slot `0x180 + row`, from `gallery_mark_event`),
+  `FUN_0040ae32` (slot `0x216 + row·20 + column`, from `gallery_mark_event`) and
+  `mark_etc_seen_by_name` (slot `0xdce + k`, from `sys_d7_mark_etc_seen`).
+  Script `store`s reach it through the VM's registered pointer, and the 33
+  scripts store only to 203, 209, 210 and 211 (`tests/scripts.rs`).
+* None of the ranges above contains 2, 7, 33 or 42–48.
+
+So in this build these slots stay 0, and the `H` branches in `lib.obj` never
+run. A save written by this engine cannot set them either. That is a static
+result; it does not cover a different build of the game.
 
 ## `sys` handlers (82) ✅ names and roles, see the table
 

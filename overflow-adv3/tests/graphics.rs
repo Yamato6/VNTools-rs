@@ -240,8 +240,8 @@ fn snow_radish_anm_track_size_matches_its_corners() {
 /// `x` is the left edge and `w`, `h` the size. `y` is the top edge in 125
 /// files and the bottom edge in 102 (no rule found; the engine never reads it).
 /// 14 full-screen overlays (`cgmL`, `cgmR`) have the header `(0, 0, 800, 600)`,
-/// which is the whole screen, not a box. Six `STHTK` files and one `MAP_H`
-/// file fit neither rule: their `x` is not the left edge of the pixels.
+/// which is the whole screen, not a box. Seven more (six `STHTK`, one `map_h01`)
+/// are the box with one edge a pixel larger or smaller.
 #[test]
 fn snow_radish_chd_header_is_the_visible_box() {
     let Some(path) = graphic_pack() else {
@@ -283,7 +283,18 @@ fn snow_radish_chd_header_is_the_visible_box() {
         } else if exact_x && y0 == y - h + 1 && y1 == y {
             bottom += 1;
         } else {
-            other += 1;
+            // Within one pixel of a box on every edge (the box is one pixel
+            // bigger or smaller on some side).
+            let near = |a: i64, b: i64| (a - b).abs() <= 1;
+            let left = near(x0, x);
+            let right = near(x1, x + w - 1);
+            let top_ok = near(y0, y) && near(y1, y + h - 1);
+            let bottom_ok = near(y0, y - h + 1) && near(y1, y);
+            if left && right && (top_ok || bottom_ok) {
+                other += 1;
+            } else {
+                panic!("{}: header ({x},{y},{w},{h}) does not match pixels ({x0},{y0})-({x1},{y1})", entry.name);
+            }
         }
     }
     assert_eq!(total, 248);
