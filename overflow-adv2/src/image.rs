@@ -91,8 +91,19 @@ impl Image {
     }
 }
 
-fn pixel_count(width: u32, height: u32) -> usize {
-    width as usize * height as usize
+/// Pixels in a picture. The sizes come from file headers, so a product
+/// that does not fit in `usize` is an error, not a wrap-around.
+fn pixel_count(width: u32, height: u32) -> Result<usize, ImageError> {
+    (width as usize)
+        .checked_mul(height as usize)
+        .ok_or(ImageError::Overflow { width, height })
+}
+
+/// Bytes of a picture with `bpp` bytes per pixel, checked like [`pixel_count`].
+fn byte_count(width: u32, height: u32, bpp: usize) -> Result<usize, ImageError> {
+    pixel_count(width, height)?
+        .checked_mul(bpp)
+        .ok_or(ImageError::Overflow { width, height })
 }
 
 /// Turns rows of `bpp`-byte pixels stored bottom-up into top-down order.
@@ -117,7 +128,7 @@ fn bgr_to_rgb(pixels: &mut [u8], bpp: usize) {
 /// Decodes an uncompressed bottom-up `B, G, R` image (`.dib`, `.edg`,
 /// `.cgg`, `.cgm`, `.img` and the raw frames of `.anim` files).
 pub fn decode_bgr(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
-    let expected = pixel_count(width, height) * 3;
+    let expected = byte_count(width, height, 3)?;
     if data.len() != expected {
         return Err(ImageError::BadSize {
             expected,
@@ -138,7 +149,7 @@ pub fn decode_bgr(data: &[u8], width: u32, height: u32) -> Result<Image, ImageEr
 /// Decodes an uncompressed bottom-up 8-bit image (`.alpf`, `.alpa`,
 /// `.alpm`, `.msk`, `.map`, `.rol`).
 pub fn decode_gray(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
-    let expected = pixel_count(width, height);
+    let expected = pixel_count(width, height)?;
     if data.len() != expected {
         return Err(ImageError::BadSize {
             expected,
@@ -180,8 +191,11 @@ fn crgb_delta(index: u16) -> u32 {
 /// | `C0..=FE` | 1 + 3·k | `k = n - 0xBF` literal `B, G, R` pixels (1..=63); the last one becomes the colour |
 /// | `FF` | 1 | end of image |
 pub fn decode_crgb(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
-    let total = pixel_count(width, height);
-    let mut out: Vec<u8> = Vec::with_capacity(total * 3);
+    let total = pixel_count(width, height)?;
+    let expected_bytes = byte_count(width, height, 3)?;
+    // Each command makes at most 64 pixels, so the data bounds the output;
+    // the header only sets the limit, and must not drive the allocation.
+    let mut out: Vec<u8> = Vec::with_capacity(total.min(data.len().saturating_mul(64)) * 3);
     let mut colour: u32 = 0;
     let mut pos = 0usize;
     let overflow = ImageError::Overflow { width, height };
@@ -233,7 +247,7 @@ pub fn decode_crgb(data: &[u8], width: u32, height: u32) -> Result<Image, ImageE
         }
     }
 
-    if out.len() != total * 3 {
+    if out.len() != expected_bytes {
         return Err(ImageError::Underflow {
             pixels: out.len() / 3,
             expected: total,
@@ -272,7 +286,7 @@ pub fn char_alpha(a: u8) -> u8 {
 /// After the last row the file may hold up to three zero bytes of padding.
 pub fn decode_char(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
     let row_len = width as usize * 4;
-    let mut pixels = vec![0u8; pixel_count(width, height) * 4];
+    let mut pixels = vec![0u8; byte_count(width, height, 4)?];
     let mut pos = 0usize;
     let overflow = ImageError::Overflow { width, height };
 
@@ -440,5 +454,21 @@ mod tests {
                 actual: 5
             })
         );
+    }
+
+    /// Found by fuzzing: header sizes whose byte count overflows used to
+    /// panic (or allocate without limit). They are errors now.
+    #[test]
+    fn huge_sizes_are_errors_not_panics() {
+        let (w, h) = (u32::MAX, u32::MAX);
+        let overflow = Err(ImageError::Overflow {
+            width: w,
+            height: h,
+        });
+        assert_eq!(decode_crgb(&[0xFF], w, h).map(drop), overflow);
+        assert_eq!(decode_char(&[0xFF], w, h).map(drop), overflow);
+        assert_eq!(decode_bgr(&[], w, h).map(drop), overflow);
+        // One byte per pixel fits in usize, so this is a size mismatch.
+        assert!(decode_gray(&[], w, h).is_err());
     }
 }

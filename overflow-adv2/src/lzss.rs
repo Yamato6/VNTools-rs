@@ -51,7 +51,10 @@ impl Window {
 /// Trailing input after `out_len` bytes have been produced is ignored, as
 /// the original decoder does.
 pub fn decompress(src: &[u8], out_len: usize) -> Result<Vec<u8>, LzssError> {
-    let mut out = Vec::with_capacity(out_len);
+    // A back-reference is two input bytes for at most 18 output bytes, so the
+    // input bounds the output. `out_len` comes from a header and may be
+    // huge; it must not size the allocation.
+    let mut out = Vec::with_capacity(out_len.min(src.len().saturating_mul(9)));
     let mut window = Window::new();
     let mut input = src.iter().copied();
 
@@ -114,6 +117,19 @@ pub fn encode_literals(data: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Found by fuzzing: a header that claims 4 GiB used to be allocated
+    /// before the (short) stream was read.
+    #[test]
+    fn huge_claimed_length_is_truncated_not_allocated() {
+        assert_eq!(
+            decompress(&[0x00, 1, 2, 3], u32::MAX as usize),
+            Err(LzssError::Truncated {
+                produced: 3,
+                expected: u32::MAX as usize
+            })
+        );
+    }
 
     #[test]
     fn literals_round_trip() {
