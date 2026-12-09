@@ -216,6 +216,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "overflow-adv3"
+version = "0.1.0"
+dependencies = [
+ "overflow-adv2",
+ "thiserror",
+]
+
+[[package]]
 name = "overflow-lpp"
 version = "0.1.0"
 dependencies = [

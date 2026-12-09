@@ -1,0 +1,531 @@
+# OverflowADV3 data formats
+
+Reverse-engineering notes for the OverflowADV3 engine, gathered from the
+Snow Radish Vacation install (`OF_ADV3.EXE`, data files from 2001).
+Everything here was verified against the shipped files unless marked
+**unverified** or **unknown**.
+
+Status legend: ✅ verified and implemented · 🟡 partly understood · ❓ unknown
+
+## Install layout
+
+```
+OF_ADV3.EXE        engine (PE, 499 KB, 1123 functions)
+OF_ADV3.INI        character names, fonts, colours (Shift-JIS)
+PACK\GRAPHIC.DAT   108 MB, 669 members
+PACK\SCRIPT.DAT    33 scripts (.obj)
+PACK\SOUND.DAT     123 ADPS music
+PACK\VOICE.DAT     4 428 ADP4 voices
+SAVE\SAVEFL.SAV    16 KB save data (SAVERD.SAV, SAVESW.SAV are empty)
+hicpu/locpu/mmx/sse(2).DLL   CPU helpers, as in OverflowADV2
+```
+
+`OF_ADV3.EXE` names `PACK\SUB.DAT`, which is not in this install.
+
+## Pack archives (`*.DAT`) ✅
+
+The container is the one documented in `overflow-adv2/FORMATS.md`: members
+back to back, then an LZSS index, then a 12-byte trailer XORed with `0xF0`.
+`overflow_adv2::Pack` reads all four packs. Checked by
+`tests/game_data.rs`: the census of each pack matches, members sit back to
+back from offset 0, and every member decompresses to its index size.
+
+| Pack | Entries | Members |
+|---|---|---|
+| SCRIPT.DAT | 33 | `.obj` 33 |
+| GRAPHIC.DAT | 669 | `.alpa` 1, `.alpf` 52, `.anm` 184, `.chd` 248, `.evd` 135, `.img` 46, `.snw` 3 |
+| SOUND.DAT | 123 | `.adps` 123 |
+| VOICE.DAT | 4 428 | `.adp4` 4 428 |
+
+Member names are stored in mixed case (`ANM` and `anm` both occur), so
+compare extensions case-insensitively.
+
+## Graphics
+
+### Shared with OverflowADV2 ✅
+
+`.alpf` (200 × 150) and `.alpa` (250 × 200) are raw 8-bit pictures, decoded
+by `overflow_adv2::graphic::decode`.
+
+### `.evd` (135 files) ✅
+
+A 12-byte header `(u32 3, u32 width, u32 height)`, then the `.crgb` command
+stream (ADV2 `LoadRgb`, see `overflow-adv2/FORMATS.md`). All 135 decode to
+their header size with `decode_crgb` (`tests/graphics.rs`). Width and height
+are 800 × 600 in the first files checked; the header is what sets them.
+
+### `.img` (46 files) ✅
+
+A 12-byte header `(u32 0, u32 width, u32 height)`, then raw bottom-up BGR24.
+All 46 decode with `decode_bgr`. Example: `bg07b.IMG` is 275 × 224
+(12 + 275 × 224 × 3 = 184 812 bytes).
+
+### `.anm` (184 files) 🟡
+
+Animation files in the ADV2 `.anim` layout. The first track's first frame
+offset is 1 668, the ADV2 overlay header size. `overflow_adv2::Anim::parse`
+reads them.
+
+* Raw BGR frames (`FrameEncoding::Bgr`) decode with ADV2's `decode_frame`.
+* `.char` frames (574 frames in total, 400 of them `.char`) do not decode with
+  ADV2's decoder, which expects a bare stream at 800 × 600. They start with the
+  sprite header below.
+
+### Sprites: `.chd` (248 files) and `.anm` `.char` frames 🟡
+
+A 20-byte header of five `u32` values, then an ADV2 `.char` stream of
+**800 × 600** (`decode_sprite`; the screen size is what the EXE passes to the
+draw routine, `FUN_004225ca`). The header:
+
+| Offset | Field |
+|---|---|
+| 0 | `1` in all 648 sprites |
+| 4 | ✅ `x`: left edge of the sprite (`.anm`) |
+| 8 | 🟡 `y`: vertical position, see below |
+| 12 | ✅ `w`: width |
+| 16 | ✅ `h`: height |
+
+Checked on the `.anm` frames (`tests/graphics.rs`):
+
+* ✅ All 393 `.char` frames of the `.anm` files with tracks have `x` and `x + w`
+  inside the track rectangle, and `y` inside the track's rows. The header
+  uses the screen coordinates of the track.
+* ✅ For 354 of 400 sprites (`snow_radish_anm_sprite_pixels_match_header`,
+  diagnostic), the visible pixels lie in columns `x .. x + w − 1` and rows
+  `y − h + 1 .. y`, where the rows are counted top-down. So `y` is the **bottom**
+  edge there (`STKGR7d.ANM`: header `y = 365`, `h = 27`, pixels 339..365).
+* ❓ The other 46 (`cursor01.anm`, for example) fit rows `y .. y + h − 1`
+  instead, so `y` is the top edge there. The rule that decides between the two
+  is not known yet.
+* ❓ The `.chd` headers do not fit this layout. `(w, h, x, y)`-style readings
+  give `x + w = 800` in most files (`548 + 252`, `463 + 337`), and `y + h = 600`
+  in some (`127 + 473`). They are not verified against pixels yet.
+
+Reading the header as `(w, h)` for the stride and rows overflows in 413 of 648
+sprites, so those words are not the picture size.
+
+Where the engine reads the header (Ghidra, `OF_ADV3.EXE`): the dispatcher
+`FUN_004226ae(target, obj, x, y, flag)` switches on the first word of the
+object:
+
+* Type `1` (sprite): drawn only if word 3 (`w`, byte 12) and word 4 (`h`, byte
+  16) are non-zero. The picture data starts at word 5 (byte 20) and goes to
+  `FUN_0042291e(..., 800, 600)`, so the stream is always full screen and is
+  placed at the caller's `x, y`. Words 1 and 2 (`x`, `y`, bytes 4 and 8) are
+  not used by this path; the animation code that owns the track rectangle is
+  the likely user.
+* Type `2`: composite (words 5–8 hold a position and size, and a member name
+  at word 15).
+
+So `w` and `h` are confirmed as the sprite's size. `x` and `y` are confirmed
+against the pixels only for the `.anm` cases above.
+
+### `.snw` (3 files) ❓
+
+`SLINE01.SNW` (2 492 bytes): `u32 6`, `u32 0`, `u32 620`, then `u32 405`
+repeated, which looks like a per-row table. Not decoded yet. Names suggest
+scrolling line effects. Needs Ghidra.
+
+## Audio ✅ container and decoders, 🟡 quality
+
+* `.adps` (`SOUND.DAT`, 123 members) and `.adp4` (`VOICE.DAT`, 4 428 members)
+  decode with the ADV2 decoders (`overflow_adv2::audio`). Every member decodes to
+  the sample count in its header, and every member is read (`tests/audio.rs`).
+* The `.adps` header is the same in every file: `u32 4`, `u32 size − 12`,
+  `u32 0`, `u32 size − 16`.
+* Smoothness (mean neighbour difference relative to amplitude, from the Pure Mail
+  test): 35 of 123 `.adps` files are above 0.6, nearly all sound effects
+  (`se018`–`se087`, `se201`–`se215`); 46 of 4 428 `.adp4` voices are above 0.6.
+  The effects may be noise-like, as in Pure Mail, but that is not verified by
+  ear. Treat them as unconfirmed until someone listens to them.
+
+## Scripts (`.obj`) ✅ layout, 🟡 meaning of the fields
+
+`overflow_adv3::script::Script::parse` reads all 33 scripts (`tests/scripts.rs`):
+version 3 in every file, 39 functions and 109 532 instructions in total.
+The layout follows the loader in `OF_ADV3.EXE` (see Ghidra findings below),
+where the table offset is a **u32**. ADV2's `u16` reading fails on `srvtmr.obj`.
+
+Still open: the `u16` at offset 4 (519 in `main.obj`, 4288 in `srvtmr.obj`),
+the instruction set (the ADV2 opcodes are not checked against these files),
+and the `sys` function table.
+
+## Savegames ✅ sizes and load/save paths, ❓ contents
+
+The engine keeps three state files in `SAVE\` (paths built at startup by
+`FUN_0041dc4e`). Each is loaded whole into a buffer and saved from it:
+
+| File | Engine buffer | Record | Install | Save |
+|---|---|---|---|---|
+| `SAVEFL.SAV` | `DAT_006adb28` | flat block | 16 384 bytes, all zero | `FUN_004185f7` writes `0x4000` bytes |
+| `SAVERD.SAV` | `DAT_004cd328` | 5 bytes, count in `DAT_004cd32c` | 0 bytes | `FUN_00405d40` writes `count × 5` |
+| `SAVESW.SAV` | `DAT_004cd334` | 7 bytes, count in `DAT_004cee8c` | 0 bytes | `FUN_00405d64` writes `count × 7` |
+
+Also named in the startup code: `SAVE\SAVETM.SAV` (checked against the first
+byte of a file, `FUN_0041dc4e`). It is not in this install.
+
+Load functions: `FUN_00418570` (flags), `FUN_00405dd6` (read records),
+`FUN_00405e96` (switch records). Records are allocated with a minimum of
+0x20000 entries for read state when the file is missing (`FUN_00405dd6`).
+
+Not yet known: the meaning of most flag slots (see Script variables below), the record
+fields of `SAVERD` and `SAVESW`, and the `savedata%02d.dat` slot format (named in
+the EXE, not present in this install). `overflow_adv3::save` checks the sizes.
+
+## Script variables (`SAVEFL.SAV`) 🟡
+
+The 16 KB flag block is an array of **4 096 `int32`** slots (`0x4000` bytes),
+held in memory at `DAT_006adb28`. It is the whole of `SAVEFL.SAV`.
+
+How scripts reach it (Ghidra, `OF_ADV3.EXE`):
+
+* An operand is 16 bits. Bits 12–15 are its class (`FUN_00405095`). Class `5`
+  is a global variable, and the low 12 bits are the slot (`global_slot`).
+  Any other class reads a frame table (`DAT_00478998`, indexed by the whole
+  operand) that is not saved.
+* The getter is `FUN_004186dc` and the setter `FUN_004186b9`. They are
+  registered with the VM by `FUN_00432043` (`FUN_0040400c`, `FUN_0040401b`).
+* The getter also returns engine values for a few indices, and these are not
+  stored in the block: `1`, `2` (`DAT_00be68d8`, `DAT_00bb5b38`), `3` (the clock
+  as `HHMM`), `4` (the date as `day + month × 31 + (year − 1999) × 372`), `5`
+  (always 0), `6`, `7`, `0x1e`–`0x23`, and slots `0x28`–`0x47` from a runtime
+  table (`DAT_00be1e34`).
+
+Slots inside the block that are known:
+
+* `0x216 + row × 20 + column` (`row < 150`, `column < 20`) is the CG gallery
+  table (`FUN_0040adb8` reads it, `FUN_0040ae32` writes it, `gallery_slot`).
+  `FUN_0040ac42` sets a column when a named event (`EV01a`, `EV01a,EV01b`, …)
+  has been seen, and `FUN_00408eaf` (the gallery screen) draws the thumbnails
+  from these flags. Its names are in the table at `0x44d8e0`, 0x118 bytes per
+  row, comma-separated per column. So the gallery state is saved here.
+
+Slots `0`–`0x215`: general script variables. Their meaning is not mapped yet;
+the next step is the script handlers that read operands of class `5` (the
+callers of `FUN_00405095`).
+
+## `sys` handlers (82) ✅ names and roles, see the table
+
+Registered in `sys_init_handlers` (`FUN_00432043`) by `sys_register_handler`
+(`FUN_00404576`), which stores the function in `DAT_00478598[id]` for ids
+`0x00`–`0xFF`. Each handler gets `(vm, argc, args)`. An argument is one
+`u32`:
+
+```
+bits 0–15   value: immediate, operand (for class 1), or string index
+bits 16–19  type: 0 = immediate, 1 = operand target (vm_operand_get/set),
+            2 = string or object reference
+bits 20–31  for type 2, the string table id (script_string_table_get)
+```
+
+`vm` is the script state. Its count of pending text entries is at `+0x2e0c`,
+and the entries (8 bytes each: table id, index) are at `+0x2a0c`. The
+handler's name is in Ghidra; the ✅/🟡 column says how sure the role is.
+
+| id | Ghidra name | Role | |
+|---|---|---|---|
+| 01 | `sys_01_text_show` | Shows the queued text entries (`text_show_entries`) | ✅ |
+| 02 | `sys_02_transition_if_state0` | If the screen is hidden, `screen_present_mode(…, 1)` | ✅ |
+| 03 | `sys_03_transition_if_state1` | If the screen is shown, `screen_present_mode(…, 2)` | ✅ |
+| 04 | `sys_04_mark_read_record` | `trace_record_push`, `skip_mode_set`, and `saverd_append` (5-byte SAVERD record) | ✅ |
+| 05 | `sys_05_set_text_state_triple` | Sets the text mode `DAT_006d8978` (last immediate arg) and a pending speaker string `DAT_006d897c/8980` (last type-2 arg). `text_show_entries` shows the speaker as a header when the mode is not 1, then sets the mode back to 1 | ✅ |
+| 07 | `sys_07_text_layout0_then_call` | Text layout 0, then `choice_menu_store_index` | ✅ |
+| 08 | `sys_08_savesw_count_dec` | Decrements the SAVESW record count (`savesw_count_dec`) | ✅ |
+| 09 | `sys_09_choice_menu_store` | Runs `choice_menu_run`; stores the chosen string | ✅ |
+| 0a | `sys_0a_text_clear_state1` | Clears the text count, state 1 | ✅ |
+| 0b | `sys_0b_choice_menu_autosave` | Stage init, fixed string `0x62`, `choice_menu_run` over the pending entries, result to the operand, `saverd_append`, `obj_queue_push(…, 3)`, then `savealt_copy_slot(99, 0x62)` (autosave slot 99) | ✅ |
+| 10 | `sys_10_load_script_string` | Loads the script named by a string arg (`script_load_named`) | ✅ |
+| 11 | `sys_11_reset_stage` | `vm_clear_operand_table`, `stage_reset_objects`, `set_stage_mode(0)` | ✅ |
+| 12 | `sys_12_title_queue_push_mode0` | `set_window_title_info(0)`, `obj_queue_push(obj, 0)` | ✅ |
+| 13 | `sys_13_stage_init` | `stage_subsystems_init` | ✅ |
+| 14 | `sys_14_stage_release` | `stage_subsystems_shutdown` (releases the five subsystems) | ✅ |
+| 15 | `sys_15_debug_messagebox_string` | `debug_messagebox` with a string (debug builds only) | ✅ |
+| 16 | `sys_16_debug_messagebox_var` | `debug_messagebox("flagout %x %d")` (debug only) | ✅ |
+| 17 | `sys_17_name_entry` | `cursor_show_inc`, `name_entry_dialog`, `cursor_hide_dec`, `name_entry_check_default` | ✅ |
+| 18 | `sys_18_clear_flags` | Clears `DAT_004cd324` and `DAT_004cb7c8` | ✅ |
+| 19 | `sys_19_title_queue_push_mode1` | `set_window_title_info(0)`, `obj_queue_push(obj, 1)` | ✅ |
+| 1a | `sys_1a_destroy_window` | `DestroyWindow` (exit) | ✅ |
+| 1b | `sys_1b_set_flag_bb5b4c_0` | `set_flag_bb5b4c(0)` | ✅ |
+| 1c | `sys_1c_call_script` | Pushes the return point on a 500-entry stack, loads the named script | ✅ |
+| 1d | `sys_1d_return_script` | Pops the stack and reloads the caller | ✅ |
+| 1e | `sys_1e_store_scene_value` | Stores the last immediate arg in `DAT_00be6380`. The value is saved and restored with the scene (`scene_snapshot_build` / `scene_snapshot_restore`) | ✅ |
+| 20 | `sys_20_menu_loop_run` | Runs `menu_loop_run(1, 1)`: the menu key loop, which posts `WM_COMMAND` | ✅ |
+| 21 | `sys_21_wait_skippable` | Waits in 10 ms steps, skippable | ✅ |
+| 22 | `sys_22_wait_scaled_skippable` | Waits, scaled by `DAT_00bb407e`, skippable | ✅ |
+| 23 | `sys_23_wait_17ms_skippable` | Waits in 17 ms steps, skippable | ✅ |
+| 30 | `sys_30_event_image_mark_seen` | `event_image_show(name)`, then `gallery_mark_event` | ✅ |
+| 31 | `sys_31_sprite_anim_add` | `obj_anim_sprite_add`: an animated sprite object at x, y | ✅ |
+| 33 | `sys_33_result_banner` | Shows the `youwin` / `youlose` banner | ✅ |
+| 34 | `sys_34_text_layer_insert` | Fills the first free of 10 text layers (0x2c bytes each, `DAT_00be8f7c`) with the (table, index) pairs, then `draw_text_block`. If all 10 are in use, nothing is drawn | ✅ |
+| 35 | `sys_35_mark_movie_event` | Marks `EVmov01a`/`02a`/`03a` as seen | ✅ |
+| 36 | `sys_36_mark_event_seen` | `gallery_mark_event(name, 1)` | ✅ |
+| 40 | `sys_40_screen_transition` | `screen_transition_effect(effect < 0x100, …)` | ✅ |
+| 41 | `sys_41_copy_frame_buffer` | Copies the 800×600×3 frame buffer | ✅ |
+| 42 | `sys_42_copy_frame_mode4` | `screen_copy_frame` (screen mode 4) | ✅ |
+| 45 | `sys_45_event_release_screen_fx` | `event_image_release_all`, `event_image_free_buffers`, `screen_fx_3param` | ✅ |
+| 60 | `sys_60_play_438ac6` | `audio_play_adps(name, loop)`: channel 2, appends `.ADPS`, stops the current audio | ✅ |
+| 61 | `sys_61_audio_play_adps_vol` | `audio_play_adps_ch2_vol(name, loop, volume mode)` | ✅ |
+| 62 | `sys_62_audio_play_adps_ch5_or_fade` | Channel 5, or a fade if the name is empty | ✅ |
+| 63 | `sys_63_audio_stop_current` | `audio_stop_current` | ✅ |
+| 64 | `sys_64_audio_fade_channel2` | `audio_fade_channel2(mode)` | ✅ |
+| 65 | `sys_65_wait_sfx2_busy_skippable` | Waits while `sfx_channel2_busy`, skippable | ✅ |
+| 66 | `sys_66_store_sfx2_busy` | Stores `sfx_channel2_busy` in a type-1 arg | ✅ |
+| 70 | `sys_70_bgm_play_track` | `bgm_play_track(track, loop)`: BGM on channel 1 | ✅ |
+| 73 | `sys_73_bgm_stop` | `bgm_stop` | ✅ |
+| 74 | `sys_74_bgm_fade` | `bgm_fade(mode)`: fades channel 1 | ✅ |
+| 75 | `sys_75_wait_bgm_busy_skippable` | Waits while `audio_bgm_busy`, skippable | ✅ |
+| 80 | `sys_80_message_voice_line` | Shows a text line and plays its voice on channel 0 (`voice_play_adp4`) | ✅ |
+| 83 | `sys_83_wait_voice_busy` | Stops the voice and waits while `voice_channel0_busy` | ✅ |
+| 84 | `sys_84_voice_fade_channel0` | `voice_fade_channel0(mode)` | ✅ |
+| 85 | `sys_85_wait_voice_busy_skippable` | Waits while `voice_channel0_busy`, skippable | ✅ |
+| 88 | `sys_88_audio_request_reset` | `audio_request_reset`: sets a reset flag | ✅ |
+| d0 | `sys_d0_music_room` | `music_room_screen`: plays the tracks from a 22-entry list | ✅ |
+| d1 | `sys_d1_gallery_open` | Opens the CG gallery (`FUN_00408eaf`) | ✅ |
+| d2 | `sys_d2_thumb_select` | `thumb_select_screen`; the selected index goes to the operand | ✅ |
+| d3 | `sys_d3_ending_roll` | `ending_roll_run(a, b)`: loads the `*.evd` / `*.anm` staff roll and plays `b` | ✅ |
+| d4 | `sys_d4_menu4_select_b` | `menu4_select_b`: four-item menu, result to the operand | ✅ |
+| d5 | `sys_d5_menu4_select` | `menu4_select(imm)`: four-item menu, result to the operand | ✅ |
+| d6 | `sys_d6_slot_queue_push` | Pushes two (string id, value) pairs into queue row `slot − 3` of `DAT_00be6398` (7 rows × 12 entries × 16 bytes). The oldest entry is dropped. The table is saved with the scene | ✅ |
+| d7 | `sys_d7_mark_etc_seen` | `mark_etc_seen_by_name`: marks a name in the `etc00` table, flag `0xdce + index` | ✅ |
+| d8 | `sys_d8_set_stage_mode` | `set_stage_mode(imm)`, and clears two flags if 0 | ✅ |
+| d9 | `sys_d9_noop_loop` | Does nothing | ✅ |
+| da | `sys_da_noop_loop` | Does nothing | ✅ |
+| db | `sys_db_select_with_time` | `select_screen_with_time`: a 10-item select with a play-time display | ✅ |
+| dc | `sys_dc_select3` | `select3_screen(default, mode)`: three-item select | ✅ |
+| dd | `sys_dd_slideshow` | `slideshow_screen`: a timed viewer with a voice | ✅ |
+| de | `sys_de_random_pick_unused` | Random 1–10 that is not one of the six `L237`–`L242` flags | ✅ |
+| df | `sys_df_cg_grid` | `cg_grid_screen`: a CG thumbnail grid | ✅ |
+| e0 | `sys_e0_open_popup_menu` | `PostMessageA(main, 0x806b, 1, 0)`. `main_wndproc` handles `0x806b` by opening a popup menu: `popup_menu_open_main` (`OFADVPOPUP`) or `popup_menu_open_back` (`OFADVBACKPOPUP`), depending on `DAT_00bb5b50`. `wParam = 1` skips the ESC key that `wParam = 0` would inject | ✅ |
+| e1 | `sys_e1_call_0bba` | `post_wm_command(0xbba)` | ✅ |
+| e2 | `sys_e2_call_0bbb` | `post_wm_command(0xbbb)` | ✅ |
+| e3 | `sys_e3_stage_next_slot` | If the stage is active, `stage_set_fixed_string(0x61)`; `DAT_00be715c = n + 1` | ✅ |
+| e4 | `sys_e4_stage_set_string_slot` | `stage_set_string_slot(operand, string)` | ✅ |
+| f0 | `sys_f0_menu_list_select` | `menu_list_select`: a list dialog, result to the operand | ✅ |
+| f1 | `sys_f1_text_input_to_operand` | `text_input_dialog(prompt, value)`, result to the operand | ✅ |
+| f2 | `sys_f2_text_input_show_event` | `text_input_dialog`, then `event_image_show` and `gallery_mark_event` | ✅ |
+| f3 | `sys_f3_text_input_sprite_add` | `text_input_dialog`, then `obj_anim_sprite_add` | ✅ |
+| f4 | `sys_f4_open_display_settings` | Opens the Windows display settings (`Rundll32` / `Shell32`) | ✅ |
+| f5 | `sys_f5_noop` | Does nothing | ✅ |
+
+Shared helpers renamed on the way:
+
+* `vm_operand_get` (`FUN_00405095`), `vm_operand_set` (`FUN_004050f5`): read
+  and write an operand, see Script variables.
+* `var_get_special_or_flag` (`FUN_004186dc`): the variable getter.
+* `choice_menu_run` (`FUN_00425a70`): the choice screen. It returns the key
+  pressed and the chosen index.
+* `choice_menu_store_index` (`FUN_0043444a`): stores the chosen index.
+* `script_string_table_get` (`FUN_0040429a`): resolves a (table, index) string.
+* `audio_play_adps` (`FUN_00438ac6`), `audio_stop_current` (`FUN_00438bd0`),
+  `audio_channel_free` (`FUN_0042dc85`), `sfx_channel2_busy` (`FUN_00438a70`),
+  `voice_channel0_busy` (`FUN_00440b60`). The audio mixer is in the next section.
+* `post_wm_command` (`FUN_0043f5e8`): `PostMessageA(main, WM_COMMAND, id)`.
+* `savesw_count_dec` (`FUN_004061eb`), `text_show_entries` (`FUN_00433505`),
+  `text_window_layout_set` (`FUN_00426848`), `screen_present_mode`
+  (`FUN_004107d0`, modes 1–5).
+
+Also renamed (stage, menus, saves, text input):
+
+* `stage_subsystems_init` (`FUN_00436898`) and `stage_subsystems_release`
+  (`FUN_004367df`): the five stage subsystems. `stage_active_check` (`FUN_0043677b`).
+* `set_stage_mode` (`FUN_00436710`), `stage_reset_objects` (`FUN_0040f1da`),
+  `stage_objects_any_active` (`FUN_0040f4ad`), `vm_clear_operand_table` (`FUN_00404131`).
+* `obj_queue_push` (`FUN_0040ece1`): a 12-byte record into an object queue.
+* `set_window_title_info` (`FUN_0043f51d`): the window title.
+* `event_image_show` (`FUN_0040b16c`) and `event_image_release_all` /
+  `event_image_free_buffers` (`FUN_0040b853`, `FUN_0040b693`): event image
+  frames (`*.evd` and `*.anm`).
+* `obj_anim_sprite_add` (`FUN_0040b972`): an animated sprite object (`*.anm` +
+  `*.chd`, with a `dummy00.chd` fallback).
+* `saverd_append` (`FUN_00407d76`): appends a 5-byte record to SAVERD. Only the
+  first four bytes are written.
+* `trace_record_push` (`FUN_004061ff`): a 5-byte record into a 0x10000-slot
+  trace buffer; it is cleared by `clear_flag_4cb7c8`.
+* `skip_mode_set` (`FUN_004272a9`), `set_flag_bb5b4c` (`FUN_00427176`).
+* `debug_messagebox` (`FUN_004121fa`): `MessageBox` with a printf format. Shown
+  only when `DAT_00bb5172` is set (debug).
+* `gallery_mark_event` (`FUN_0040ac42`): finds the event name in the table at
+  `0x44d8e0` (92 rows of 0x118 bytes) and sets its flag.
+* `draw_text_block` (`FUN_0043ec90`): draws a text block (`DAT_006e4db8`
+  table, 0x584c bytes per block, with centring flags).
+* `text_input_dialog` (`FUN_0041031a`): an edit-box dialog. `menu_list_select`
+  (`FUN_004102a3`): a list-box dialog.
+* `stage_set_fixed_string` (`FUN_00437be4`), `stage_set_string_slot`
+  (`FUN_00436792`): stage string slots.
+* `savealt_copy_slot` (`FUN_004370d7`): copies `SAVE\SAVEAL%02d.SAV` between
+  slots when the source exists. This is a second save naming scheme.
+* Screens: `music_room_screen` (`FUN_0042bc93`), `thumb_select_screen`
+  (`FUN_0043daaf`), `ending_roll_run` (`FUN_00418886`), `menu4_select`
+  (`FUN_004403de`), `menu4_select_b` (`FUN_0042d566`), `select_screen_with_time`
+  (`FUN_00401468`), `select3_screen` (`FUN_004027dd`), `slideshow_screen`
+  (`FUN_0043d327`), `cg_grid_screen` (`FUN_0044295e`), `name_entry_dialog`
+  (`FUN_0042c8b0`), `name_entry_check_default` (`FUN_0042d41c`),
+  `mark_etc_seen_by_name` (`FUN_0043ec29`, the `etc00` table, flags from
+  `0xdce`).
+* Cursor: `cursor_show_inc` (`FUN_0040e440`), `cursor_hide_dec` (`FUN_0040e476`).
+
+Scene state (the globals that the `sys` handlers write, saved with the scene):
+
+* `scene_snapshot_build` (`FUN_00436908`): copies `DAT_00be6384`–`6390`,
+  `DAT_00be6380`, the stage values `DAT_00be9324`–`932c`, the window title
+  and the 0x540-byte queue table at `DAT_00be6398` into a 0x1460-byte block.
+  It returns the block, and its size goes to the output pointer.
+* `scene_snapshot_restore` (`FUN_004377fd`): the reverse. It clears the event
+  images and sprites, restores the same globals, replays the stage strings
+  (`draw_text_block`), starts the saved BGM and voice, and runs
+  `screen_transition_effect(2, 0x215, 0)`.
+* `engine_startup_init` (`FUN_0041dc4e`): the boot sequence. It sets
+  `DAT_00be6384`–`6390` to −1, fills the 7 × 12 queue table with −1, builds the
+  paths (`OF_ADV3.INI`, `SAVE\SAVERD.SAV`, `SAVESW.SAV`, `SAVEFL.SAV`,
+  `SAVETM.SAV`, `PACK\*.DAT`), finds the pack files, and calls
+  `sys_init_handlers`.
+
+Queue table at `DAT_00be6398`: 7 rows of 12 entries, each 16 bytes
+(`string id`, `value`, `string id`, `value`). `sys_d6` pushes into it, and
+`scene_snapshot_build` saves it.
+
+Main window: `FUN_00422f6d` registers `OverFlowADV_305_MAIN_WINDOW` with
+`main_wndproc` (`FUN_00423907`, Ghidra name). `WinMain` is `FUN_00422be7`, and
+the entry point (`0x443b34`) calls it. `main_wndproc` handles the popup
+messages:
+
+* `0x806b`: if `DAT_00bb504a` is 0, `wParam = 0` injects ESC (`0x1b`) and sets
+  bit 2 of `DAT_00bb5b48`. Otherwise it sets bits 0 and 2 of `DAT_00bb5b48`
+  and calls `popup_menu_track` (`FUN_004250e4`) with `popup_menu_open_main`
+  (`FUN_004250c6`, `OFADVPOPUP`) or `popup_menu_open_back` (`FUN_004250d5`,
+  `OFADVBACKPOPUP`).
+* `0x806d`: toggles drag-and-drop and the window title.
+* `0x806e`: `WinHelpA` if the help file exists.
+
+Every `sys` handler is now named and its role verified. The `sys` table has no 🟡 rows left.
+The rest of the table is verified by the callees listed above.
+
+## Audio mixer and screen (Ghidra, `OF_ADV3.EXE`) 🟡
+
+The audio path is a software mixer on `waveOut`. It is not the ADV2 decoder
+path, although the ADPS/ADP4 decoders are the same.
+
+* Device: `DAT_006cb4f0` is the `HWAVEOUT`. Two `WAVEHDR`s (`DAT_006cb4f4`)
+  are used as a double buffer. Stop and close run in `audio_channel_stop(-1)`.
+* Six channel records, 0xa6 bytes each, from `DAT_006cb50c`. The state word is
+  at `DAT_006cb52c + ch × 0xa6`: `0` idle, `1` playing, `2` stopping.
+* Lock: `audio_lock` waits on `DAT_006cb4e8`, `audio_unlock` releases it.
+* Channel roles, from the callers:
+  * `0`: voice (`voice_play_adp4`, `.ADP4`, used by sys `80`, `84`, `83`, `85`).
+  * `1`: BGM (`bgm_play_track`, `bgm_fade`, `bgm_stop`; names are built as
+    `%s.ADPS` / `%s.P16S` from the track table at `0x44d728`, stride `0x18`).
+  * `2`: sound effects (`audio_play_adps`, sys `60`, `61`, `64`).
+  * `5`: second effect path (sys `62`, when the name is empty it fades instead).
+  * `3`–`5` are the second bank for `0`–`2`; `audio_channel_play` picks one
+    when the first is busy.
+* `audio_channel_play(data, size, kind, volume, wait, channel, fade)`:
+  * `kind` `1` reads an ADPS header (the `.adps` layout above); `0` is plain.
+  * `volume` is clamped to `0`–`256`.
+  * `wait` `0` blocks until the channel is free (`audio_channel_wait_free`),
+    `1` returns at once.
+  * `fade` is an optional `(start, step)` pair; `audio_channel_fade` sets
+    `step = -step` and a target of `0x100`.
+* MIDI-style BGM (`.MIDD`, `.P16S` track selection) is a set of stubs in this
+  build (`audio_stub_midi_*`, all return 0). Only the `.ADPS` path is live.
+* Helper `audio_scale_by_mode(value, mode)` scales a value by `1`, `1/2`, `2`,
+  `1/4` or `4` (mode `0`–`4`). `bgm_fade` uses it before `audio_channel_fade`.
+* `audio_heap_alloc` is `HeapAlloc` on a private heap (`DAT_006cc61c`), and it
+  adds to a byte counter at `DAT_006d8970`.
+
+Screen:
+
+* Frame size is `0x15f900` = 800 × 600 × 3 = 1 440 000 bytes (BGR24). That size
+  is the argument of every copy and effect below.
+* `screen_copy_frame` (`FUN_004184ed`) copies the frame when `DAT_00bb4f3a` is 0
+  (`FUN_0040da5c`), and otherwise calls `FUN_0040da9e` with a zero source.
+  `screen_copy_frame_alt` (`FUN_00418529`) is the same with `FUN_0040da41`.
+* `screen_fx_3param` (`FUN_004184c6`): `FUN_0040da77(buf, 800, 600, a, b, c)`.
+* `screen_transition_effect` (`FUN_00413c69`): the effect id must be below
+  `0x100`. When `DAT_00be6f28 == 3` it sets six slots (`0x6ad2d0`–`0x6ad2f8`)
+  to the real effects; otherwise all six point to `FUN_00413e53`. It then calls
+  `DAT_006ad2c8[id]`, so the table at `0x6ad2c8` is indexed by the effect id.
+* `mem_move_overlap_safe` (`FUN_00443270`): `memmove` with the same contract.
+
+## Ghidra findings (`OF_ADV3.EXE`, 2026-12-09)
+
+Functions are named by Ghidra (`FUN_xxxxxxxx`); addresses are from the
+loaded EXE (image base 0x400000).
+
+### Script loader (`FUN_0040438c`) ✅
+
+The loader reads the first word of the `.obj` as a **`u32`** (not `u16`) and
+uses it as the offset of the function table:
+
+```
+u32  table_offset    function table; code starts at table_offset + table_size
+u16  field           at offset 4; not a pool count (519 in main.obj, 4288 in srvtmr.obj)
+...
+u32  table_size      at table_offset; 4 + 8 × functions
+function × n        8 bytes: u8 number at +0, u8 at +1 (group?), i16 params at +2, entry u16 at +4 (bytes 4–7 of the record), end u16 at +6
+...  code           instructions, then u16 id at end−4 and u16 version at end−2
+```
+
+The optional `STACKFile:` 32-byte header is skipped when the file is longer
+than 32 bytes and starts with that tag (same as ADV2).
+
+Consequence: ADV2's `Script::parse` reads `pool_end` as `u16` at offset 0 and
+`pool_count` at offset 2. In `srvtmr.obj` that gives a bogus table offset of
+0x2d04; the real one is 0x12d04 (table size 4, no functions). `main.obj` only
+matches because its high halfword is zero. ❓ The meaning of the `u16` at 4
+and whether the "pool" of ADV2 exists in ADV3 is still open; no pool-reading
+code appears in this loader.
+
+### Sprite drawing 🟡
+
+* `LOCPU.DLL`, `HICPU.DLL`, `MMX.DLL`, `SSE.DLL`, `SSE2.DLL` in this install
+  are **different binaries** from the Pure Mail ones (md5 differs), but export
+  the same names (`LoadChr`, `DecodeChr`, `LoadRgb`, `DecodeMapChr`, ...).
+* `LoadChr` (RVA `0x1890`, stdcall, 7 arguments) reorders them and calls the
+  clip routine at `0x10001190`, which skips rows (`0x10001220`, the same
+  `0x9F`/`0xFF` rules as `.char`) and then calls `DecodeChr` (`0x100023f0`).
+  The DLL does not parse the 20-byte sprite header; the clipping inputs come
+  from the caller.
+* The caller in `OF_ADV3.EXE` passes the screen as **800 × 600**
+  (`FUN_004225ca` calls `FUN_0042291e(..., 800, 600)`), which matches the
+  full-screen stream found above.
+* The call site that reads the sprite header and passes `x`, `y` and size to
+  `LoadChr` is not yet located. The EXE calls the DLL through function
+  pointers stored in the object (`this+0x164`, `this+0x178`); the wrappers
+  `FUN_0040e220` and `FUN_0040e350` forward to them.
+
+### Loader and object list
+
+* `FUN_0041cb7a`: member lookup by name in the pack index; entries are 0x50
+  bytes, name at +4, as in ADV2.
+* `FUN_00422606`: object dispatcher. Type `3` draws directly; type `4` loads
+  a second member (name at object word 7) and draws it at word 0x17.
+* `FUN_00409b6c` loads the gallery sprites `cgm00.evd`, `cgm01.chd`… and
+  `SAM.IMG`; `FUN_0040237c` loads the map sprites (`mapbase.evd`,
+  `map0001.chd`… `map_h04.chd`, 47 names); `FUN_00401156` formats
+  `bg%02d%s.img`.
+
+### Strings that identify the engine
+
+`STACKFile:`, `sys[0x%x]`, `usr[0x%x]`, `OF_ADV2_BGM_SEMAPHORE`,
+`%s.ADPS`, `%s.MIDD`, `%s.P16S`, `OverFlowADV_BGM_WINDOW`. The debug
+formats (`drawtime`, `ERROR run obj`) show the same script trace that
+ADV2 prints.
+
+### Open
+
+1. (Resolved: the sprite dispatcher is `FUN_004226ae`, see above.) The meaning of `x` and `y` for sprites that are not animation frames.
+2. The `.obj` function-table entry layout in full, and the instruction
+   encoding (ADV2 notes apply only if unchanged).
+3. The `sys` table: read and named (see `sys` handlers). Only `sys_e0` (the `0x806b` message) is still 🟡.
+
+### Sprite dispatch (resolved, 2026-12-09)
+
+* `FUN_004226ae` is the sprite/picture dispatcher; `FUN_00422606` is the
+  object-list dispatcher that handles types 3 and 4 (`.evd` and menus).
+* The DLL binding (`FUN_0040cea0`) stores the exports at the renderer object:
+  `+0x164` `LoadChr`, `+0x168` `DecodeChr`, `+0x174` `SkipLineChr`,
+  `+0x178` `LoadRgb`, `+0x180` `DecodeMapChr`, `+0x184` `DecodeLz`.
+* Type `3` (`FUN_004225a0` → `FUN_0040e350`) calls `LoadRgb` with the data at
+  byte 12. This is why `.evd` has a 12-byte header.
+* Call chain for sprites: `FUN_004225ca` → `FUN_0042291e(…, 800, 600)` →
+  `FUN_0040daec` → `FUN_0040e220` → `LoadChr` (`+0x164`).
