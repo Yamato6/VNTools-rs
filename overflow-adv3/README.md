@@ -9,11 +9,12 @@ It reuses the `.DAT` pack reader and the image and audio decoders of
 | `.DAT` packs (`GRAPHIC`, `SCRIPT`, `SOUND`, `VOICE`) | ✅ read through `overflow_adv2::Pack` |
 | Scripts (`.obj`) | ✅ parse (layout from the engine loader), ✅ instruction decoding and `disassemble`, 🟡 meaning of some variables |
 | Images: `.evd`, `.img`, sprites (`.chd`), `.anm` | ✅ `.evd` and `.img` decode, 🟡 `.anm` and sprite placement |
+| Text the player sees (`text.rs`) | ✅ dialogue, speakers and choices found by following `text` and `sys` 01/05/07/09/0b; 🟡 texts shown through `sys 34` and the text input dialogs are not followed yet |
 | Expressions (string table entries, mode `05`) | ✅ grammar and evaluation (`expr::evaluate`), 🟡 values not checked in the game |
 | Audio (`.adps`, `.adp4`) | ✅ decode with the ADV2 decoders, 🟡 quality not checked by ear |
 | Saves (`SAVE\`) | ✅ sizes and paths, ❓ record contents |
 | `sys` handler table | ✅ all 82 handlers named and verified in Ghidra (`script::sys_name`, `FORMATS.md`) |
-| Command line (`vntools adv3`) | not added yet; the crate is a library for now |
+| Command line (`vntools adv3`) | ✅ `info`, `list`, `extract`, `convert`, `disasm`, `text export` and `text check` (see the root README) |
 
 Format details and the Ghidra findings: [FORMATS.md](FORMATS.md).
 

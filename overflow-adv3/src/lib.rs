@@ -10,5 +10,6 @@ pub mod expr;
 pub mod graphic;
 pub mod save;
 pub mod script;
+pub mod text;
 
 pub use overflow_adv2::{Entry, Pack, PackError};

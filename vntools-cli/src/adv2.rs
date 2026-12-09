@@ -121,22 +121,22 @@ pub fn run(command: Command) -> Result<(), String> {
     }
 }
 
-fn open(path: &Path) -> Result<Pack<std::io::BufReader<fs::File>>, String> {
+pub(crate) fn open(path: &Path) -> Result<Pack<std::io::BufReader<fs::File>>, String> {
     Pack::open(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn matches(entry: &Entry, filter: Option<&str>) -> bool {
+pub(crate) fn matches(entry: &Entry, filter: Option<&str>) -> bool {
     filter.is_none_or(|f| entry.name.to_lowercase().contains(&f.to_lowercase()))
 }
 
-fn extension(name: &str) -> String {
+pub(crate) fn extension(name: &str) -> String {
     Path::new(name)
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default()
 }
 
-fn info(path: &Path) -> Result<(), String> {
+pub(crate) fn info(path: &Path) -> Result<(), String> {
     let pack = open(path)?;
     let trailer = pack.trailer();
     println!("pack:          {}", path.display());
@@ -161,7 +161,7 @@ fn info(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
+pub(crate) fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
     let pack = open(path)?;
     println!(
         "{:<40} {:>8} {:>10} {:>10} {:>10}",
@@ -195,7 +195,7 @@ impl Targets {
     }
 }
 
-fn is_audio(name: &str) -> bool {
+pub(crate) fn is_audio(name: &str) -> bool {
     matches!(extension(name).as_str(), "adp4" | "adps")
 }
 
@@ -434,7 +434,7 @@ fn convert_one(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
 
 /// Writes `<name>.wav`. Music (`.adps`) becomes intro + loop in one file,
 /// with the loop marked in a `smpl` chunk.
-fn write_audio(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
+pub(crate) fn write_audio(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
     let (samples, channels, sample_loop) = if extension(name) == "adps" {
         let music = audio::decode_adps(data).map_err(|e| e.to_string())?;
         let start = (music.intro.len() / 2) as u32;
@@ -467,7 +467,11 @@ fn write_audio(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
 /// Writes `<name>.png`, or `<name>.<label>.png` for each animation frame.
 /// The original extension stays in the name because several formats share
 /// a stem (`HIRO03_1.cgg`, `HIRO03_1.cgm`, `HIRO03_1.CRGB`, ...).
-fn write_pictures(output: &Path, name: &str, pictures: &[Picture]) -> Result<(), String> {
+pub(crate) fn write_pictures(
+    output: &Path,
+    name: &str,
+    pictures: &[Picture],
+) -> Result<(), String> {
     for picture in pictures {
         let file = if picture.label.is_empty() {
             format!("{name}.png")

@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 mod adv2;
+mod adv3;
 mod avi;
 mod lpp;
 mod mpeg;
@@ -27,6 +28,9 @@ enum Engine {
     /// OverflowADV2 engine (Pure Mail): .DAT packs.
     #[command(subcommand)]
     Adv2(adv2::Command),
+    /// OverflowADV3 engine (Snow Radish Vacation): .DAT packs.
+    #[command(subcommand)]
+    Adv3(adv3::Command),
     /// AVI movies (Indeo 5 video, PCM sound).
     #[command(subcommand)]
     Avi(avi::Command),
@@ -45,6 +49,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.engine {
         Engine::Adv2(command) => adv2::run(command),
+        Engine::Adv3(command) => adv3::run(command),
         Engine::Avi(command) => avi::run(command),
         Engine::Lpp(command) => lpp::run(command),
         Engine::Mpeg(command) => mpeg::run(command),

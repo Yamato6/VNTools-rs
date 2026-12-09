@@ -338,6 +338,7 @@ dependencies = [
  "indeo",
  "mpeg1",
  "overflow-adv2",
+ "overflow-adv3",
  "overflow-lpp",
  "png",
  "topcat-tcd3",

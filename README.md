@@ -18,7 +18,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 |---|---|---|---|
 | [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | Large PonPon (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler, text export for translation (PO), save files |
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO), save files |
-| [`overflow-adv3`](overflow-adv3/) | OverflowADV3 | Snow Radish Vacation (2001) | `.DAT` packs (shared with ADV2), scripts (`.obj`) layout, `.evd` and `.img` images, ADPS/ADP4 audio, save file sizes; library only, no CLI yet |
+| [`overflow-adv3`](overflow-adv3/) | OverflowADV3 | Snow Radish Vacation (2001) | `.DAT` packs (shared with ADV2), scripts (`.obj`) with disassembler and text export for translation (PO), `.evd`, `.img` and sprite images (to PNG), ADPS/ADP4 audio (to WAV), save file sizes |
 | [`topcat-tcd3`](topcat-tcd3/) | TOPCAT (TCD3 packs) | 果てしなく青い、この空の下で…。[完全版] (2009) | `.TCD` packs, images (to PNG), Ogg audio, script disassembler, text export for translation (PO), save files |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
@@ -37,6 +37,12 @@ vntools adv2 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
 vntools adv2 disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools adv2 text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools adv2 text check  "<game>/PACK/SCRIPT.DAT" po
+vntools adv3 info    "<game>/PACK/SCRIPT.DAT"
+vntools adv3 extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --png
+vntools adv3 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
+vntools adv3 disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
+vntools adv3 text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
+vntools adv3 text check  "<game>/PACK/SCRIPT.DAT" po
 vntools lpp  extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --convert
 vntools lpp  disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools lpp  text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
@@ -50,7 +56,7 @@ vntools mpeg frames  "<game>/TITLE.DAT" --output frames --every 30
 vntools mpeg audio   "<game>/TITLE.DAT" --output title.wav
 ```
 
-Each engine (`adv2`, `lpp`, `tcd3`, and `avi` and `mpeg` for movies) is a subcommand;
+Each engine (`adv2`, `adv3`, `lpp`, `tcd3`, and `avi` and `mpeg` for movies) is a subcommand;
 `vntools <engine> --help` lists what it can do.
 
 ## Using a crate from another project

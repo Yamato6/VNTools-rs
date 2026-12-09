@@ -283,6 +283,38 @@ Opcodes `00`–`21` and the mode numbers match OverflowADV2's (see
 `overflow-adv2/FORMATS.md`), but the VM is a different program. Do not
 reuse ADV2's VM code for ADV3 without checking it against this section.
 
+### Text shown to the player (`text.rs`) ✅ for dialogue, speakers and choices
+
+The `text` instruction (`09`) logs the accumulator when it holds a string
+table entry (`load str[n]` right before it). The log is emptied by `cleartext`
+(`0a`) and shown by a `sys` handler:
+
+| Handler | Shows | Role |
+|---|---|---|
+| `01` `text_show` | the logged strings as dialogue; the speaker set by the last `sys 05` is shown with them, and the speaker is then cleared | `dialogue` |
+| `07` `text_layout0_then_call`, `09` `choice_menu_store`, `0b` `choice_menu_autosave` | the logged strings as choice options | `choice` |
+| `05` `set_text_state_triple` | the second argument (a string) is the speaker name, shown with the next dialogue | `speaker` |
+
+Checks against the game:
+
+* In all 33 scripts, for every one of the 6 870 `text` instructions the nearest
+  preceding `load` is a `load str[n]` (checked on the disassembly, ignoring
+  `push` and `pop`). So no logged text comes from a variable or a parameter in
+  these scripts. The walk is linear and does not enter `usr` calls.
+* `main.obj` logs `はい` and `いいえ` before `sys 09`; `text.rs` finds 5
+  choice options in that script.
+* `srv1p.obj` opens with `はぁーあ`, said by `【神楽】` (speaker `sys 05`).
+  Narration has an empty speaker string, which means no name is shown.
+* The other `load str[n]` values (`se…` effect names, voice ids, file names)
+  are loaded but not logged, so they are not counted as text.
+* Result: 12 502 entries in the 33 scripts: 6 807 dialogue lines, 63 choice
+  options, and 5 632 speaker names (a speaker name is also an entry of its
+  own, with the `speaker` role; each dialogue line keeps a link to its speaker).
+
+Not followed yet: text shown through `sys 34` (`text_layer_insert`, 10 text
+layers with table and index pairs) and the text input dialogs `sys f1`–`f3`
+(prompt string). Check them before claiming full text coverage.
+
 ## Savegames ✅ sizes and load/save paths, ❓ contents
 
 The engine keeps three state files in `SAVE\` (paths built at startup by

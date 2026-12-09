@@ -16,6 +16,7 @@ path = "src/main.rs"
 indeo.workspace = true
 mpeg1.workspace = true
 overflow-adv2.workspace = true
+overflow-adv3.workspace = true
 overflow-lpp.workspace = true
 topcat-tcd3.workspace = true
 clap.workspace = true
