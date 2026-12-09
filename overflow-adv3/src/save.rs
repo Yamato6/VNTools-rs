@@ -65,9 +65,81 @@ pub fn gallery_slot(row: usize, column: usize) -> Option<usize> {
         .then_some(GALLERY_BASE + row * GALLERY_COLUMNS + column)
 }
 
+/// One `SAVERD.SAV` record: a choice the player has made (`saverd_append`,
+/// called by `sys 0b` after `choice_menu_run`). `script` and `string` are the
+/// script id and string table entry of the choice, and `saverd_append` checks
+/// those two fields for duplicates (`FUN_00407e01`). The fifth byte is never
+/// written by `saverd_append`, so its meaning is not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadRecord {
+    pub script: u16,
+    pub string: u16,
+    pub extra: u8,
+}
+
+impl ReadRecord {
+    /// Reads a record from its 5 bytes.
+    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+        (b.len() == READ_RECORD).then(|| Self {
+            script: u16::from_le_bytes([b[0], b[1]]),
+            string: u16::from_le_bytes([b[2], b[3]]),
+            extra: b[4],
+        })
+    }
+}
+
+/// One `SAVESW.SAV` record: a switch set by a choice (`FUN_0040602e`, with
+/// flag 1 from `sys 0b`). The last field is the trace count (`DAT_004cb7c8`)
+/// at the time the record was written, so records keep their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwitchRecord {
+    pub script: u16,
+    pub string: u16,
+    pub flag: u8,
+    pub stamp: u16,
+}
+
+impl SwitchRecord {
+    /// Reads a record from its 7 bytes.
+    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+        (b.len() == SWITCH_RECORD).then(|| Self {
+            script: u16::from_le_bytes([b[0], b[1]]),
+            string: u16::from_le_bytes([b[2], b[3]]),
+            flag: b[4],
+            stamp: u16::from_le_bytes([b[5], b[6]]),
+        })
+    }
+}
+
+/// Reads all records of a file of fixed-size records.
+pub fn read_all<T>(
+    data: &[u8],
+    record: usize,
+    parse: impl Fn(&[u8]) -> Option<T>,
+) -> Result<Vec<T>, SaveError> {
+    record_count(data, record)?;
+    Ok(data.chunks_exact(record).filter_map(parse).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_records_decode_their_fields() {
+        let read = [0x34, 0x12, 0x78, 0x56, 9];
+        assert_eq!(
+            ReadRecord::from_bytes(&read),
+            Some(ReadRecord { script: 0x1234, string: 0x5678, extra: 9 })
+        );
+        let switch = [1, 0, 2, 0, 1, 0x10, 0x00];
+        assert_eq!(
+            SwitchRecord::from_bytes(&switch),
+            Some(SwitchRecord { script: 1, string: 2, flag: 1, stamp: 0x10 })
+        );
+        assert!(read_all(&[0; 7], READ_RECORD, ReadRecord::from_bytes).is_err());
+        assert_eq!(read_all(&read, READ_RECORD, ReadRecord::from_bytes).unwrap().len(), 1);
+    }
 
     #[test]
     fn global_operands_map_to_flag_slots() {

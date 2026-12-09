@@ -408,9 +408,36 @@ Load functions: `FUN_00418570` (flags), `FUN_00405dd6` (read records),
 `FUN_00405e96` (switch records). Records are allocated with a minimum of
 0x20000 entries for read state when the file is missing (`FUN_00405dd6`).
 
-Not yet known: the meaning of most flag slots (see Script variables below), the record
-fields of `SAVERD` and `SAVESW`, and the `savedata%02d.dat` slot format (named in
-the EXE, not present in this install). `overflow_adv3::save` checks the sizes.
+**Record layouts (from the code, not checked against data).** The install's
+`SAVE\` has an empty `SAVERD.SAV` and `SAVESW.SAV`, and an all-zero `SAVEFL.SAV`,
+so these layouts come only from the engine's writers:
+
+| File | Bytes | Field | Written by |
+|---|---|---|---|
+| `SAVERD.SAV` | 0–1 | `u16` script id | `saverd_append` (`sys 0b`, `sys_0b_choice_menu_autosave`) |
+| | 2–3 | `u16` string table entry of the choice | same |
+| | 4 | Not written by `saverd_append`. Meaning ❓ | none found |
+| `SAVESW.SAV` | 0–1 | `u16` script id | `FUN_0040602e` (called with flag 1 by `sys 0b`) |
+| | 2–3 | `u16` string table entry | same |
+| | 4 | `u8` flag (1 from `sys 0b`) | same |
+| | 5–6 | `u16` trace count (`DAT_004cb7c8`) at the time | same |
+
+* `saverd_append` (`00407d76`) skips a record that is already there
+  (`FUN_00407e01` compares bytes 0–3), and it stops at a capacity held in
+  `DAT_004cd330` (the count is reset to 0 when full).
+* `FUN_0040602e` also skips a record already present (`FUN_00406172`, bytes
+  0–3). Its capacity is 1000: at 1000 the count is reset to 0 and a debug
+  message is shown.
+* The trace list (`trace_record_push`, `DAT_0047b7c8`) uses 5-byte records
+  (`u16`, `u16`, `u8`), wraps at 0x10000 entries and is not saved as a file.
+  `FUN_0040841e` restores it with the switch list from a scene snapshot.
+
+`overflow_adv3::save::ReadRecord` and `SwitchRecord` decode these fields;
+`read_all` checks the size first.
+
+Not yet known: the meaning of most flag slots (see Script variables below), the
+byte 4 of `SAVERD`, and the `savedata%02d.dat` slot format (named in the EXE,
+not present in this install). `overflow_adv3::save` checks the sizes.
 
 ## Script variables (`SAVEFL.SAV`) 🟡
 
@@ -753,6 +780,33 @@ does not exist in ADV3 scripts.
   `SAM.IMG`; `FUN_0040237c` loads the map sprites (`mapbase.evd`,
   `map0001.chd`… `map_h04.chd`, 47 names); `FUN_00401156` formats
   `bg%02d%s.img`.
+
+### Input and menu globals (`main_wndproc`, `FUN_00423907`) 🟡
+
+All the writes to these globals are in `main_wndproc` (or the functions it
+calls), read from the decompiled code.
+
+`DAT_00bb5b48` is a bit field of input state:
+
+| Bit | Value | Set by | Cleared by |
+|---|---|---|---|
+| 0 | 1 | `0x806b` with the popup menu opened (`|= 5`, with bit 2) | `WM_LBUTTONUP` / `WM_RBUTTONUP` (`&= ~5`), and the menu commands `0xe74`, `0xe75`, `0xe9c`, `0xda3`–`0xeb7` |
+| 1 | 2 | `WM_LBUTTONDOWN` (`0x201`) | `WM_LBUTTONUP` (`0x202`, `&= ~3`) |
+| 2 | 4 | `0x806b` when the menu key does not open a menu (cancel) | `WM_RBUTTONUP` (`&= ~5`) |
+| 3 | 8 | `WM_MBUTTONDOWN` (`0x207`) | `WM_MBUTTONUP` (`0x208`, `&= ~9`) |
+
+The meaning of bit 0 as "popup menu open" is inferred from where it is set and
+cleared; it is not checked.
+
+`DAT_00bb504a` is only read, in the `0x806b` handler. Zero makes the menu key
+act as ESC (`FUN_0042230c(0x1b)`); non-zero lets it open a popup menu. The
+install's `OF_ADV3.INI` has `PopUpMenu=1`, which matches, but no code was
+found that reads the key `PopUpMenu` (the string is at `0x459df4`, and it
+has no cross-references), so the link is not confirmed.
+
+`DAT_00bb5b50` chooses the popup variant: `0` opens `popup_menu_open_main`
+(`OFADVPOPUP`), `1` opens `popup_menu_open_back` (`OFADVBACKPOPUP`). The
+`0xdae` command sets it to 1 around `FUN_004062a3` when no other menu is open.
 
 ### Strings that identify the engine
 
