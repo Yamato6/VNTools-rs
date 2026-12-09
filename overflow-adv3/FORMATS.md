@@ -147,13 +147,13 @@ The layout follows the loader in `OF_ADV3.EXE` (see Ghidra findings below),
 where the table offset is a **u32**. ADV2's `u16` reading fails on `srvtmr.obj`.
 
 Still open: the `u16` at offset 4 (519 in `main.obj`, 4288 in `srvtmr.obj`),
-the instruction set (the ADV2 opcodes are not checked against these files),
-and the `sys` function table.
+and the instruction set (the ADV2 opcodes are not checked against these files).
+The `sys` handler ids that the instructions call are named in `sys` handlers.
 
 ## Savegames ✅ sizes and load/save paths, ❓ contents
 
 The engine keeps three state files in `SAVE\` (paths built at startup by
-`FUN_0041dc4e`). Each is loaded whole into a buffer and saved from it:
+`engine_startup_init`, `FUN_0041dc4e`). Each is loaded whole into a buffer and saved from it:
 
 | File | Engine buffer | Record | Install | Save |
 |---|---|---|---|---|
@@ -162,7 +162,7 @@ The engine keeps three state files in `SAVE\` (paths built at startup by
 | `SAVESW.SAV` | `DAT_004cd334` | 7 bytes, count in `DAT_004cee8c` | 0 bytes | `FUN_00405d64` writes `count × 7` |
 
 Also named in the startup code: `SAVE\SAVETM.SAV` (checked against the first
-byte of a file, `FUN_0041dc4e`). It is not in this install.
+byte of a file, `engine_startup_init`). It is not in this install.
 
 Load functions: `FUN_00418570` (flags), `FUN_00405dd6` (read records),
 `FUN_00405e96` (switch records). Records are allocated with a minimum of
@@ -449,7 +449,10 @@ Screen:
 ## Ghidra findings (`OF_ADV3.EXE`, 2026-12-09)
 
 Functions are named by Ghidra (`FUN_xxxxxxxx`); addresses are from the
-loaded EXE (image base 0x400000).
+loaded EXE (image base 0x400000). The renames made so far (`sys_*`, `main_wndproc`,
+`scene_snapshot_*`, `engine_startup_init`, and the others in `sys` handlers) are
+in the open Ghidra project for `OF_ADV3.EXE`. They are not yet in the repo as a
+script like `re/ghidra/Tcd3NameFunctions.java`.
 
 ### Script loader (`FUN_0040438c`) ✅
 
@@ -516,7 +519,8 @@ ADV2 prints.
 1. (Resolved: the sprite dispatcher is `FUN_004226ae`, see above.) The meaning of `x` and `y` for sprites that are not animation frames.
 2. The `.obj` function-table entry layout in full, and the instruction
    encoding (ADV2 notes apply only if unchanged).
-3. The `sys` table: read and named (see `sys` handlers). Only `sys_e0` (the `0x806b` message) is still 🟡.
+3. Resolved (2026-12-09): the `sys` table is named and verified, all 82 entries.
+   See `sys` handlers.
 
 ### Sprite dispatch (resolved, 2026-12-09)
 
