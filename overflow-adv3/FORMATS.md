@@ -185,7 +185,9 @@ How the engine uses it (`OF_ADV3.EXE`):
   at row 620, which is the word at offset 8.
 * Each object restarts when it finishes (`FUN_0043cfbe` then `FUN_0043d013`).
 
-Not known: the meaning of the first header word (6).
+The engine reads only the row count (word at offset 8) and the table. `FUN_0043d155`
+never reads the words at 0 and 4, so the `6` at offset 0 has no effect on the
+screen. Its meaning is unknown, and it is not needed to draw the effect.
 
 ## Audio ✅ container and decoders, 🟡 quality
 
@@ -222,8 +224,8 @@ Function entry (8 bytes, from the table offset + 4):
 | Offset | Size | Field |
 |---|---|---|
 | 0 | `u8` | Function number: global, unique across the scripts (39 functions, numbers 0–113). `usr` uses it |
-| 1 | `u8` | Always 0 in all 39 functions. The loader does not read it. Meaning ❓ |
-| 2 | `i16` | `params`: values 0–5. Meaning ❓, see below |
+| 1 | `u8` | Always 0 in all 39 functions. The loader does not read it, and it is not copied into the function slot the VM uses. Meaning ❓ |
+| 2 | `i16` | `params`: the number of arguments. Every `usr` call (3 780 in all) is preceded by exactly `params` `push` instructions (`snow_radish_usr_pushes_match_function_params`) |
 | 4 | `u16` | `entry`: instruction index. The instruction before it is `begin` (`07`) in all 39 |
 | 6 | `u16` | `end`: one past the last instruction. The instruction at `end − 1` is `end` (`08`) in all 39 |
 
@@ -386,9 +388,19 @@ Checks against the game:
   options, and 5 632 speaker names (a speaker name is also an entry of its
   own, with the `speaker` role; each dialogue line keeps a link to its speaker).
 
-Not followed yet: text shown through `sys 34` (`text_layer_insert`, 10 text
-layers with table and index pairs) and the text input dialogs `sys f1`–`f3`
-(prompt string). Check them before claiming full text coverage.
+Checked 2026-12-09 (disassembly of the 33 scripts):
+
+* **`sys f1`–`f3` (text input): never called.** No `sys` with id `f1`, `f2` or
+  `f3` appears in any of the 33 scripts, so there is no text to export from them.
+* **`sys 34` (text layers): three calls, all in `lib.obj`.** Each passes 9 numbers
+  or stack values: a value from the stack, `0`, a string index (`0xf9`, `0x11b`,
+  `0x13d`), and then `800`, `600`, `24`, `10`, `1`, `12`. The three strings are
+  `$12524 36 >=`, `I2 0 ==` and `I2 4 ==`. They read like variable-condition
+  labels, not dialogue, so they are not exported. Which string table the stack
+  value names was not traced, so this is 🟡.
+
+So the story text in the scripts is the `text` log plus the `sys` handlers above.
+Nothing else in these scripts carries player-visible text.
 
 ## Savegames ✅ sizes and load/save paths, ❓ contents
 
@@ -416,7 +428,7 @@ so these layouts come only from the engine's writers:
 |---|---|---|---|
 | `SAVERD.SAV` | 0–1 | `u16` script id | `saverd_append` (`sys 0b`, `sys_0b_choice_menu_autosave`) |
 | | 2–3 | `u16` string table entry of the choice | same |
-| | 4 | Not written by `saverd_append`. Meaning ❓ | none found |
+| | 4 | Never written or read by the game logic; it is only copied on save and load. The table is freed by `FUN_00405ff5`, and the duplicate check (`FUN_00407e01`) reads bytes 0–3 only | none |
 | `SAVESW.SAV` | 0–1 | `u16` script id | `FUN_0040602e` (called with flag 1 by `sys 0b`) |
 | | 2–3 | `u16` string table entry | same |
 | | 4 | `u8` flag (1 from `sys 0b`) | same |
@@ -435,9 +447,12 @@ so these layouts come only from the engine's writers:
 `overflow_adv3::save::ReadRecord` and `SwitchRecord` decode these fields;
 `read_all` checks the size first.
 
-Not yet known: the meaning of most flag slots (see Script variables below), the
-byte 4 of `SAVERD`, and the `savedata%02d.dat` slot format (named in the EXE,
-not present in this install). `overflow_adv3::save` checks the sizes.
+Not yet known: the meaning of most flag slots (see Script variables below), and
+the `savedata%02d.dat` slot format (named in the EXE, not present in this install).
+`overflow_adv3::save` checks the sizes. The fifth byte of `SAVERD` and the flag
+byte of `SAVESW` are never read by the game's logic (`SAVESW` is read only by
+`FUN_0040602e` and the duplicate check `FUN_00406172`, bytes 0–3 and the stamp
+at write time).
 
 ## Script variables (`SAVEFL.SAV`) 🟡
 
@@ -798,11 +813,13 @@ calls), read from the decompiled code.
 The meaning of bit 0 as "popup menu open" is inferred from where it is set and
 cleared; it is not checked.
 
-`DAT_00bb504a` is only read, in the `0x806b` handler. Zero makes the menu key
-act as ESC (`FUN_0042230c(0x1b)`); non-zero lets it open a popup menu. The
-install's `OF_ADV3.INI` has `PopUpMenu=1`, which matches, but no code was
-found that reads the key `PopUpMenu` (the string is at `0x459df4`, and it
-has no cross-references), so the link is not confirmed.
+`DAT_00bb504a` is the INI key `PopUpMenu` (2026-12-09). The settings block is
+at `DAT_00bb406a`: `engine_startup_init` calls `FUN_0041fceb(&DAT_00bb406a, 0)`,
+which reads `OF_ADV3.INI` into it. The key table at `0x4556f0` (0x40 bytes per
+entry: id, then name) gives `PopUpMenu` id 84 (`0x54`), and that case stores its
+value at `param_1[0x3f8]`. `0xbb406a + 0x3f8 × 4 = 0xbb504a`. The install's INI
+has `PopUpMenu=1`. It is only read, in the `0x806b` handler: zero makes the menu
+key act as ESC (`FUN_0042230c(0x1b)`), and non-zero lets it open a popup menu.
 
 `DAT_00bb5b50` chooses the popup variant: `0` opens `popup_menu_open_main`
 (`OFADVPOPUP`), `1` opens `popup_menu_open_back` (`OFADVBACKPOPUP`). The
@@ -822,10 +839,10 @@ ADV2 prints.
    header, words 19–24. See "Where the position really comes from".) What is
    still open is what the header's `x` and `y` mean for `.chd` files, which only
    matters to tools that crop sprites, not to rendering.
-2. (Resolved 2026-12-09 for the table: entry fields, padding and string count,
-   checked against the 33 scripts.) Still open: the meaning of the byte at +1
-   (always 0) and of `params` (0–5). The stack slots used in function bodies
-   (modes `42`/`44`, top-relative) do not settle `params` by themselves.
+2. (Resolved 2026-12-09: entry fields, padding, string count, and `params` as the
+   argument count, checked against the 33 scripts.) The byte at +1 (always 0)
+   is not read by the loader and not copied into the VM's slot, so it has no
+   effect that is visible in the code. Its meaning stays unknown.
 3. Resolved (2026-12-09): the `sys` table is named and verified, all 82 entries.
    See `sys` handlers.
 

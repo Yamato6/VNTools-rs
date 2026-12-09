@@ -235,3 +235,53 @@ fn snow_radish_function_entries_are_bracketed_by_markers() {
     }
     assert_eq!(functions, 39);
 }
+
+/// `params` in a function entry is the number of arguments: every `usr`
+/// call in the 33 scripts is preceded by exactly that many `push`
+/// instructions, counted back over the loads that build the arguments.
+#[test]
+fn snow_radish_usr_pushes_match_function_params() {
+    let Some(dir) = std::env::var_os("ADV3_GAME_DIR") else {
+        return;
+    };
+    let path = PathBuf::from(dir).join("PACK").join("SCRIPT.DAT");
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+
+    let mut params = std::collections::HashMap::new();
+    let mut scripts = Vec::new();
+    for entry in &entries {
+        let data = pack.read(entry).unwrap();
+        let script = Script::parse(&data).unwrap();
+        for f in &script.functions {
+            params.insert(f.number, f.params);
+        }
+        scripts.push(script);
+    }
+
+    let mut calls = 0usize;
+    for script in &scripts {
+        let words = &script.instructions;
+        for (i, &w) in words.iter().enumerate() {
+            if w >> 24 != 0x06 {
+                continue;
+            }
+            // `usr` takes the function number from the high byte of the operand.
+            let number = ((w & 0xffff) >> 8) as u8;
+            let mut pushes = 0i16;
+            let mut j = i;
+            while j > 0 {
+                j -= 1;
+                match words[j] >> 24 {
+                    0x20 => pushes += 1,
+                    0x10 | 0x11 | 0x09 | 0x0a => {}
+                    _ => break,
+                }
+            }
+            let expected = *params.get(&number).unwrap_or_else(|| panic!("usr {number}: no function"));
+            assert_eq!(pushes, expected, "usr {number} at {i} of {}", script.id);
+            calls += 1;
+        }
+    }
+    assert_eq!(calls, 3780);
+}

@@ -50,7 +50,8 @@ pub enum ScriptError {
 pub struct Function {
     /// Global function number (`+0`), the operand of `usr`.
     pub number: u8,
-    /// Parameter count (`+2`, `i16`).
+    /// Argument count (`+2`, `i16`): the number of `push` instructions that
+    /// precede each `usr` call of this function (checked in `tests/scripts.rs`).
     pub params: i16,
     /// Entry instruction (`+4`, `u16`): `usr` starts executing here.
     pub entry: u16,
