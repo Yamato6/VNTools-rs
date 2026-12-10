@@ -285,7 +285,7 @@ Operand modes (bits 16–23):
 | `05` | `expr[n]` | String table entry `n` is an expression, evaluated by `FUN_004051e3` (see Expressions below) |
 | `10` / `11` | `+n` / `-n` | Relative jump from the next instruction |
 | `20` | `g[slot]` / `vN[slot]` | Variable. Bits 12–15 are the class; class `5` is the saved global (`SAVEFL.SAV`). Classes 6 and up are an engine error |
-| `40`–`45` | `stack[±n]` | Stack slot: even modes count down from the top (`n` = 1 is the top), odd modes count up from the base |
+| `40`–`45` | `stack[±n]` | Stack slot: even modes count down from the top (`n` = 1 is the top, `FUN_00404fee`); odd modes read `n` entries **above** the top (`FUN_0040503f`: index `sp + n`), which is stale memory. No shipped script uses an odd mode |
 | `80` | `str[n]` | String table entry `n` of the script's id (`script_string_table_get`) |
 
 The string table is the script's own, see File layout above.
@@ -359,6 +359,64 @@ Other rules, confirmed on the 33 scripts:
 0024  load      #255
 0025  push
 ```
+
+### VM details that matter to a reimplementation ✅ (Ghidra, 2026-12-10)
+
+Read from `FUN_00404694` and its helpers; VNRevival's `vnr-adv3` follows them
+and walks every script from `start.obj` to the ending and back without an
+`ERROR`.
+
+* **Start-up** (`sys_init_handlers`): `sub.obj`, `lib.obj` and `start.obj` are
+  loaded, in that order, each into its own context (`DAT_006d89a2`,
+  `DAT_006d8984`, `DAT_006d89c0`). Loading a script (`FUN_0040438c`) copies its
+  context into the slot of each function it exports, so a `usr` runs in the
+  code of the script that defines it. Only `lib.obj` and `sub.obj` export
+  functions. Loading also empties the text log.
+* **Replacing the current script** (`script_load_named`, used by `sys 10`,
+  `1c`, `1d`): the old script's function slots are cleared, a missing name
+  falls back to `start.obj`, and the VM goes on at instruction 0 of the new one.
+  A name without a `.` gets `.obj`.
+* **Accumulator after `load`**: a constant or an expression gives its low 16
+  bits with kind 0 (the expression's full result is cut). A variable (mode `20`)
+  gives a **reference**, kind 1 with the operand, not its value. A string gives
+  kind 2. A stack slot gives the entry's whole first word. The script id is put
+  in bits 20–31 for every kind except stack slots.
+* **`jt` / `jf`** test the low 16 bits of the accumulator, whatever its kind.
+* **`store`** writes the low 16 bits of the accumulator (`vm_operand_set`),
+  cut by the class of the target: class 0 keeps bit 0, 1 is a signed byte, 2 an
+  unsigned byte, 3 a signed 16-bit value, 4 and 5 unsigned 16-bit values. Class
+  5 also goes to the flag block. Every class is written to the 64 K-word
+  variable table as well. Reading a class-5 variable goes through
+  `var_get_special_or_flag`, so indices 1–7, `0x1e`–`0x23` and `0x28`–`0x47`
+  read engine values instead of the block.
+* **Stack entries** are 8 bytes: the value and a context pointer. `push` stores
+  the accumulator with a null pointer. `sys` and `usr` push a **return entry**:
+  kind 4 with the program counter after the call, and the calling context.
+  `ret` pops one entry; if it is kind 4 it puts the program counter back in that
+  context, and in every case the VM continues in the entry's context (a null
+  one ends the run like `halt`). Arguments of a `usr` are below the return
+  entry and the caller pops them after the call.
+* **`sys` arguments** are the `argc` entries under the return entry, deepest
+  first (`FUN_00404e60`). The VM pops only the return entry after the handler;
+  the script pops the arguments. `sys 10` pops its arguments itself; `sys 1c`
+  leaves them, and they are popped when `sys 1d` comes back to the caller.
+* **`sys 1c` / `1d`** keep a 500-entry stack of (script id, program counter)
+  pairs, from the return entry on top of the stack. `1d` loads the caller by
+  id and sets its program counter.
+* **`halt`** resets the program counter and the accumulator. The runner
+  (`FUN_00436500`) then fades everything out, clears the stack and the text
+  log (`FUN_00404156`), resets the stage and loads `start.obj`.
+* **Choices**: the options are 1-based. `sys 07` stores the index. `sys 09`
+  and `0b` store the number in the string that **follows** the chosen option
+  in the string table (`atoi` of entry `index + 1`).
+* **Random**: the seed (`DAT_004546d0`, 1 in the file) is set from the
+  millisecond clock (`FUN_00441b21`) in `FUN_0041e8b9` at start-up.
+* **Errors** (`DAT_0047b7b0`, printed as `ERROR n`): 2 `usr` of an empty slot,
+  3 stack overflow (the index wraps to 0), 4 pop of an empty stack, 5 and 6
+  stack slot out of range, `0xb` variable class 6 or more, `0xc` store to such
+  a class, 7–10 expression errors.
+* The getter and setter hooks (`FUN_0040f296`, `FUN_0040f2c0`) only serve the
+  debugger's watch points and `PUREMAILCHKER100MAIN`; they change nothing.
 
 Opcodes `00`–`21` and the mode numbers match OverflowADV2's (see
 `overflow-adv2/FORMATS.md`), but the VM is a different program. Do not

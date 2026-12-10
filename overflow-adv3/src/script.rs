@@ -184,7 +184,8 @@ pub enum Operand {
     /// so they decode as [`Operand::Unknown`].
     Variable(u16),
     /// Modes `40`-`45`: a stack slot. Even modes count from the top (slot 1
-    /// is the top value), odd modes count up from the base of the stack.
+    /// is the top value); odd modes read `slot` entries above the top
+    /// (`FUN_0040503f`), stale memory that no shipped script reads.
     Stack { mode: u8, slot: u16 },
     /// Mode `80`: string table entry `n` of this script's id.
     String(u16),
