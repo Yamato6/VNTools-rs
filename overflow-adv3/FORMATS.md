@@ -819,6 +819,88 @@ messages:
 Every `sys` handler is now named and its role verified. The `sys` table has no 🟡 rows left.
 The rest of the table is verified by the callees listed above.
 
+## Message window ✅ (Ghidra, 2026-12-10)
+
+**Pictures** (`FUN_0041f20f`, loaded once): `WAKUH.CHD` is the window, white
+at alpha ~126 over y 448–599 with a darker band at its top; it is tinted with
+`MesWin_R/G/B` from `OF_ADV3.INI` (0, 0, 150 in the install) by
+`FUN_0042294a`: each channel times value / 256 (`SubRgbChr`), and the part of
+a value over 256 added (`AddRgbChr`). `WAKU.CHD` is the same picture untinted
+and unused here. `BOT.CHD` is the button bar (x 760–780, y 515–564);
+`BSC.CHD` (history) and `AUTO_OFF.CHD` (auto) are drawn over it under the mouse
+and also make the hit map (`FUN_004255bb`: codes `0xfc` and `0xfd`, which post
+commands `0xdae` history and `0xdac` auto). `AUTO_ON.CHD` stays on while auto
+mode is on. Sprites decode to the whole 800 × 600 screen, already in place.
+
+**Drawing** (`screen_present_mode` modes 1 and 3): the saved screen, then
+`WAKUH`, then `BOT`, then `AUTO_ON` in auto mode. Mode 3 redraws only the
+window band, which is how the text is cleared.
+
+**Layout** (`text_window_layout_set`, `0x426848`), in window pixels (the
+window's top is 600 − `0x98` = 448):
+
+| Value | | |
+|---|---|---|
+| name | x `0x38` (56), y `0x14` (20) | style 0 (`Char00`, yellow) |
+| text | x `0x38 + 0x1c` (84) | the speaker's style |
+| glyph size | `0x1c` (28) | `P<n>` adds `n` |
+| room at the right | `0x54` (84) | |
+| room at the bottom, gap between lines | 4, 4 | lines 32 pixels apart |
+| window | 800 × `0x98` (152) | |
+
+**A message** (`text_show_entries`, `0x433505`, per text log entry): the
+window is shown if hidden. If the text mode (`sys 05`) is not 1, the speaker
+string is laid out first at the name position, at once and without a wait, and
+the text starts on the next line; otherwise the text starts at y 20. The text
+style is `CharNN` with `NN = FUN_00426760(mode)` (modes 2–`0x13` are
+themselves, `0x15`–`0x1a` map to 2, 4, 5, 6, 7, 8, anything else to `0x14`).
+Mode 21 (926 calls, narration) uses style 2, 神楽's. String `n + 1` is the
+voice and `n + 2` an alternative voice (empty in all 6 870 texts); the voice
+plays if the style's `Voice` is set. Then 100 ms pass (none while skipping), the
+glyphs appear one by one, and the window waits for a click at each full page
+and at the end. After the last click the voice stops and the band is redrawn
+empty. The text mode goes back to 1.
+
+**Markup** (`FUN_00428682`): only two-byte Shift-JIS characters are drawn.
+A run of one-byte characters is a command, ended by the first character that
+is not alphanumeric or `,`: `P<n>` size `28 + n`, `W<n>` per-glyph wait
+`MessageWait + n`, `<` … `>` a group that is never split, `:` hides glyphs
+until `>`, `\n` a new line, `$<c><n>` a name from the name entry tables, and
+`X<a>,<b>` an icon. The scripts use only `P` (12 texts); a stray `1` in one text
+is a command that does nothing.
+
+**Line and page breaks** (`FUN_00427f65`, one line per call): glyph groups are
+placed left to right. When the next three groups would reach `800 − 84`, a
+group from the table at `0x45a980` (`‘“〝（〔［｛〈《「『【`, may not end a
+line) starts the next line; when the next two would, the line ends unless the
+group is from the table at `0x45a9a0` (small kana, `。、`, closing brackets,
+`ー～`…), which may hang once past the edge. A glyph whose bottom would pass
+`152 − 4` starts a new page at y 20. Glyphs are aligned to the bottom of the
+line. A line broken before the end of the text (not by `\n`) is justified: the
+room left up to `800 − 84` is spread over its glyphs. With full-width glyphs of
+28 pixels a line holds 21, and a page four lines (three under a name).
+
+**Glyphs** (`FUN_00429714`): a 4-level coverage mask from a GDI font
+(`ＭＳ Ｐゴシック` or `ＭＳ Ｐ明朝` by style). With `FontShadow` the screen is first
+darkened under the mask two pixels down and right (levels 1–4 keep 3/4, 1/2,
+1/4, 0), then the glyph is blended in the style's colour.
+
+**Waiting for a click** (`menu_loop_run`, `0x4273db`): the mark is a 32 × 32
+square at (`0x2cb`, `0x22b`) = (715, 555), showing frames 0–2 of
+`CURSOR01.ANM` in turn, or 0–3 of `CURSOR02.ANM` in auto mode, one every 10
+steps of 17 ms. `.anm` here is a count, then (offset, size) pairs, each frame a
+sprite from the screen's corner. Enter moves on when `ReturnMode` is set, Space
+when `SpaceMode` is set (otherwise each posts command `0xdaf`, as Escape does;
+its handler is not read yet), a left click always;
+the wheel up, Backspace and Page Up open the history (`0xdae`). Auto mode
+waits for the voice when `AutoMessageVoiceEnd` is set, then `AutoMessageWait`
+milliseconds. Skipping (Ctrl) passes the wait when the text was read or
+`NoReadSkip` is set.
+
+**Typing** (`FUN_00427c97`): after each glyph the engine waits its `W` value
+rounded down to 17 ms steps: `MessageWait=80` gives 68 ms a glyph. A click
+during the typing shows the rest of the page at once.
+
 ## Audio mixer and screen (Ghidra, `OF_ADV3.EXE`) 🟡
 
 The audio path is a software mixer on `waveOut`. It is not the ADV2 decoder
