@@ -23,7 +23,10 @@ fn snow_radish_every_event_picture_decodes() {
     let mut pack = Pack::open(&path).unwrap();
     let entries = pack.entries().to_vec();
     let mut count = 0usize;
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".evd")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".evd"))
+    {
         let data = pack.read(entry).unwrap();
         let image = graphic::decode_evd(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
         assert_eq!((image.width, image.height), (800, 600), "{}", entry.name);
@@ -41,7 +44,10 @@ fn snow_radish_every_img_decodes() {
     let mut pack = Pack::open(&path).unwrap();
     let entries = pack.entries().to_vec();
     let mut count = 0usize;
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".img")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".img"))
+    {
         let data = pack.read(entry).unwrap();
         graphic::decode_img(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
         count += 1;
@@ -58,13 +64,18 @@ fn snow_radish_every_anm_decodes_as_overlay_animation() {
     let mut pack = Pack::open(&path).unwrap();
     let entries = pack.entries().to_vec();
     let mut count = 0usize;
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".anm")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".anm"))
+    {
         let data = pack.read(entry).unwrap();
         let anim = Anim::parse(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
         // Raw BGR frames only; `.char` frames are checked by the sprite test.
-        for frame in anim.frames.iter().filter(|f| {
-            matches!(f.encoding, overflow_adv2::anim::FrameEncoding::Bgr)
-        }) {
+        for frame in anim
+            .frames
+            .iter()
+            .filter(|f| matches!(f.encoding, overflow_adv2::anim::FrameEncoding::Bgr))
+        {
             anim.decode_frame(&data, frame)
                 .unwrap_or_else(|e| panic!("{}: {e}", entry.name));
         }
@@ -83,12 +94,18 @@ fn snow_radish_every_sprite_decodes() {
     let mut pack = Pack::open(&path).unwrap();
     let entries = pack.entries().to_vec();
     let mut sprites = 0usize;
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".chd")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".chd"))
+    {
         let data = pack.read(entry).unwrap();
         graphic::decode_sprite(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
         sprites += 1;
     }
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".anm")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".anm"))
+    {
         let data = pack.read(entry).unwrap();
         let anim = Anim::parse(&data).unwrap();
         for frame in &anim.frames {
@@ -123,7 +140,10 @@ fn snow_radish_anm_sprite_header_sits_in_track() {
     let entries = pack.entries().to_vec();
     let word = |d: &[u8], at: usize| u32::from_le_bytes(d[at..at + 4].try_into().unwrap());
     let (mut checked, mut mismatched, mut sequences) = (0usize, 0usize, 0usize);
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".anm")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".anm"))
+    {
         let data = pack.read(entry).unwrap();
         let anim = Anim::parse(&data).unwrap();
         if anim.tracks.is_empty() {
@@ -143,7 +163,12 @@ fn snow_radish_anm_sprite_header_sits_in_track() {
             if !(inside_x && inside_y) {
                 mismatched += 1;
                 if mismatched <= 5 {
-                    eprintln!("{} slot {}: header {:?} track {rect:?}", entry.name, frame.slot, (x, y, w, word(h, 16)));
+                    eprintln!(
+                        "{} slot {}: header {:?} track {rect:?}",
+                        entry.name,
+                        frame.slot,
+                        (x, y, w, word(h, 16))
+                    );
                 }
             }
         }
@@ -165,7 +190,10 @@ fn snow_radish_anm_sprite_pixels_match_header() {
     let word = |d: &[u8], at: usize| u32::from_le_bytes(d[at..at + 4].try_into().unwrap());
     let (mut checked, mut top_ok, mut bottom_ok, mut empty) = (0usize, 0usize, 0usize, 0usize);
     let mut shown = 0;
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".anm")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".anm"))
+    {
         let data = pack.read(entry).unwrap();
         let anim = Anim::parse(&data).unwrap();
         for frame in &anim.frames {
@@ -192,7 +220,10 @@ fn snow_radish_anm_sprite_pixels_match_header() {
                 empty += 1;
                 continue;
             }
-            let fits = |top: u32, bottom: u32| { let (t, b) = (i64::from(top), i64::from(bottom)); x0 >= x && x1 < x + w && t >= i64::from(y) + 1 - i64::from(ht) && b <= i64::from(y) };
+            let fits = |top: u32, bottom: u32| {
+                let (t, b) = (i64::from(top), i64::from(bottom));
+                x0 >= x && x1 < x + w && t >= i64::from(y) + 1 - i64::from(ht) && b <= i64::from(y)
+            };
             if fits(y0, y1) {
                 top_ok += 1;
             }
@@ -202,11 +233,18 @@ fn snow_radish_anm_sprite_pixels_match_header() {
             }
             if shown < 3 && !fits(y0, y1) {
                 shown += 1;
-                eprintln!("{} slot {}: header {:?} pixels x {x0}..{x1} y {y0}..{y1}", entry.name, frame.slot, (x, y, w, ht));
+                eprintln!(
+                    "{} slot {}: header {:?} pixels x {x0}..{x1} y {y0}..{y1}",
+                    entry.name,
+                    frame.slot,
+                    (x, y, w, ht)
+                );
             }
         }
     }
-    eprintln!("sprites {checked}, empty {empty}, inside header top-down {top_ok}, bottom-up {bottom_ok}");
+    eprintln!(
+        "sprites {checked}, empty {empty}, inside header top-down {top_ok}, bottom-up {bottom_ok}"
+    );
 }
 
 /// The track rectangle of each `.anm` (words 19–24) has `w` and `h` equal to
@@ -220,10 +258,22 @@ fn snow_radish_anm_track_size_matches_its_corners() {
     let mut pack = Pack::open(&path).unwrap();
     let entries = pack.entries().to_vec();
     let (mut sized, mut empty) = (0usize, Vec::new());
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".anm")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".anm"))
+    {
         let data = pack.read(entry).unwrap();
         let track = graphic::anm_track(&data).expect("track");
-        if track == (graphic::Track { x: 0, y: 0, x1: 0, y1: 0, w: 0, h: 0 }) {
+        if track
+            == (graphic::Track {
+                x: 0,
+                y: 0,
+                x1: 0,
+                y1: 0,
+                w: 0,
+                h: 0,
+            })
+        {
             empty.push(entry.name.clone());
             continue;
         }
@@ -233,7 +283,10 @@ fn snow_radish_anm_track_size_matches_its_corners() {
     }
     assert_eq!(sized, 182);
     empty.sort();
-    assert_eq!(empty, vec!["cursor01.anm".to_string(), "cursor02.anm".to_string()]);
+    assert_eq!(
+        empty,
+        vec!["cursor01.anm".to_string(), "cursor02.anm".to_string()]
+    );
 }
 
 /// The `.chd` header is the bounding box of the sprite's visible pixels:
@@ -251,7 +304,10 @@ fn snow_radish_chd_header_is_the_visible_box() {
     let entries = pack.entries().to_vec();
     let word = |d: &[u8], at: usize| u32::from_le_bytes(d[at..at + 4].try_into().unwrap());
     let (mut top, mut bottom, mut full, mut other, mut total) = (0, 0, 0, 0, 0);
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".chd")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".chd"))
+    {
         let data = pack.read(entry).unwrap();
         let img = graphic::decode_sprite(&data).unwrap();
         let (x, y, w, h) = (
@@ -293,7 +349,10 @@ fn snow_radish_chd_header_is_the_visible_box() {
             if left && right && (top_ok || bottom_ok) {
                 other += 1;
             } else {
-                panic!("{}: header ({x},{y},{w},{h}) does not match pixels ({x0},{y0})-({x1},{y1})", entry.name);
+                panic!(
+                    "{}: header ({x},{y},{w},{h}) does not match pixels ({x0},{y0})-({x1},{y1})",
+                    entry.name
+                );
             }
         }
     }

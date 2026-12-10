@@ -130,15 +130,29 @@ mod tests {
         let read = [0x34, 0x12, 0x78, 0x56, 9];
         assert_eq!(
             ReadRecord::from_bytes(&read),
-            Some(ReadRecord { script: 0x1234, string: 0x5678, extra: 9 })
+            Some(ReadRecord {
+                script: 0x1234,
+                string: 0x5678,
+                extra: 9
+            })
         );
         let switch = [1, 0, 2, 0, 1, 0x10, 0x00];
         assert_eq!(
             SwitchRecord::from_bytes(&switch),
-            Some(SwitchRecord { script: 1, string: 2, flag: 1, stamp: 0x10 })
+            Some(SwitchRecord {
+                script: 1,
+                string: 2,
+                flag: 1,
+                stamp: 0x10
+            })
         );
         assert!(read_all(&[0; 7], READ_RECORD, ReadRecord::from_bytes).is_err());
-        assert_eq!(read_all(&read, READ_RECORD, ReadRecord::from_bytes).unwrap().len(), 1);
+        assert_eq!(
+            read_all(&read, READ_RECORD, ReadRecord::from_bytes)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]

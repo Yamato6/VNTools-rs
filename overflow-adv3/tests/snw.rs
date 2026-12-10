@@ -22,7 +22,10 @@ fn snow_radish_sline_tables_have_620_rows_near_400() {
     let mut pack = Pack::open(&path).unwrap();
     let entries = pack.entries().to_vec();
     let mut count = 0usize;
-    for entry in entries.iter().filter(|e| e.name.to_ascii_lowercase().ends_with(".snw")) {
+    for entry in entries
+        .iter()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".snw"))
+    {
         let data = pack.read(entry).unwrap();
         let snw = Snw::parse(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
         assert_eq!(snw.tag, 6, "{}", entry.name);
@@ -57,7 +60,10 @@ fn snow_radish_sline_positions_follow_the_engine_rule() {
     // still draws (the rule does not check for negative y).
     assert_eq!(snw.position(0, 0, 0), Some((401, -14)));
     // Row 20, kind 1: x = column(20) - 5, y = 20 - 15.
-    assert_eq!(snw.position(1, 0, 20), Some((snw.columns[20] as i32 - 5, 5)));
+    assert_eq!(
+        snw.position(1, 0, 20),
+        Some((snw.columns[20] as i32 - 5, 5))
+    );
     // Far right of the screen is skipped.
     assert_eq!(snw.position(0, 500, 0), None);
 }

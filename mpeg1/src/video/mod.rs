@@ -637,17 +637,15 @@ impl Context<'_> {
             let mut backward = None;
             if kind & FORWARD != 0 {
                 let (full, f) = self.header.forward;
-                for i in 0..2 {
-                    motion.pmv_forward[i] = decode_motion(&mut b, f, motion.pmv_forward[i])
-                        .ok_or_else(|| bad("motion vector"))?;
+                for pmv in &mut motion.pmv_forward {
+                    *pmv = decode_motion(&mut b, f, *pmv).ok_or_else(|| bad("motion vector"))?;
                 }
                 forward = Some(motion.pmv_forward.map(|v| v << u8::from(full)));
             }
             if kind & BACKWARD != 0 {
                 let (full, f) = self.header.backward;
-                for i in 0..2 {
-                    motion.pmv_backward[i] = decode_motion(&mut b, f, motion.pmv_backward[i])
-                        .ok_or_else(|| bad("motion vector"))?;
+                for pmv in &mut motion.pmv_backward {
+                    *pmv = decode_motion(&mut b, f, *pmv).ok_or_else(|| bad("motion vector"))?;
                 }
                 backward = Some(motion.pmv_backward.map(|v| v << u8::from(full)));
             }

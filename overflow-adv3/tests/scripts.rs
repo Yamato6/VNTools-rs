@@ -222,14 +222,28 @@ fn snow_radish_function_entries_are_bracketed_by_markers() {
             })
             .max()
             .unwrap_or(6 + 6 * count);
-        assert_eq!(table, (strings_end + 3) & !3, "{}: table offset", entry.name);
+        assert_eq!(
+            table,
+            (strings_end + 3) & !3,
+            "{}: table offset",
+            entry.name
+        );
 
         for f in &script.functions {
             functions += 1;
-            assert!(numbers.insert(f.number), "{}: function {} repeated", entry.name, f.number);
+            assert!(
+                numbers.insert(f.number),
+                "{}: function {} repeated",
+                entry.name,
+                f.number
+            );
             let entry_op = script.instructions[f.entry as usize - 1] >> 24;
             let end_op = script.instructions[f.end as usize - 1] >> 24;
-            assert_eq!(entry_op, 0x07, "{}: function {} entry", entry.name, f.number);
+            assert_eq!(
+                entry_op, 0x07,
+                "{}: function {} entry",
+                entry.name, f.number
+            );
             assert_eq!(end_op, 0x08, "{}: function {} end", entry.name, f.number);
         }
     }
@@ -278,7 +292,9 @@ fn snow_radish_usr_pushes_match_function_params() {
                     _ => break,
                 }
             }
-            let expected = *params.get(&number).unwrap_or_else(|| panic!("usr {number}: no function"));
+            let expected = *params
+                .get(&number)
+                .unwrap_or_else(|| panic!("usr {number}: no function"));
             assert_eq!(pushes, expected, "usr {number} at {i} of {}", script.id);
             calls += 1;
         }
@@ -320,7 +336,10 @@ fn snow_radish_flag_slots_used_by_scripts() {
             }
         }
     }
-    assert_eq!(stored.into_iter().collect::<Vec<_>>(), vec![203, 209, 210, 211]);
+    assert_eq!(
+        stored.into_iter().collect::<Vec<_>>(),
+        vec![203, 209, 210, 211]
+    );
     assert_eq!(
         in_expressions.into_iter().collect::<Vec<_>>(),
         vec![2, 7, 33, 42, 44, 45, 47, 48, 209, 210, 211]

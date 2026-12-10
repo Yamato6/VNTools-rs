@@ -35,8 +35,14 @@ impl Snw {
             data.get(at..at + 4)
                 .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         };
-        let tag = word(0).ok_or(SnwError::Truncated { len: data.len(), rows: 0 })?;
-        let rows = word(8).ok_or(SnwError::Truncated { len: data.len(), rows: 0 })?;
+        let tag = word(0).ok_or(SnwError::Truncated {
+            len: data.len(),
+            rows: 0,
+        })?;
+        let rows = word(8).ok_or(SnwError::Truncated {
+            len: data.len(),
+            rows: 0,
+        })?;
         let columns = (0..rows as usize)
             .map(|row| word(HEADER + row * 4))
             .collect::<Option<Vec<u32>>>()
@@ -44,11 +50,7 @@ impl Snw {
                 len: data.len(),
                 rows,
             })?;
-        Ok(Snw {
-            tag,
-            rows,
-            columns,
-        })
+        Ok(Snw { tag, rows, columns })
     }
 
     /// Where the engine draws the sprite for `row` (`FUN_0043d155`).

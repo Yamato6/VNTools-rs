@@ -20,7 +20,10 @@ fn snow_radish_save_files_have_engine_sizes() {
     assert_eq!(flags.len(), FLAG_BLOCK);
 
     let read = std::fs::read(save_dir.join("SAVERD.SAV")).unwrap();
-    assert_eq!(save::record_count(&read, READ_RECORD).unwrap(), read.len() / READ_RECORD);
+    assert_eq!(
+        save::record_count(&read, READ_RECORD).unwrap(),
+        read.len() / READ_RECORD
+    );
 
     let switches = std::fs::read(save_dir.join("SAVESW.SAV")).unwrap();
     assert_eq!(

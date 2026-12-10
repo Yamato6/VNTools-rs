@@ -35,17 +35,21 @@ fn snow_radish_every_sound_decodes_and_is_smooth() {
         let entries = pack.entries().to_vec();
         let mut rough = Vec::new();
         for entry in &entries {
-            assert!(entry.name.to_ascii_lowercase().ends_with(ext), "{}", entry.name);
+            assert!(
+                entry.name.to_ascii_lowercase().ends_with(ext),
+                "{}",
+                entry.name
+            );
             let data = pack.read(entry).unwrap();
             let r = if ext == "adp4" {
-                let samples = audio::decode_adp4(&data)
-                    .unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                let samples =
+                    audio::decode_adp4(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
                 let total = u32::from_le_bytes(data[..4].try_into().unwrap()) as usize;
                 assert_eq!(samples.len(), total * 2, "{}", entry.name);
                 roughness(samples.iter().copied())
             } else {
-                let music = audio::decode_adps(&data)
-                    .unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                let music =
+                    audio::decode_adps(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
                 assert!(!music.looped.is_empty(), "{}", entry.name);
                 roughness(music.looped.iter().step_by(2).copied())
             };
@@ -53,10 +57,19 @@ fn snow_radish_every_sound_decodes_and_is_smooth() {
                 rough.push((entry.name.clone(), r));
             }
         }
-        eprintln!("{pack_name}: {} members, {} rough: {:?}", entries.len(), rough.len(), rough.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>());
+        eprintln!(
+            "{pack_name}: {} members, {} rough: {:?}",
+            entries.len(),
+            rough.len(),
+            rough.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>()
+        );
         // Header is the same in every file, so a broken decoder would hit most
         // members. Some `se*` effects are noise-like (roughly 0.6-1.0), so only
         // a majority failure is treated as a bug.
-        assert!(rough.len() * 2 < entries.len(), "{pack_name}: {} rough", rough.len());
+        assert!(
+            rough.len() * 2 < entries.len(),
+            "{pack_name}: {} rough",
+            rough.len()
+        );
     }
 }
