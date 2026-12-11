@@ -1136,8 +1136,24 @@ the bar `BS.CHD` over it: five buttons on the right, lit by `BS_A`–`BS_E.CHD`
 The current entry is centred (`(600 − height) / 2`), the others above and below
 16 pixels apart; an entry is laid out as in the window (`FUN_00407550`), the
 name at x `0x38` in style 0, the text at `0x54`. The others are drawn in half
-colour (the second colour set of `FUN_00426bb4`). The middle button drags,
-with `anka01`–`04` as the pointer.
+colour (the second colour set of `FUN_00426bb4`). Keys and buttons go through
+the codes of the input queue (`0x6c6674` holds how many wait): Up and `0x100`
+one back, Down and `0x101` one on (past the last entry it closes the screen,
+`0x4071a2`), Page Up and Left four back, Page Down and Right four on (stopping
+at the last); Backspace, Space, Escape and `0x102` close it.
+
+The middle button drags. Its press queues code 4 (`WM_MBUTTONDOWN`, `0x424643`,
+when `0xbb4f76` is set); its release queues nothing. Code 4 (`0x4071db`) sets
+the drag flag `0x6899bc` and keeps the pointer's place at `0x6899c0`/`c4`.
+While the flag is set the loop (`0x406aed`) reads the pointer: 100 pixels or
+more above that place acts as Page Up, 100 or more below as Page Down, 32 or
+more below as Down, 32 or more above as Up, each with a pointer shape of its
+own (`0x40e4bb`, shapes 6, 7, 5, 4; 1 otherwise); it acts on every pass, as
+fast as the screen is drawn again. Over the screen, `anka01.CHD` is drawn at
+the place less (15, 16), and over it `anka02` (still), `anka04` (moving back)
+or `anka03` (moving on) (`0x4069cd`; the four are loaded by `FUN_0041f20f` into
+`0xbe9304`–`0xbe931c`). Any queued input ends the drag (`0x42224c`), and the
+queue is emptied (`0x43fbf4`), so that click or key does nothing else.
 
 **Snow: the opening and the staff roll** (`sys dd`, `0x43d327`, and `sys df`,
 `0x44295e`; their Ghidra names `slideshow_screen` and `cg_grid_screen` are
