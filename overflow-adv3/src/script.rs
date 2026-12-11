@@ -23,7 +23,7 @@
 //! [`Instruction`]). Operands of mode `80` (text) and `05` (expression)
 //! index the string table.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use overflow_adv2::script::decode_text;
@@ -71,6 +71,9 @@ pub struct Script {
     pub functions: Vec<Function>,
     /// Raw instruction words, as `u32`.
     pub instructions: Vec<u32>,
+    /// Texts replacing string table entries (translations), see
+    /// [`Script::set_text`].
+    pub(crate) overrides: BTreeMap<u16, String>,
 }
 
 /// The operations of the script VM (bits 24-31 of an instruction).
@@ -359,6 +362,7 @@ impl Script {
             strings,
             functions,
             instructions,
+            overrides: BTreeMap::new(),
         })
     }
 
@@ -376,9 +380,40 @@ impl Script {
     }
 
     /// String table entry `n` as text, decoded from Shift-JIS (see
-    /// [`overflow_adv2::script::decode_text`]).
+    /// [`overflow_adv2::script::decode_text`]), or its replacement.
     pub fn text(&self, n: u16) -> Option<String> {
+        let original = self.string(n)?;
+        Some(match self.overrides.get(&n) {
+            Some(text) => text.clone(),
+            None => decode_text(original),
+        })
+    }
+
+    /// String table entry `n` as the game ships it, ignoring replacements.
+    pub fn original_text(&self, n: u16) -> Option<String> {
         self.string(n).map(decode_text)
+    }
+
+    /// Replaces the text of string table entry `n` (for translations).
+    /// Only [`Script::text`] sees it: the bytes, which expressions, file
+    /// names and voice ids are read from, stay as they are. Returns
+    /// `false` if the entry does not exist.
+    pub fn set_text(&mut self, n: u16, text: impl Into<String>) -> bool {
+        if usize::from(n) >= self.strings.len() {
+            return false;
+        }
+        self.overrides.insert(n, text.into());
+        true
+    }
+
+    /// Whether entry `n` has a replacement.
+    pub fn has_replacement(&self, n: u16) -> bool {
+        self.overrides.contains_key(&n)
+    }
+
+    /// Drops every replacement set with [`Script::set_text`].
+    pub fn clear_texts(&mut self) {
+        self.overrides.clear();
     }
 }
 

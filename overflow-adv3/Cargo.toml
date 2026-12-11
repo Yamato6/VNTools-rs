@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 overflow-adv2.workspace = true
+vntools-po.workspace = true
 thiserror.workspace = true
 
 [lints]

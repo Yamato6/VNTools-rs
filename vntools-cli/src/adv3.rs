@@ -12,7 +12,7 @@ use overflow_adv2::graphic::{self as adv2_graphic, Picture};
 use overflow_adv2::text::script_key;
 use overflow_adv3::graphic as adv3_graphic;
 use overflow_adv3::script::{self, Script};
-use overflow_adv3::text::{self, Role, Translation};
+use overflow_adv3::text::{self, Library, Role, Translation};
 use vntools_po::{Catalog, Message};
 
 use crate::adv2::{self, extension, is_audio, matches, open};
@@ -337,7 +337,7 @@ fn read_scripts(path: &Path) -> Result<Vec<(String, Script)>, String> {
 }
 
 /// The PO catalog of one script, with empty translations.
-fn catalog(name: &str, key: &str, script: &Script, language: &str) -> Catalog {
+fn catalog(name: &str, key: &str, script: &Script, library: &Library, language: &str) -> Catalog {
     let mut catalog = Catalog {
         header_comments: vec![format!("Text of {name}, extracted by vntools.")],
         ..Catalog::default()
@@ -352,7 +352,7 @@ fn catalog(name: &str, key: &str, script: &Script, language: &str) -> Catalog {
     ] {
         catalog.set_header_field(field, value);
     }
-    for entry in text::analyze(script) {
+    for entry in text::analyze(script, library) {
         let Some(original) = script.text(entry.index) else {
             continue;
         };
@@ -374,69 +374,25 @@ fn catalog(name: &str, key: &str, script: &Script, language: &str) -> Catalog {
 
 fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {
     let scripts = read_scripts(pack)?;
+    let library = Library::from_scripts(scripts.iter().map(|(_, s)| s));
     let catalogs: Vec<(PathBuf, Catalog)> = scripts
         .iter()
         .map(|(name, script)| {
             let key = script_key(name);
             let file = output.join(format!("{key}.po"));
-            let catalog = catalog(name, &key, script, lang);
+            let catalog = catalog(name, &key, script, &library, lang);
             (file, catalog)
         })
         .collect();
     crate::write_catalogs(output, catalogs, force)
 }
 
-/// Loads every `.po` file of a folder (not its subfolders), in name order.
-/// Problems with the files are returned as text.
-fn load_translations(dir: &Path) -> Result<(Translation, Vec<String>), String> {
-    let mut files: Vec<PathBuf> = fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("po")))
-        .collect();
-    files.sort();
-
-    let mut translation = Translation::new();
-    let mut issues = Vec::new();
-    for file in files {
-        let shown = file.display().to_string();
-        let parsed = fs::read_to_string(&file)
-            .map_err(|e| e.to_string())
-            .and_then(|text| Catalog::parse(&text).map_err(|e| e.to_string()));
-        let catalog = match parsed {
-            Ok(catalog) => catalog,
-            Err(error) => {
-                issues.push(format!("{shown}: {error}"));
-                continue;
-            }
-        };
-        for m in &catalog.messages {
-            let context = m.context.as_deref().unwrap_or("");
-            let parsed = context
-                .rsplit_once(':')
-                .and_then(|(s, i)| Some((s, i.parse::<u16>().ok()?)))
-                .filter(|(s, _)| !s.is_empty());
-            let Some((script, index)) = parsed else {
-                issues.push(format!(
-                    "{shown}: context {context:?} is not <script>:<index>"
-                ));
-                continue;
-            };
-            if !m.is_translated() {
-                continue;
-            }
-            // A line break typed in a PO editor is the engine's `\n` marker.
-            let text = m.string.replace("\r\n", "\n").replace('\n', "\\n");
-            translation.insert(script, index, m.id.clone(), text);
-        }
-    }
-    Ok((translation, issues))
-}
-
 fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
     let scripts = read_scripts(pack)?;
-    let (translation, mut issues) = load_translations(dir)?;
+    let library = Library::from_scripts(scripts.iter().map(|(_, s)| s));
+    let (translation, found) =
+        Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut issues: Vec<String> = found.iter().map(ToString::to_string).collect();
     issues.extend(
         translation
             .unknown_scripts(scripts.iter().map(|(n, _)| n.as_str()))
@@ -447,7 +403,7 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
     let (mut total, mut translated) = (0, 0);
     let mut rows = Vec::new();
     for (name, script) in &scripts {
-        let (progress, found) = translation.check(name, script);
+        let (progress, found) = translation.check(name, script, &library);
         total += progress.total;
         translated += progress.translated;
         if progress.translated > 0 {
