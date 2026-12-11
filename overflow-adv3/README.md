@@ -9,14 +9,18 @@ It reuses the `.DAT` pack reader and the image and audio decoders of
 | `.DAT` packs (`GRAPHIC`, `SCRIPT`, `SOUND`, `VOICE`) | ✅ read through `overflow_adv2::Pack` |
 | Scripts (`.obj`) | ✅ parse (layout from the engine loader), ✅ instruction decoding and `disassemble`, 🟡 meaning of some variables |
 | Images: `.evd`, `.img`, sprites (`.chd`), `.anm` | ✅ `.evd` and `.img` decode, 🟡 `.anm` and sprite placement |
-| Text the player sees (`text.rs`) | ✅ dialogue, speakers and choices found by following `text` and `sys` 01/05/07/09/0b; 🟡 texts shown through `sys 34` and the text input dialogs are not followed yet |
+| Text the player sees (`text.rs`) | ✅ dialogue, speakers, choices and section titles, found by following `text` and the `sys` handlers, also through the parameters of `usr` functions (`text::Library`); `sys 34` and the text input dialogs are never reached by the scripts |
+| Translations (`text::Translation`) | ✅ PO files read from a folder, checked against the scripts and applied as overrides of the string tables (`Script::set_text`) |
 | Expressions (string table entries, mode `05`) | ✅ grammar and evaluation (`expr::evaluate`), 🟡 values not checked in the game |
 | Audio (`.adps`, `.adp4`) | ✅ decode with the ADV2 decoders, 🟡 quality not checked by ear |
-| Saves (`SAVE\`) | ✅ sizes and paths, ❓ record contents |
+| Saves (`SAVE\`) | ✅ sizes and paths, read and choice records, the layout of the game saves `SAVEALnn.SAV` and the scene saves; 🟡 two of their six parts |
 | `sys` handler table | ✅ all 82 handlers named and verified in Ghidra (`script::sys_name`, `FORMATS.md`) |
 | Command line (`vntools adv3`) | ✅ `info`, `list`, `extract`, `convert`, `disasm`, `text export` and `text check` (see the root README) |
 
-Format details and the Ghidra findings: [FORMATS.md](FORMATS.md).
+Format details and the Ghidra findings: [FORMATS.md](FORMATS.md). Beyond the
+formats, it documents what a reimplementation needs: the script machine, the
+message window, the transitions and the CPU module's effects, the sound
+fades and the game's own screens. VNRevival's `vnr-adv3` backend follows it.
 
 ## Using the crate
 

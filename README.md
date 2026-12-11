@@ -18,7 +18,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 |---|---|---|---|
 | [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | Large PonPon (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler, text export for translation (PO), save files |
 | [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | Pure Mail (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO), save files |
-| [`overflow-adv3`](overflow-adv3/) | OverflowADV3 | Snow Radish Vacation (2001) | `.DAT` packs (shared with ADV2), scripts (`.obj`) with disassembler and text export for translation (PO), `.evd`, `.img` and sprite images (to PNG), ADPS/ADP4 audio (to WAV), save file sizes |
+| [`overflow-adv3`](overflow-adv3/) | OverflowADV3 | Snow Radish Vacation (2001) | `.DAT` packs (shared with ADV2), scripts (`.obj`) with disassembler and text export for translation (PO), `.evd`, `.img` and sprite images (to PNG), ADPS/ADP4 audio (to WAV), save files; engine notes down to the screens and the CPU module's effects |
 | [`topcat-tcd3`](topcat-tcd3/) | TOPCAT (TCD3 packs) | 果てしなく青い、この空の下で…。[完全版] (2009) | `.TCD` packs, images (to PNG), Ogg audio, script disassembler, text export for translation (PO), save files |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |

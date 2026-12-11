@@ -422,7 +422,7 @@ Opcodes `00`–`21` and the mode numbers match OverflowADV2's (see
 `overflow-adv2/FORMATS.md`), but the VM is a different program. Do not
 reuse ADV2's VM code for ADV3 without checking it against this section.
 
-### Text shown to the player (`text.rs`) ✅ for dialogue, speakers and choices
+### Text shown to the player (`text.rs`) ✅ dialogue, speakers, choices and titles
 
 The `text` instruction (`09`) logs the accumulator when it holds a string
 table entry (`load str[n]` right before it). The log is emptied by `cleartext`
@@ -465,7 +465,37 @@ Checked 2026-12-09 (disassembly of the 33 scripts):
 So the story text in the scripts is the `text` log plus the `sys` handlers above.
 Nothing else in these scripts carries player-visible text.
 
-## Savegames ✅ sizes and load/save paths, ❓ contents
+**Text passed through `usr` functions (2026-12-10).** The linear walk above
+misses speakers that a script passes to one of `lib.obj`'s functions, which
+then hands them to `sys 05`: `lib` `usr 21` takes two names (parameters 2 and
+3) and shows one of them depending on a flag, so 450 names were missing.
+`text::Library::from_scripts` finds these roles by tracing every function's
+body with a stack that starts as its parameters plus the return address: a
+`sys` argument that comes from parameter *k* gives parameter *k* that role,
+and the roles are followed through calls into other functions until nothing
+changes. `analyze(script, &library)` then gives a string passed to such a
+parameter the role of the `sys` argument it reaches.
+
+Section titles are text too (`Role::Title`): `sys 12` and `sys 19` take the
+title of the section that starts (`■…`, `☆マップ選択『…』`) as argument 0, and
+`sys e4` (the scene save, see `SAVEAL%02d.SAV` below) takes the scene's name
+as argument 1. Translating them translates the scene names a player sees in
+a scene list.
+
+Result (2026-12-10): 13 409 entries, 6 807 dialogue lines, 63 choice options,
+6 082 speaker names and 457 titles. Left out: the 9 debug strings of `sys 15`
+and the 4 script names of `sys 1c`.
+
+**Translating.** `Translation` reads the PO files of a folder (`load_dir`),
+checks them against the scripts (`check(…, &library)`) and applies them as
+overrides on each script's string table (`Script::set_text`; `text()` returns
+the override, `original_text()` the Japanese). An engine that shows the
+translation must not run it through the original markup parser: that parser
+(below, "Markup") treats every one-byte character as a command, so Latin
+text would vanish. VNRevival draws translated text as plain text, with only
+line breaks, wrapping between words.
+
+## Savegames ✅ sizes, paths and the game saves
 
 The engine keeps three state files in `SAVE\` (paths built at startup by
 `engine_startup_init`, `FUN_0041dc4e`). Each is loaded whole into a buffer and saved from it:
@@ -510,12 +540,57 @@ so these layouts come only from the engine's writers:
 `overflow_adv3::save::ReadRecord` and `SwitchRecord` decode these fields;
 `read_all` checks the size first.
 
+**Messages are read records too (2026-12-10).** `text_show_entries`
+(`0x433505`) calls `skip_mode_set` and then `saverd_append` for every message
+it shows, with the message's text-log key (script id, string entry). So
+`SAVERD.SAV` holds the messages read as well as the choices; skipping stops at
+a message not in it unless `NoReadSkip` is set. A `SAVERD.SAV` written by the
+game (a complete play) has the same 5-byte records. `sys 04` also appends a
+record, but only `lib.obj` calls it.
+
 Not yet known: the meaning of most flag slots (see Script variables below), and
 the writer of the `savedata%02d.dat` slots (the reader is decoded below).
 `overflow_adv3::save` checks the sizes. The fifth byte of `SAVERD` and the flag
 byte of `SAVESW` are never read by the game's logic (`SAVESW` is read only by
 `FUN_0040602e` and the duplicate check `FUN_00406172`, bytes 0–3 and the stamp
 at write time).
+
+### Game saves: `SAVEAL%02d.SAV` ✅ layout, 🟡 parts 2 and 5
+
+Written by `FUN_00436d7e`, read part by part by `FUN_00436ece(slot, part)`.
+Checked against 22 saves of a complete play (slots 18–39) and backups from
+slot 40 on.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | status, 0 |
+| 4 | 4 | sum of the bytes after the header |
+| 8 | 6 × 4 | offset of each part |
+| 0x20 | 6 × 4 | size of each part |
+| 0x38 | | the six parts |
+
+| Part | Size | Content |
+|---|---|---|
+| 0 | 0x11c | the date as six `u32` (year, month, day, hour, minute, second), then at `0x1c` the save's name (Shift-JIS) |
+| 1 | 0x1460 | the stage: chapter at `0x630`; the text key of the message on screen at `0xc58`/`0xc5c`; at `0x11a8` `u32` 1 and the fill colour; at `0x11b8` the background (16-byte name); at `0x11c8` five sprites of `0x28` bytes (name[16], layer, x, y, tint R, G, B); at `0x144c` the music track (−1 none) |
+| 2 | | not decoded |
+| 3 | 0xfbc | the text log; entries 1 and 2 hold the message's text key |
+| 4 | 0x1402a | the machine: `u16` script id, `u32` pc + 1, `u32` (unknown), `u32` stack depth, `u32` call depth, `0x14000` bytes of `u32` variables (operands `0x0000`–`0x4fff`), then the calls and the stack, 8 bytes each (`u32` value, `u16` script) |
+| 5 | 0x544 | not decoded |
+
+`sys e3` jumps to a slot (runner `FUN_004375e9`). Slots from 40 on are the
+backups of 一つ前の選択肢に戻る ("back to the previous choice").
+
+**Scene recall.** The original has no scene list, but it saves scenes for
+the player: at the start of some sections the scripts call `sys 13`
+(`stage_subsystems_init`) and then `sys e4 (slot, name)`, which saves the game
+into slot 20–39 under the scene's name (`FUN_00436cdd`), to be loaded from
+the load screen. There are 20 such marks (`srvtmr.obj` 12; `srvpr`,
+`srvend1`, `srvmeg`, `srvvide`, `srvasg`, `srvalc`, `srvhtk1`, `srvtme` one
+each). Each scene ends with its section, at `sys 1d` (`return_script`). The
+saved pc is that of `sys 13`, so a replay starts at pc + 1. Slots 18 and 19
+(the baths of `srvofr0`/`srvofr1`) were saved by hand by the player, at the
+start of their section's title.
 
 ### Slot saves: `savedata%02d.dat` and `MAINSYS.INI` (startup scan) ✅ reader, ❓ writer
 
@@ -597,7 +672,7 @@ Engine code reaches it only through the setter `FUN_004186b9` and the getter
 
 | Slots | Meaning | Evidence |
 |---|---|---|
-| 203 | Set to 0, then 1, in `main.obj` (4920, 4947). Reader not found | disassembly |
+| 203 (`0xcb`) | Game finished: set to 0, then 1, in `main.obj` (4920, 4947); the title menu (`FUN_0044090c`) reads it to swap its pictures | disassembly, Ghidra |
 | 209 | Set to 1 in `main.obj` right after the scene `srv1p2` | `store` after `sys 1c` |
 | 210 | Counter: `+1` in `main.obj` (4967), clamped to 10 (4973) | `expr` `$20690 1 +` and `>= 10` |
 | 211 | Ending seen: 0 at the start of `start.obj` (57), 1 in `srvend2.obj` (5715), after the last line of the ending; `start.obj` reads it | `store` and `expr` `$20691` |
@@ -946,6 +1021,147 @@ Screen:
   to the real effects; otherwise all six point to `FUN_00413e53`. It then calls
   `DAT_006ad2c8[id]`, so the table at `0x6ad2c8` is indexed by the effect id.
 * `mem_move_overlap_safe` (`FUN_00443270`): `memmove` with the same contract.
+
+## Screen transitions (`sys 40`) and the CPU module ✅ (Ghidra and objdump, 2026-12-10)
+
+`sys 40` (handler `0x4358e0`) runs `screen_transition_effect` (`0x413c69`)
+with an effect, a mode and a speed. Progress goes up by 4, 8, 2, 16 or 1
+(speed 0–4) every `GrpWipeWait` milliseconds, as in OverflowADV2. When effects
+are off (skipping, or `GrpWipeWait` 0, or `GrpWipeFlag` 0) the effect becomes
+0, a cut, except effect 11, which runs at speed 5 (no animation; its figure is
+still added).
+
+**Graphics level.** `DAT_00be6f28` is 3 when the CPU module has MMX and the
+INI's `GrpMix` is set (key 14, stored at `param[0x3b5]` = `DAT_00bb4f3e`; the
+neighbours are `GrpWipeWait` `[0x3ae]` = `bb4f22`, `GrpWipeFlag` `[0x3af]` =
+`bb4f26`, `Mmx` `[0x3b6]` = `bb4f42`). The install's INI has `GrpMix=1` and
+`CpuModule=SSE2.DLL`. At level 3 the effect table points 2 → `0x4150ce`, 3 →
+`0x41582b`, 4 → `0x415d74`, 5 → `0x4163eb`, 8 → `0x4167de`, 12 → `0x414aeb`;
+at any other level every slot points to `0x413e53` with mode 0.
+
+**`XFade`** (`LOCPU.DLL` `0x10001de0`, the same in the other modules) is not a
+blend but an ordered 4 × 4 dissolve. The level runs from 0 to 256; a pixel
+shows the new picture when its rank is below level / 16. Ranks in screen space
+(the buffers are stored bottom-up):
+
+```
+15  7 13  5
+ 3 11  1  9
+12  4 14  6
+ 0  8  2 10
+```
+
+Effect 1 is `XFade`. At level 3, its modes 1–5 call
+`Effect(mode', 0, dst, a, b, 800, h, level, 0)` with `mode'` 5, 6, 6 (rows
+250–349 only), 7 and 8. The scripts use mode 1 (5 times) and mode 5 (once).
+
+**`Effect`** (`SSE2.DLL`, table at `0x1000b030`; `LOCPU` and `HICPU` have mode
+0 only):
+
+| Mode | Code | Does |
+|---|---|---|
+| 0–4 | | nothing |
+| 5 | `0x1c60` | mosaic: `a` and `b` mixed with weights from the level (`w = (x − 64) · 256 / 192` past 64), then squares of `min(L, 256 − L) / 8 + 1` pixels (at most 16), each the colour of its top-left pixel |
+| 6 | `0x1e00` | double image: `T(S, s)[x] = S[x + s] / 2 + S[x − s] / 2`, `a` with `s = L / 8`, `b` with `(256 − L) / 8`, mixed by `L` |
+| 7 | `0x21b0` | not read |
+| 8 | `0x2350` | slide: `b` shifted right by `256 − L` pixels (black at the left), mixed by `L` over `a` |
+| 9 | `0x24f0` | subtract mask: picture minus a window of a mask, per channel, saturating at 0 |
+
+**Effect 11: a figure walking in** (`0x4142c4`). Only `lib.obj`'s `usr 86`
+uses it, and `usr 77` calls that in many scripts. The mode's low 12 bits pick
+the figure (above `0x5f` → 0), one of 96 pictures `STKGR{1-8}{a-l}.CHD`
+(800 × 600 character pictures with an `.anm` of mouths); bits 12–13 a tint
+(1: 256, 256, 200; 2: 200, 200, 256). The figure is drawn over the new picture
+`256 − level` pixels to the right and the result dissolved in by `XFade`.
+Since `XFade` copies each rank once, rank *r* keeps the figure where it was
+when the level passed 16 × (*r* + 1): at 240 − 16 *r*. The figure then stays
+on the stage through `obj_anim_sprite_add(name, 0, 0, 1, tint)`.
+
+**Effect 12: the welcome wipe** (`0x414aeb`), with `welcome2.img` and
+`welcome3.img`, 2600 × 600 masks of lettering, and `Effect` mode 9. Progress
+runs by 8 × the step from 0 to (2600 − 800) × 2: first the old picture minus
+`welcome2` from column 1800 − progress, then the new picture minus `welcome3`
+from column progress − 1800.
+
+**Effect 2** is the patterned wipe with the `.ALPF` rules, as OverflowADV2's
+type 2.
+
+**Sound fades.** `audio_channel_fade` lowers the volume from 256 to 0 by one
+every *period* calls of the mixer (`FUN_004302d0`), which runs every two frames
+at 22 050 Hz. The period's base, `DAT_00be1bb8`, is 43, set by `FUN_004089d7`
+only when `GrpWipeWait` is 15 (otherwise it stays 0: a step every call), and
+`audio_scale_by_mode` scales it for modes 1–4. At mode 0 a fade lasts 0.998 s.
+
+## The game's screens ✅ (Ghidra, 2026-12-10)
+
+**Title** (`sys d5`, `menu4_select`, `0x4403de`). Two looks and two lengths:
+saves on disk (`FUN_00436729` looks at the 40 slots) add "Load", and flag
+`0xcb`, set once the game is finished, swaps the pictures (`FUN_0044090c`):
+`T00b.EVD` + `T01b`–`T02b.IMG` (no saves), `T00c` + `T01c`–`T03c` (saves),
+and after the ending `T00`/`T01`–`T02` and `T00a`/`T01a`–`T03a`. Each item is a
+165 × 49 area at x 324 (`FUN_00425290`), rows `0x170`/`0x1b5` or
+`0x159`/`0x19f`/`0x1e4`, drawn lit under the pointer. It returns 1 (start), 2
+(load) or 4 (exit). `start.obj` also handles 3 (gallery), which this menu never
+returns. It fades in at speed 2 after 500 ms the first time (argument 0), at
+speed 1 later, and `sys_d5` writes the flags first.
+
+**Uniform select** (`sys dc`, `select3_screen`, `0x4027dd`, "PLEASE SELECT
+UNIFORM"): `selbase.evd` fades in (effect 1, speed 3); the uniform under the
+pointer is drawn in colour (`stsel1a`–`3a.chd`, hit by their own pixels).
+
+**Map** (`sys db`, `select_screen_with_time`, `0x401468`). Arguments: the five
+heroines' places, one unused, the mask of places that can be picked (bit
+*n* − 1 for place *n*), the time in minutes since the start of day 1, and the
+target. Pictures (`FUN_0040237c`, 47): `mapbase.evd`; `map0001`–`map0010.chd`,
+each place lit and its hit area; the heroines' icons `map_meg/alc/asg/tme/htk`
+`0` (under the pointer) and `1`; `map_am`, `map_pm`; the day digits
+`map_d0`–`d9` and the clock digits `map_t0`–`t9`; the affection marks
+`map_h01`–`h04`, from variables 302, 305, 303, 304, 306. Each place has a
+picture `bg%02d%s.img` (`FUN_00401156`). It fades in (effect 1, speed 1) and
+the place picked stays lit on the screen.
+
+**Choices** (`choice_menu_run`, `0x425a70`). The window is put away; each item
+is a bar of `SELH.CHD` (an 8 × 38 strip) repeated every 8 pixels, 7 pixels
+below the top of a 52-pixel row, rows 16 pixels apart (`FUN_00410cbf`), the
+width `(widest text + 0x57) & !0x3f`, centred. Bars are tinted black, or under
+the pointer teal (0, 150, 150) for `sys 09`, green (0, 150, 0) for an item
+picked before (`SAVESW`, `FUN_00406172`), `MesWin_R/G/B` otherwise. The text,
+style 1, is centred at row + `0xc`, half colour unless lit; an item picked
+before has text colour `0xb8f8ff`. Keys a–i light an item, the arrows move
+from the last one, the wheel up with none lit opens the history.
+
+**History** (`FUN_004062a3`). The screen stays (`screen_present_mode` 4) with
+the bar `BS.CHD` over it: five buttons on the right, lit by `BS_A`–`BS_E.CHD`
+(hit codes `0xfa`–`0xfe`): four back, one back, the voice, one on, four on.
+The current entry is centred (`(600 − height) / 2`), the others above and below
+16 pixels apart; an entry is laid out as in the window (`FUN_00407550`), the
+name at x `0x38` in style 0, the text at `0x54`. The others are drawn in half
+colour (the second colour set of `FUN_00426bb4`). The middle button drags,
+with `anka01`–`04` as the pointer.
+
+**Snow: the opening and the staff roll** (`sys dd`, `0x43d327`, and `sys df`,
+`0x44295e`; their Ghidra names `slideshow_screen` and `cg_grid_screen` are
+wrong). Over the screen the script left (`usr 56` with picture 81, white), two
+groups of flakes fall: up to 20 two steps a tick and up to 40 one step
+(`FUN_0043d240`, `FUN_00442830`), one more of each every period of 30 ticks.
+A flake (`FUN_0043d013`) is `snow09.chd` or `snow11.chd`, at a random x in
+−400…400, on a random path `sline01`–`03.snw` (see `.snw`), drawn at
+x + offset, y = t − 14 (`snow09`) or t − 15 (`snow11`). Pictures fade in and
+out by `XFade` (`FUN_0040d919`), the level going up by 2 × (256 / *n*) a tick.
+
+- Opening: 48 ms ticks; `logo00.evd` fades in after 10 periods (*n* = 120,
+  64 ticks), then voice `V0310000`; it fades out after 15; 20 periods in all.
+- Staff roll: 52 ms ticks; `Credit00`–`14.evd`, 4 periods each, in at once
+  and out after 3 (*n* = 50, 26 ticks); 60 periods.
+
+Any key or click ends the snow.
+
+**Out of reach.** The original's gallery (`sys d1`, table at `0x44d8c8`,
+`0x118` bytes a row) names pictures the game does not have (`EV01a`,
+`EV01a,EV01b`; the real ones are `EVnn{H,N}N{a,b,c}.EVD`, and `sys 30` marks
+names like `EV01NNa` that never match), and the title never opens it. The music
+room (`sys d0`) is never called. Nor are `sys 34` (`usr 85` only), `d2`, `d4`,
+`de`, `e0` and `17`; `sys f0` is in a dead debug branch of `start.obj`.
 
 ## Ghidra findings (`OF_ADV3.EXE`, 2026-12-09)
 
