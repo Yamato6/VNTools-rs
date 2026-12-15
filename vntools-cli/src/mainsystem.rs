@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use overflow_mainsystem::graphic::{SeqOp, decode_alp, decode_texb, parse_anim};
+use overflow_mainsystem::save::{Flags, History, Save};
 use overflow_mainsystem::text::{self, Translation};
 use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script};
 use vntools_po::Catalog;
@@ -57,6 +58,12 @@ pub enum Command {
     /// Export the scripts' text for translation, or check a translation.
     #[command(subcommand)]
     Text(TextCommand),
+    /// Show SAVE\SYSTEM.BIN, a SAVE\SISGOnn.BIN game, a .BIT file of read
+    /// messages or a SISGOnn.HIS history (read only).
+    Save {
+        /// Path to one of those files.
+        file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -104,7 +111,117 @@ pub fn run(command: Command) -> Result<(), String> {
             force,
         }) => text_export(&pack, &output, &lang, force),
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
+        Command::Save { file } => save_info(&file),
     }
+}
+
+/// Numbers as a short list (`1 2 5..9`).
+fn ranges(numbers: &[u32]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < numbers.len() {
+        let mut j = i;
+        while j + 1 < numbers.len() && numbers[j + 1] == numbers[j] + 1 {
+            j += 1;
+        }
+        parts.push(if j > i {
+            format!("{}..{}", numbers[i], numbers[j])
+        } else {
+            numbers[i].to_string()
+        });
+        i = j + 1;
+    }
+    if parts.is_empty() {
+        "none".into()
+    } else {
+        parts.join(" ")
+    }
+}
+
+fn print_flags(flags: &[u8]) {
+    let f = Flags(flags);
+    println!("system bits: {}", ranges(&f.systems_set()));
+    println!("flags:       {}", ranges(&f.flags_set()));
+    println!("choices seen: {}", ranges(&f.choices_seen()));
+}
+
+fn save_info(path: &Path) -> Result<(), String> {
+    use overflow_mainsystem::save::{SYSTEM_SIZE, ansi_field, message_read};
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let fail = |e: overflow_mainsystem::SaveError| format!("{}: {e}", path.display());
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_uppercase())
+        .unwrap_or_default();
+    if name.ends_with(".BIT") {
+        let read: Vec<u32> = (0..data.len() as u32 * 8)
+            .filter(|&n| message_read(&data, n))
+            .collect();
+        println!("{} messages read: {}", read.len(), ranges(&read));
+    } else if name.ends_with(".HIS") {
+        let h = History::parse(&data).map_err(fail)?;
+        println!(
+            "history of {} bytes, words {} {} {}",
+            h.current.len(),
+            h.reserved,
+            h.entry,
+            h.last
+        );
+    } else if data.len() == SYSTEM_SIZE {
+        print_flags(&data);
+    } else {
+        let save = Save::parse(&data).map_err(fail)?;
+        println!("saved {}", save.timestamp());
+        println!(
+            "script {} (read bits in {})",
+            save.script(),
+            save.bit_file()
+        );
+        let names: Vec<String> = save
+            .names
+            .iter()
+            .map(|n| format!("{:?}", String::from_utf8_lossy(ansi_field(n))))
+            .collect();
+        println!("names {}", names.join(" "));
+        for (what, layer) in [
+            ("background", &save.backgrounds),
+            ("overlay", &save.overlays),
+        ] {
+            for (i, p) in layer.pictures.iter().enumerate() {
+                let mark = if i as u32 == layer.current { "*" } else { " " };
+                println!("{what} {mark}{i} {} at ({}, {})", p.name(), p.x, p.y);
+            }
+        }
+        for s in &save.sprites {
+            println!(
+                "sprite {} at ({}, {}), character {}",
+                s.placed.name(),
+                s.placed.x,
+                s.placed.y,
+                s.character
+            );
+        }
+        for (i, m) in save
+            .manpu
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.running != 0)
+        {
+            println!(
+                "manpu {i}: {} sequence {} at ({}, {})",
+                overflow_mainsystem::save::utf16_field(&m.file),
+                m.sequence,
+                m.x,
+                m.y
+            );
+        }
+        println!("{} machine values", save.values.len());
+        for (n, v) in &save.named {
+            println!("named {:?} = {v}", String::from_utf8_lossy(n));
+        }
+        print_flags(&save.flags);
+    }
+    Ok(())
 }
 
 /// Every script of a pack, parsed.

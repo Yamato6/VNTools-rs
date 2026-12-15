@@ -278,5 +278,59 @@ replaces `*1` (239 uses) and `*2` (736) with names the engine keeps at
 break. `vtext*.scr` hold what look like writer's notes (`・91ma_endへ`) as
 messages; they are exported like the rest.
 
-Open: what each command does (`scrth.dll`), the `system[]` slots, saves
-(`SAVE\SYSTEM.BIN`, `.BIT`), the history file `CURRENT.HIS`.
+Open: what each command does (`scrth.dll`), the `system[]` slots, the
+history file `CURRENT.HIS`.
+
+## Saves (`SAVE\`, `scrth.dll`)
+
+The game has no slot saves until the player saves; layouts below come from
+the code (`FUN_1000cd60` writes a game, `FUN_1000aec0` reads it) and are
+checked by round trips only. `vntools ms save <file>` shows any of them.
+
+| File            | Contents                                                    |
+|-----------------|-------------------------------------------------------------|
+| `SYSTEM.BIN`    | the 0x2300-byte flag buffer (`FUN_100070d0` / `FUN_10007160`) |
+| `SISGO<nn>.BIN` | a saved game                                                |
+| `<script>.BIT`  | 0x200 bytes of read-message bits of one script              |
+| `SISGO<nn>.HIS` | `CURRENT.HIS` at the time, `u16 0`, `u16 +0x1ecc`, `u32 +0x1ed0 - 1` |
+
+### Flags
+
+Bit `n % 8` of byte `n / 8` of a region:
+
+| Bytes            | Bits                                         | Into `SYSTEM.BIN` |
+|------------------|----------------------------------------------|-------------------|
+| `0x000..0x080`   | system bits 0..0x3FF (`Setsysbit`, `Getsysbit`) | ORed |
+| `0x080..`        | flags (`Setflag`, `Getflag`, `Resetflag`, up to 0x117FF) | kept per game |
+| `0x100..0x180`   | flags 0x400.. (`Setrcflag n` sets flag 0x400 + n) | ORed |
+| `0x180..0x280`   | choice options picked (`FUN_10007bc0`)       | ORed |
+| `0x300..0x1300`  | not traced                                   | copied |
+
+`FUN_10009390` merges a game's buffer into the system one when saving and
+loading. The recollection screen reads system bits 100..110, one per
+button (`FUN_10007ac0`).
+
+### `SISGO<nn>.BIN`
+
+Fields follow each other with no padding (`CScrTh` offsets):
+
+```text
+u16[3]      date from _strdate: month, day, year; u16[3] time
+char[14]×4  names +0x57c0, +0x57ce (*1), +0x57dc, +0x57ea (*2)
+u32 n, u32 current (+0x570c), n × (i32 x, i32 y, wchar[64] file)   backgrounds, n ≤ 4
+u32 n, u32 current (+0x5764), n × (same)                           second list, n ≤ 4
+8 × (i32 x, i32 y), u32[8] running, u32[8] sequence, 8 × wchar[64] file   Manpu slots
+u32 n, n × (i32 x, i32 y, wchar[64] file, u32 character)          sprites, n ≤ 8
+wchar[64]×3 the running script (+0x904), +0x984, +0xa04
+u32[7] +0xa84..+0xa9c, byte[0x100] +0xaa0, byte[0x100] +0xba0, u32 +0xca4,
+byte[0x100] +0xca8, u32 +0x12f0
+byte[0x2300] the flags; u32 +0x1304; u32 +0x1318
+u32 n, n × 8 bytes  the script machine's values (+0x1310); value 31's second word is the ip
+u32 n, n × (name bytes, 0, u32 value)   named values (std::map at +0x132c)
+u8 0, u8 0
+```
+
+The `.BIT` saved with a game is named after the running script, its
+directory and extension dropped. `message n` (opcode 21, `runscrmod.dll`
+`FUN_10001f50`) sets bit `n % 8` of byte `n / 8`, and skips numbers past the
+buffer: only the notes scripts (`vtext*.scr`, up to 7000) have any.

@@ -373,6 +373,16 @@ fn every_text_is_found_and_translates() {
         }
         assert!(pushes.iter().all(|&n| n == 1), "{}: shared string", e.name);
 
+        // A script's read-message bits (`.BIT`) hold 0x200 bytes; only the
+        // writer's notes (vtext*.scr, up to message 7000) go past them.
+        if !e.name.to_lowercase().starts_with("vtext") {
+            for insn in script.insns() {
+                if let overflow_mainsystem::Insn::Message(n) = insn {
+                    assert!(n < 0x1000, "{}: message {n}", e.name);
+                }
+            }
+        }
+
         let entries = text::analyze(&script);
         for entry in &entries {
             *roles.entry(entry.role).or_default() += 1;
