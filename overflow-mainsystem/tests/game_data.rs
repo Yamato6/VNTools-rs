@@ -168,6 +168,8 @@ fn every_picture_decodes() {
                 "ALP" => {
                     let img = decode_alp(&data).unwrap();
                     assert_eq!(data.len(), 8 + img.rgba.len() / 4, "{what}");
+                    // A quarter of the 800x600 screen in both sides.
+                    assert_eq!((img.width, img.height), (200, 150), "{what}");
                 }
                 _ => continue,
             }

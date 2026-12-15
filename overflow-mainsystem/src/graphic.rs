@@ -10,7 +10,7 @@
 //! | CGD    | `GObj_CGData.mod`  | `FUN_10001060` | 15-bit deltas, runs        |
 //! | CHR    | `GObj_CHRData.mod` | `FUN_10001300` | per-row runs, 7-bit alpha  |
 //! | TEXB   | `Texture.mod`      | `FUN_10001140` | raw BGRA                   |
-//! | ALP    | `WipeBase.mod`     | (inferred)     | raw 8-bit                  |
+//! | ALP    | `Wipe_AlphaFade.mod` | `FUN_10001070` | raw 8-bit, quarter size  |
 //! | MANP   | `GObj_Manpu.mod`   | `FUN_10001680` | `CHR` frames, sequences    |
 //!
 //! `.CGD` and `.CHR` may end with mouth animations ([`AnimPart`], read by
@@ -422,14 +422,22 @@ pub fn decode_texb(data: &[u8]) -> Result<Image, ImageError> {
     })
 }
 
-/// `.ALP` wipe mask: `u32 width`, `u32 height`, then one byte per pixel.
-/// Returned as grey RGBA with the rows in stored order (orientation is
-/// inferred, not yet checked in `WipeBase.mod`).
+/// `.ALP` wipe mask (`Wipe_AlphaFade.mod`): `u32 width`, `u32 height`, then
+/// one byte per pixel in bottom-up rows. Each byte covers 4x4 screen pixels
+/// (the game's masks are 200x150). Returned as top-down grey RGBA.
 pub fn decode_alp(data: &[u8]) -> Result<Image, ImageError> {
     let (width, height) = (word(data, 0)?, word(data, 1)?);
     let pixels = check_size(width, height)?;
     let src = data.get(8..8 + pixels).ok_or(ImageError::Truncated)?;
-    let rgba = src.iter().flat_map(|&v| [v, v, v, 0xFF]).collect();
+    let rgba = if width == 0 {
+        Vec::new()
+    } else {
+        src.chunks_exact(width as usize)
+            .rev()
+            .flatten()
+            .flat_map(|&v| [v, v, v, 0xFF])
+            .collect()
+    };
     Ok(Image {
         width,
         height,
@@ -777,6 +785,15 @@ mod tests {
             Cgd::decode(&header(&[0, 1, 1, 0])),
             Err(ImageError::Truncated)
         );
+    }
+
+    #[test]
+    fn alp_rows_are_bottom_up() {
+        let mut d = header(&[2, 2]);
+        d.extend_from_slice(&[1, 2, 3, 4]);
+        let img = decode_alp(&d).unwrap();
+        let grey: Vec<u8> = img.rgba.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(grey, [3, 4, 1, 2]);
     }
 
     #[test]

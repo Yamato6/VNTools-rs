@@ -105,7 +105,7 @@ layouts are in the rustdoc of `src/graphic.rs`; this is the summary.
 | `CGD`  | `GObj_CGData.mod`  | `FUN_10001060` | size, width, height, animation block offset     |
 | `CHR`  | `GObj_CHRData.mod` | `FUN_10001300` | size, rows end, width, height, x, y, 0, 0       |
 | `TEXB` | `Texture.mod`      | `FUN_10001140` | width, height                                   |
-| `ALP`  | `WipeBase.mod`     | not traced     | width, height                                   |
+| `ALP`  | `Wipe_AlphaFade.mod` | `FUN_10001070` | width, height                                 |
 | `MANP` | `GObj_Manpu.mod`   | `FUN_10001680` | chunks "PICT", "SEQS", "ENDE" (tag, u32 size)    |
 
 - `BGD`: 3 bytes per pixel pair; each channel is an adaptive 4-bit delta
@@ -122,6 +122,14 @@ layouts are in the rustdoc of `src/graphic.rs`; this is the summary.
   transparent). Rows end at word 1 rounded up to 4; the animation block
   starts there (first word 0 when empty).
 - `TEXB`: straight BGRA; `Texture.mod` premultiplies it into 7-bit alpha.
+- `ALP`: one byte per pixel, bottom-up rows like the rest. `FUN_10001070`
+  scales each byte to 0..128 (`v * 128 / 255`); `FUN_10001110` requires
+  the screen to be 4 times the mask in both sides, and `FUN_100011e0` uses
+  one byte for a 4x4 block, starting at the screen's bottom row (all 29
+  masks are 200x150). During the wipe the old and new pictures are mixed
+  with weights from `Wipe_ALPHA64.dll`'s tables at `(m + t) << s`: `t`
+  rises from -128, `s` (0..2) sharpens the edge. The two clock masks
+  (`0023`, `0028`) start at 12 o'clock only when read bottom-up.
 - `MANP`: a list of chunks, each a 4-byte tag and a u32 data size, ended
   by `ENDE` (size 0). `PICT` holds an `(i32 id, u32 offset)` table ended by
   id -1, offsets from the chunk data, and one complete `CHR` per frame.
@@ -183,7 +191,7 @@ game's 55 files use 00, 10, 11, 20, 21, 80 and 81, with waits of 41, 83, 125,
 166, 250 and 333 ms; most loop three frames forever or play them once and
 hide. `vntools ms extract --convert` writes them as `<name>.txt`.
 
-Open: `ALP` row order, `.CMAP` (`ClickableMap.mod`; the one file is
+Open: `.CMAP` (`ClickableMap.mod`; the one file is
 `u32 width`, `u32 height` and one byte per pixel, region ids).
 
 ## Scripts (`.scr`)
