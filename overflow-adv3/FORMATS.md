@@ -200,6 +200,10 @@ screen. Its meaning is unknown, and it is not needed to draw the effect.
   the sample count in its header, and every member is read (`tests/audio.rs`).
 * The `.adps` header is the same in every file: `u32 4`, `u32 size − 12`,
   `u32 0`, `u32 size − 16`.
+* Both play at **22 050 Hz**, not at Pure Mail's 44 100: `waveOut` is opened
+  (`0x42e796`) as 16-bit stereo at `22050 × DAT_006cc648`, that factor is
+  always 1 (`0x42e63a`), and the mixer takes one source sample per output
+  sample. Played at 44 100 Hz, voices, music and effects run twice as fast.
 * Smoothness (mean neighbour difference relative to amplitude, from the Pure Mail
   test): 35 of 123 `.adps` files are above 0.6, nearly all sound effects
   (`se018`–`se087`, `se201`–`se215`); 46 of 4 428 `.adp4` voices are above 0.6.

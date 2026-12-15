@@ -425,16 +425,16 @@ pub(crate) fn percent(part: usize, whole: usize) -> usize {
 /// Converts one image or audio file into `output`.
 fn convert_one(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
     if is_audio(name) {
-        write_audio(output, name, data)
+        write_audio(output, name, data, audio::SAMPLE_RATE)
     } else {
         let pictures = graphic::decode(name, data).map_err(|e| e.to_string())?;
         write_pictures(output, name, &pictures)
     }
 }
 
-/// Writes `<name>.wav`. Music (`.adps`) becomes intro + loop in one file,
-/// with the loop marked in a `smpl` chunk.
-pub(crate) fn write_audio(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
+/// Writes `<name>.wav` at `rate` Hz. Music (`.adps`) becomes intro + loop
+/// in one file, with the loop marked in a `smpl` chunk.
+pub(crate) fn write_audio(output: &Path, name: &str, data: &[u8], rate: u32) -> Result<(), String> {
     let (samples, channels, sample_loop) = if extension(name) == "adps" {
         let music = audio::decode_adps(data).map_err(|e| e.to_string())?;
         let start = (music.intro.len() / 2) as u32;
@@ -453,15 +453,9 @@ pub(crate) fn write_audio(output: &Path, name: &str, data: &[u8]) -> Result<(), 
     let target = output.join(format!("{name}.wav"));
     let file = fs::File::create(&target).map_err(|e| format!("{}: {e}", target.display()))?;
     let mut out = std::io::BufWriter::new(file);
-    wav::write(
-        &mut out,
-        &samples,
-        channels,
-        audio::SAMPLE_RATE,
-        sample_loop,
-    )
-    .and_then(|()| std::io::Write::flush(&mut out))
-    .map_err(|e| format!("{}: {e}", target.display()))
+    wav::write(&mut out, &samples, channels, rate, sample_loop)
+        .and_then(|()| std::io::Write::flush(&mut out))
+        .map_err(|e| format!("{}: {e}", target.display()))
 }
 
 /// Writes `<name>.png`, or `<name>.<label>.png` for each animation frame.

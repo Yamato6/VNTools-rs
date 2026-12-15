@@ -14,3 +14,7 @@ pub mod snw;
 pub mod text;
 
 pub use overflow_adv2::{Entry, Pack, PackError};
+
+/// Rate of the sounds and voices, which decode with [`overflow_adv2::audio`]
+/// but play at half Pure Mail's rate (see `FORMATS.md`, "Audio").
+pub const SAMPLE_RATE: u32 = 22_050;

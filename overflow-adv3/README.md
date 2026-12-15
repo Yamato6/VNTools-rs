@@ -12,7 +12,7 @@ It reuses the `.DAT` pack reader and the image and audio decoders of
 | Text the player sees (`text.rs`) | ✅ dialogue, speakers, choices and section titles, found by following `text` and the `sys` handlers, also through the parameters of `usr` functions (`text::Library`); `sys 34` and the text input dialogs are never reached by the scripts |
 | Translations (`text::Translation`) | ✅ PO files read from a folder, checked against the scripts and applied as overrides of the string tables (`Script::set_text`) |
 | Expressions (string table entries, mode `05`) | ✅ grammar and evaluation (`expr::evaluate`), 🟡 values not checked in the game |
-| Audio (`.adps`, `.adp4`) | ✅ decode with the ADV2 decoders, 🟡 quality not checked by ear |
+| Audio (`.adps`, `.adp4`) | ✅ decode with the ADV2 decoders, played at 22 050 Hz (`SAMPLE_RATE`), 🟡 quality not checked by ear |
 | Saves (`SAVE\`) | ✅ sizes and paths, read and choice records, the layout of the game saves `SAVEALnn.SAV` and the scene saves; 🟡 two of their six parts |
 | `sys` handler table | ✅ all 82 handlers named and verified in Ghidra (`script::sys_name`, `FORMATS.md`) |
 | Command line (`vntools adv3`) | ✅ `info`, `list`, `extract`, `convert`, `disasm`, `text export` and `text check` (see the root README) |

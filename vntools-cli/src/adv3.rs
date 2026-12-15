@@ -166,7 +166,8 @@ fn decode_picture(name: &str, data: &[u8]) -> Result<Vec<Picture>, String> {
 /// Converts one picture or audio file into `output`.
 fn convert_one(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
     if is_audio(name) {
-        adv2::write_audio(output, name, data)
+        // The ADV2 decoders, but OF_ADV3.EXE plays at 22 050 Hz.
+        adv2::write_audio(output, name, data, overflow_adv3::SAMPLE_RATE)
     } else {
         let pictures = decode_picture(name, data)?;
         adv2::write_pictures(output, name, &pictures)
