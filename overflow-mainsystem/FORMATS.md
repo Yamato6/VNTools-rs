@@ -106,7 +106,7 @@ layouts are in the rustdoc of `src/graphic.rs`; this is the summary.
 | `CHR`  | `GObj_CHRData.mod` | `FUN_10001300` | size, rows end, width, height, x, y, 0, 0       |
 | `TEXB` | `Texture.mod`      | `FUN_10001140` | width, height                                   |
 | `ALP`  | `WipeBase.mod`     | not traced     | width, height                                   |
-| `MANP` | `GObj_Manpu.mod`   | not traced     | "PICT", size, (id, offset) table                |
+| `MANP` | `GObj_Manpu.mod`   | `FUN_10001680` | chunks "PICT", "SEQS", "ENDE" (tag, u32 size)    |
 
 - `BGD`: 3 bytes per pixel pair; each channel is an adaptive 4-bit delta
   coder with three states (`DAT_1000a040` deltas, `DAT_1000a100` next state),
@@ -122,16 +122,69 @@ layouts are in the rustdoc of `src/graphic.rs`; this is the summary.
   transparent). Rows end at word 1 rounded up to 4; the animation block
   starts there (first word 0 when empty).
 - `TEXB`: straight BGRA; `Texture.mod` premultiplies it into 7-bit alpha.
-- `MANP`: the table's offsets count from `+8`; each frame is a complete
-  `CHR`; a `SEQS` block follows the frames. Word 1 is not the file size
-  (167 120 for a 167 248-byte file); unexplained.
+- `MANP`: a list of chunks, each a 4-byte tag and a u32 data size, ended
+  by `ENDE` (size 0). `PICT` holds an `(i32 id, u32 offset)` table ended by
+  id -1, offsets from the chunk data, and one complete `CHR` per frame.
+  `SEQS` holds the animations (below).
 
 Checked on every picture of the game (`tests/game_data.rs`): 149 BGD, 379
-CGD, 338 CHR, 55 MANP (all frames), 32 TEXB, 29 ALP.
+CGD, 338 CHR, 55 MANP (all frames and sequences), 32 TEXB, 29 ALP.
 
-Open: the animation block of `CGD`/`CHR` (read by `GObj_SubAnime.mod`, not
-yet decompiled), `SEQS`, `ALP` row order, `.CMAP` (`ClickableMap.mod`; the
-one file is `u32 width`, `u32 height` and one byte per pixel, region ids).
+### Mouth animation (`GObj_SubAnime.mod`)
+
+The block after a `CGD`'s or `CHR`'s pixels is a list of parts ended by a
+0 word:
+
+```text
++0x00  u32  size of the part, this word included
++0x04  i16  character (chr_set's first argument: 1 麻由夏, 4 秋帆, 7 母 ...)
++0x06  i16  variant (always 0; scrth.dll asks for 0)
++0x08  i16  frame count (always 3)
++0x0A  i16  unused (0)
++0x0C  i16  x, i16 y, u16 width, u16 height
++0x14  frames of bottom-up BGRA rows, alpha 0 (clear) to 128 (opaque)
+```
+
+`x` and `y` are in the same coordinates as a `CHR`'s position (for a `CGD`,
+its top left). `FUN_10002400` loads a part and premultiplies it by
+`alpha / 128` (`FUN_10002290`, with an optional per-channel tint);
+`FUN_10002530` copies pixels with alpha 128 and up, skips 0, and blends the
+rest as `dst * (256 - 2a) / 256 + colour`, like `CHR`.
+
+The parts are mouths. When a voice starts, `scrth.dll` attaches it to the
+speaking character ("AttachVoiceAnimetion", `FUN_1001fda0`); each tick
+(`FUN_1001b070`) it reads the voice's level and shows frame 0 when the level
+is within ±0x40, otherwise the next step of the pattern at `DAT_10044a38`
+(`2 1 2 0 1 2 1 0 2 1 2 0 1 0 1 0`, 16 steps), through the interface
+`FUN_10001080` (character, variant, frame). In event pictures (239 parts in
+222 pictures, up to 3 per picture) frame 0 is the picture's own pixels, the
+closed mouth. Sprites (322 parts) leave the part's place clear, so the mouth
+is always drawn; two of them (`STharuru04ac`, `STharuru04bc`) animate a
+whole half body larger than the sprite.
+
+### `MANP` animations (`SEQS`, `FUN_10001680`)
+
+`(i32 id, u32 offset)` pairs ended by id -1, offsets in bytes from the chunk
+data, then instruction words `op << 24 | argument`:
+
+| Op | Meaning                                                              |
+|----|----------------------------------------------------------------------|
+| 00 | end of the sequence: return to the caller of `90`, or stop            |
+| 10 | show frame `n` (a `PICT` id) at the next wait                         |
+| 11 | show nothing                                                          |
+| 20 | wait `n` ms                                                           |
+| 21 | wait `n` ms at a resting point: marks the object idle (`+0x49`), and does not go on while it is held (`+0x4a`) |
+| 80 | loop `n` times (0 forever) up to `81`                                 |
+| 82 | loop until `n` ms have passed, up to `83`                             |
+| 90 | run one of the next `n` words (sequence ids), picked with `rand`, then go on after them |
+
+Waits count from the previous wait's end, so animations do not drift. The
+game's 55 files use 00, 10, 11, 20, 21, 80 and 81, with waits of 41, 83, 125,
+166, 250 and 333 ms; most loop three frames forever or play them once and
+hide. `vntools ms extract --convert` writes them as `<name>.txt`.
+
+Open: `ALP` row order, `.CMAP` (`ClickableMap.mod`; the one file is
+`u32 width`, `u32 height` and one byte per pixel, region ids).
 
 ## Scripts (`.scr`)
 

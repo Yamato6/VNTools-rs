@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use overflow_mainsystem::graphic::{decode_alp, decode_texb};
+use overflow_mainsystem::graphic::{SeqOp, decode_alp, decode_texb, parse_anim};
 use overflow_mainsystem::text::{self, Translation};
 use overflow_mainsystem::{Bgd, Cgd, Chr, Entry, Image, Manp, Pack, Script};
 use vntools_po::Catalog;
@@ -37,8 +37,9 @@ pub enum Command {
         /// Only extract members whose name contains this text (case-insensitive).
         #[arg(short, long)]
         filter: Option<String>,
-        /// Convert pictures (.BGD, .CGD, .CHR, .TEXB, .ALP, .MANP) to PNG;
-        /// other members are written unpacked.
+        /// Convert pictures (.BGD, .CGD, .CHR, .TEXB, .ALP, .MANP) to PNG, with
+        /// the mouth frames of .CGD/.CHR and a text listing of each .MANP's
+        /// animation; other members are written unpacked.
         #[arg(short, long)]
         convert: bool,
     },
@@ -304,6 +305,12 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
         match pictures {
             Some(pictures) => {
                 let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+                if extension(name) == "manp" {
+                    let manp = Manp::parse(&data).map_err(|e| format!("{name}: {e}"))?;
+                    let target = output.join(format!("{stem}.txt"));
+                    fs::write(&target, manp_listing(&manp))
+                        .map_err(|e| format!("{}: {e}", target.display()))?;
+                }
                 for (suffix, image, position) in pictures {
                     let target = output.join(format!("{stem}{suffix}.png"));
                     write_png(&target, &image, position)
@@ -338,12 +345,25 @@ fn pictures(name: &str, data: &[u8]) -> Result<Option<Vec<Picture>>, String> {
     };
     match extension(name).as_str() {
         "bgd" => one(Bgd::decode(data).map_err(|e| e.to_string())?),
-        "cgd" => one(Cgd::decode(data).map_err(|e| e.to_string())?.0),
+        "cgd" => {
+            let header = Cgd::parse(data).map_err(|e| e.to_string())?;
+            let (image, _) = Cgd::decode(data).map_err(|e| e.to_string())?;
+            let mut pictures = vec![(String::new(), image, None)];
+            if let Some(block) = header.anim_block(data).map_err(|e| e.to_string())? {
+                pictures.extend(part_frames(block)?);
+            }
+            Ok(Some(pictures))
+        }
         "texb" => one(decode_texb(data).map_err(|e| e.to_string())?),
         "alp" => one(decode_alp(data).map_err(|e| e.to_string())?),
         "chr" => {
             let (image, position) = sprite(data)?;
-            Ok(Some(vec![(String::new(), image, position)]))
+            let header = Chr::parse(data).map_err(|e| e.to_string())?;
+            let mut pictures = vec![(String::new(), image, position)];
+            pictures.extend(part_frames(
+                header.anim_block(data).map_err(|e| e.to_string())?,
+            )?);
+            Ok(Some(pictures))
         }
         "manp" => {
             let manp = Manp::parse(data).map_err(|e| e.to_string())?;
@@ -358,6 +378,49 @@ fn pictures(name: &str, data: &[u8]) -> Result<Option<Vec<Picture>>, String> {
         }
         _ => Ok(None),
     }
+}
+
+/// The frames of the animated parts (mouths) of a `.CGD` or `.CHR`, as
+/// `_mouth<part>_<frame>` pictures placed where the engine draws them (the
+/// same coordinates as a sprite's position).
+fn part_frames(block: &[u8]) -> Result<Vec<Picture>, String> {
+    let (parts, _) = parse_anim(block).map_err(|e| e.to_string())?;
+    let mut pictures = Vec::new();
+    for (k, part) in parts.iter().enumerate() {
+        for f in 0..usize::from(part.frame_count) {
+            if let Some(image) = part.frame(f) {
+                let position = (i32::from(part.x), i32::from(part.y));
+                pictures.push((format!("_mouth{k}_{f}"), image, Some(position)));
+            }
+        }
+    }
+    Ok(pictures)
+}
+
+/// A text listing of a `.MANP`'s animation sequences.
+fn manp_listing(manp: &Manp) -> String {
+    let mut out = String::new();
+    for &(id, _) in &manp.seqs.sequences {
+        out.push_str(&format!("sequence {id}\n"));
+        for op in manp.seqs.sequence(id).unwrap_or_default() {
+            let line = match op {
+                SeqOp::End => "end".to_owned(),
+                SeqOp::Frame(n) => format!("frame {n}"),
+                SeqOp::Hide => "hide".to_owned(),
+                SeqOp::Wait(ms) => format!("wait {ms} ms"),
+                SeqOp::Rest(ms) => format!("rest {ms} ms"),
+                SeqOp::Loop(0) => "loop forever".to_owned(),
+                SeqOp::Loop(n) => format!("loop {n} times"),
+                SeqOp::LoopEnd => "loop end".to_owned(),
+                SeqOp::TimedLoop(ms) => format!("loop for {ms} ms"),
+                SeqOp::TimedLoopEnd => "timed loop end".to_owned(),
+                SeqOp::Random(n) => format!("random of the next {n} sequences"),
+                SeqOp::Unknown(w) => format!("unknown {w:#010x}"),
+            };
+            out.push_str(&format!("    {line}\n"));
+        }
+    }
+    out
 }
 
 /// Writes an RGBA picture; a screen position goes in a `vntools:position`

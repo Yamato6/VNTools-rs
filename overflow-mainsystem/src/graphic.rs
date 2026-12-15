@@ -11,6 +11,10 @@
 //! | CHR    | `GObj_CHRData.mod` | `FUN_10001300` | per-row runs, 7-bit alpha  |
 //! | TEXB   | `Texture.mod`      | `FUN_10001140` | raw BGRA                   |
 //! | ALP    | `WipeBase.mod`     | (inferred)     | raw 8-bit                  |
+//! | MANP   | `GObj_Manpu.mod`   | `FUN_10001680` | `CHR` frames, sequences    |
+//!
+//! `.CGD` and `.CHR` may end with mouth animations ([`AnimPart`], read by
+//! `GObj_SubAnime.mod`).
 
 use thiserror::Error;
 
@@ -31,6 +35,8 @@ pub enum ImageError {
     BadOffset(u32),
     #[error("missing \"PICT\" magic")]
     BadMagic,
+    #[error("animation part at {offset:#x} has a size that does not match its frames")]
+    BadPartSize { offset: usize },
 }
 
 /// A decoded picture: top-down rows of RGBA.
@@ -431,67 +437,286 @@ pub fn decode_alp(data: &[u8]) -> Result<Image, ImageError> {
     })
 }
 
-/// `.MANP` sprite set (`GObj_Manpu.mod`).
+/// One animated part of a `.CGD` or `.CHR` (`GObj_SubAnime.mod`): a
+/// rectangle with a few frames drawn over the picture. Every part in the
+/// game is a mouth with three frames, moved by `scrth.dll` while the voice
+/// of character [`AnimPart::character`] plays.
 ///
 /// ```text
-/// +0x00  "PICT"
-/// +0x04  u32  file size
-/// +0x08  (i32 id, u32 offset)[]  ended by id -1; offsets count from +0x08
-/// then   one `.CHR` per frame, then a "SEQS" block
+/// +0x00  u32  size of the part, this word included
+/// +0x04  i16  character (the first argument of `chr_set`)
+/// +0x06  i16  variant (scrth.dll always asks for 0)
+/// +0x08  i16  frame count
+/// +0x0A  i16  unused
+/// +0x0C  i16  x, i16 y (from the picture's top left), u16 width, u16 height
+/// +0x14  frames: bottom-up rows of BGRA, alpha 0 (clear) to 128 (opaque)
+/// ```
+///
+/// A block is a list of parts ended by a 0 size word. `FUN_10002400` loads a
+/// part and premultiplies its colours by `alpha / 128`; `FUN_10002530`
+/// copies pixels with alpha of 128 and more, skips 0, and blends the others
+/// as `dst * (256 - 2 * alpha) / 256 + colour`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnimPart<'a> {
+    pub character: i16,
+    pub variant: i16,
+    pub frame_count: u16,
+    pub reserved: u16,
+    pub x: i16,
+    pub y: i16,
+    pub width: u16,
+    pub height: u16,
+    /// `frame_count` frames of `width * height` BGRA pixels.
+    pub pixels: &'a [u8],
+}
+
+impl AnimPart<'_> {
+    pub const HEADER_SIZE: usize = 20;
+
+    /// Frame `index`, top-down RGBA with straight alpha.
+    pub fn frame(&self, index: usize) -> Option<Image> {
+        let size = self.width as usize * self.height as usize * 4;
+        if index >= self.frame_count as usize || size == 0 {
+            return None;
+        }
+        let bgra = self.pixels.get(index * size..(index + 1) * size)?;
+        let mut rgba = Vec::with_capacity(size);
+        for row in bgra.chunks_exact(self.width as usize * 4).rev() {
+            for p in row.chunks_exact(4) {
+                let alpha = if p[3] >= 0x80 {
+                    0xFF
+                } else {
+                    (u32::from(p[3]) * 255 / 128) as u8
+                };
+                rgba.extend_from_slice(&[p[2], p[1], p[0], alpha]);
+            }
+        }
+        Some(Image {
+            width: u32::from(self.width),
+            height: u32::from(self.height),
+            rgba,
+        })
+    }
+}
+
+/// Reads an animation block ([`Cgd::anim_block`], [`Chr::anim_block`]).
+/// An empty block has no parts. Returns the parts and the offset just past
+/// the ending 0 word.
+pub fn parse_anim(block: &[u8]) -> Result<(Vec<AnimPart<'_>>, usize), ImageError> {
+    let mut parts = Vec::new();
+    if block.is_empty() {
+        return Ok((parts, 0));
+    }
+    let mut p = 0;
+    loop {
+        let at = |i: usize| -> Result<[u8; 2], ImageError> {
+            block
+                .get(p + i..p + i + 2)
+                .map(|w| [w[0], w[1]])
+                .ok_or(ImageError::Truncated)
+        };
+        let size = block
+            .get(p..p + 4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()) as usize)
+            .ok_or(ImageError::Truncated)?;
+        if size == 0 {
+            return Ok((parts, p + 4));
+        }
+        let (width, height) = (u16::from_le_bytes(at(16)?), u16::from_le_bytes(at(18)?));
+        let frame_count = u16::from_le_bytes(at(8)?);
+        check_size(u32::from(width), u32::from(height))?;
+        let pixels = usize::from(frame_count) * usize::from(width) * usize::from(height) * 4;
+        if size != AnimPart::HEADER_SIZE + pixels {
+            return Err(ImageError::BadPartSize { offset: p });
+        }
+        let data = block
+            .get(p + AnimPart::HEADER_SIZE..p + size)
+            .ok_or(ImageError::Truncated)?;
+        parts.push(AnimPart {
+            character: i16::from_le_bytes(at(4)?),
+            variant: i16::from_le_bytes(at(6)?),
+            frame_count,
+            reserved: u16::from_le_bytes(at(10)?),
+            x: i16::from_le_bytes(at(12)?),
+            y: i16::from_le_bytes(at(14)?),
+            width,
+            height,
+            pixels: data,
+        });
+        p += size;
+    }
+}
+
+/// `.MANP` sprite set (`GObj_Manpu.mod`): chunks of a 4-byte tag and a u32
+/// size, ending with `ENDE`.
+///
+/// ```text
+/// "PICT" u32 size  (i32 id, u32 offset)[] ended by id -1, offsets from the
+///                  chunk data; then one `.CHR` per frame
+/// "SEQS" u32 size  animation programs, see [`Seqs`]
+/// "ENDE" u32 0
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manp<'a> {
-    pub file_size: u32,
     /// `(id, data)` of each frame; the data is a complete `.CHR`.
     pub frames: Vec<(i32, &'a [u8])>,
-    /// Everything after the last frame (starts with "SEQS").
-    pub tail: &'a [u8],
+    pub seqs: Seqs,
+}
+
+/// A `.MANP` chunk: its tag and data.
+type Chunk<'a> = ([u8; 4], &'a [u8]);
+
+/// Reads the chunks of a `.MANP` up to and without `ENDE`.
+fn manp_chunks(data: &[u8]) -> Result<Vec<Chunk<'_>>, ImageError> {
+    let mut chunks = Vec::new();
+    let mut p = 0;
+    loop {
+        let head = data.get(p..p + 8).ok_or(ImageError::Truncated)?;
+        let tag: [u8; 4] = head[..4].try_into().unwrap();
+        let size = u32::from_le_bytes(head[4..].try_into().unwrap());
+        if &tag == b"ENDE" {
+            return Ok(chunks);
+        }
+        let body = data
+            .get(p + 8..p + 8 + size as usize)
+            .ok_or(ImageError::BadOffset(size))?;
+        chunks.push((tag, body));
+        p += 8 + size as usize;
+    }
 }
 
 impl<'a> Manp<'a> {
-    pub const BASE: usize = 8;
-
     pub fn parse(data: &'a [u8]) -> Result<Self, ImageError> {
         if data.get(..4) != Some(b"PICT".as_slice()) {
             return Err(ImageError::BadMagic);
         }
-        let file_size = word(data, 1)?;
-        let mut table = Vec::new();
-        let mut p = Self::BASE;
+        let chunks = manp_chunks(data)?;
+        let pict = chunks[0].1;
+        let mut frames = Vec::new();
+        let mut p = 0;
         loop {
-            let id = data
-                .get(p..p + 4)
-                .map(|w| i32::from_le_bytes(w.try_into().unwrap()))
-                .ok_or(ImageError::TooShort)?;
+            let id = word(pict.get(p..).unwrap_or(&[]), 0)? as i32;
             if id == -1 {
                 break;
             }
-            let off = data
-                .get(p + 4..p + 8)
-                .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
-                .ok_or(ImageError::TooShort)?;
-            table.push((id, off));
-            p += 8;
-        }
-        let mut frames = Vec::with_capacity(table.len());
-        let mut tail_start = p + 8;
-        for &(id, off) in &table {
-            let start = Self::BASE + off as usize;
-            let size = data
-                .get(start..start + 4)
-                .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
-                .ok_or(ImageError::BadOffset(off))?;
-            let frame = data
+            let off = word(pict.get(p..).unwrap_or(&[]), 1)?;
+            let start = off as usize;
+            let size = word(pict.get(start..).unwrap_or(&[]), 0)
+                .map_err(|_| ImageError::BadOffset(off))?;
+            let frame = pict
                 .get(start..start + size as usize)
                 .ok_or(ImageError::BadOffset(off))?;
-            tail_start = tail_start.max(start + size as usize);
             frames.push((id, frame));
+            p += 8;
         }
-        Ok(Self {
-            file_size,
-            frames,
-            tail: data.get(tail_start..).unwrap_or(&[]),
-        })
+        let seqs = match chunks.iter().find(|(tag, _)| tag == b"SEQS") {
+            Some((_, body)) => Seqs::parse(body)?,
+            None => Seqs::default(),
+        };
+        Ok(Self { frames, seqs })
+    }
+}
+
+/// One instruction of a `.MANP` animation: `op << 24 | argument`
+/// (`FUN_10001680`). Times are milliseconds of the engine's timer, counted
+/// from the previous wait, so the animation does not drift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeqOp {
+    /// `00`: end of the sequence; returns to the caller of a `Random`, or
+    /// stops.
+    End,
+    /// `10 n`: show frame `n` (a `PICT` id) at the next wait.
+    Frame(u32),
+    /// `11`: show nothing.
+    Hide,
+    /// `20 n`: wait `n` ms.
+    Wait(u32),
+    /// `21 n`: wait `n` ms at a resting point: the object reports itself as
+    /// idle here, and does not go on while it is held.
+    Rest(u32),
+    /// `80 n`: start a loop run `n` times (0: forever).
+    Loop(u32),
+    /// `81`: end of a `Loop`.
+    LoopEnd,
+    /// `82 n`: start a loop that repeats until `n` ms have passed.
+    TimedLoop(u32),
+    /// `83`: end of a `TimedLoop`.
+    TimedLoopEnd,
+    /// `90 n`: run one of the `n` sequence ids that follow, picked at
+    /// random, then go on after them.
+    Random(u32),
+    Unknown(u32),
+}
+
+impl SeqOp {
+    pub fn decode(word: u32) -> Self {
+        let arg = word & 0xFF_FFFF;
+        match word >> 24 {
+            0x00 => Self::End,
+            0x10 => Self::Frame(arg),
+            0x11 => Self::Hide,
+            0x20 => Self::Wait(arg),
+            0x21 => Self::Rest(arg),
+            0x80 => Self::Loop(arg),
+            0x81 => Self::LoopEnd,
+            0x82 => Self::TimedLoop(arg),
+            0x83 => Self::TimedLoopEnd,
+            0x90 => Self::Random(arg),
+            _ => Self::Unknown(word),
+        }
+    }
+}
+
+/// The `SEQS` chunk of a `.MANP`: `(i32 id, u32 offset)` pairs ended by id
+/// -1, then the instruction words; offsets are bytes from the chunk data.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Seqs {
+    /// `(id, offset)` of each sequence.
+    pub sequences: Vec<(i32, u32)>,
+    /// The whole chunk as words.
+    pub words: Vec<u32>,
+}
+
+impl Seqs {
+    pub fn parse(body: &[u8]) -> Result<Self, ImageError> {
+        let words: Vec<u32> = body
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect();
+        let mut sequences = Vec::new();
+        let mut i = 0;
+        loop {
+            let id = *words.get(i).ok_or(ImageError::Truncated)? as i32;
+            if id == -1 {
+                break;
+            }
+            let off = *words.get(i + 1).ok_or(ImageError::Truncated)?;
+            if off % 4 != 0 || off as usize / 4 >= words.len() {
+                return Err(ImageError::BadOffset(off));
+            }
+            sequences.push((id, off));
+            i += 2;
+        }
+        Ok(Self { sequences, words })
+    }
+
+    /// The instructions of sequence `id`, up to and with its `End`. The
+    /// words after a `Random` are sequence ids, not instructions.
+    pub fn sequence(&self, id: i32) -> Option<Vec<SeqOp>> {
+        let &(_, off) = self.sequences.iter().find(|(i, _)| *i == id)?;
+        let mut ops = Vec::new();
+        let mut i = off as usize / 4;
+        while let Some(&w) = self.words.get(i) {
+            let op = SeqOp::decode(w);
+            ops.push(op);
+            i += 1;
+            match op {
+                SeqOp::End => return Some(ops),
+                SeqOp::Random(n) => i += n as usize,
+                _ => {}
+            }
+        }
+        None
     }
 }
 
@@ -552,5 +777,73 @@ mod tests {
             Cgd::decode(&header(&[0, 1, 1, 0])),
             Err(ImageError::Truncated)
         );
+    }
+
+    #[test]
+    fn anim_parts() {
+        // One part: character 3, 2 frames of 1x2.
+        let mut d = 36u32.to_le_bytes().to_vec();
+        for v in [3u16, 0, 2, 0, 10, 20, 1, 2] {
+            d.extend_from_slice(&v.to_le_bytes());
+        }
+        // Frame 0: bottom row opaque, top row half covered.
+        d.extend_from_slice(&[1, 2, 3, 0x80, 4, 5, 6, 0x40]);
+        d.extend_from_slice(&[0, 0, 0, 0, 7, 7, 7, 0x90]);
+        d.extend_from_slice(&[0; 4]);
+        let (parts, end) = parse_anim(&d).unwrap();
+        assert_eq!(end, d.len());
+        assert_eq!(parts.len(), 1);
+        let part = &parts[0];
+        assert_eq!((part.character, part.x, part.y), (3, 10, 20));
+        let f = part.frame(0).unwrap();
+        assert_eq!(f.rgba, [6, 5, 4, 127, 3, 2, 1, 255]);
+        assert_eq!(part.frame(1).unwrap().rgba, [7, 7, 7, 255, 0, 0, 0, 0]);
+        assert_eq!(part.frame(2), None);
+        assert_eq!(parse_anim(&[]).unwrap().0.len(), 0);
+        d[0] = 40;
+        assert_eq!(parse_anim(&d), Err(ImageError::BadPartSize { offset: 0 }));
+    }
+
+    #[test]
+    fn manp_sequences() {
+        // One frame (an empty 0x0 CHR), one sequence: frame 0, wait 83,
+        // loop 2 { hide, rest 41 }, end.
+        let mut pict = header(&[0, 12, u32::MAX]);
+        pict.extend_from_slice(&header(&[32, 32, 0, 0, 0, 0, 0, 0]));
+        let seqs = header(&[
+            0,
+            12,
+            u32::MAX,
+            0x1000_0000,
+            0x2000_0053,
+            0x8000_0002,
+            0x1100_0000,
+            0x2100_0029,
+            0x8100_0000,
+            0,
+        ]);
+        let mut d = b"PICT".to_vec();
+        d.extend_from_slice(&(pict.len() as u32).to_le_bytes());
+        d.extend_from_slice(&pict);
+        d.extend_from_slice(b"SEQS");
+        d.extend_from_slice(&(seqs.len() as u32).to_le_bytes());
+        d.extend_from_slice(&seqs);
+        d.extend_from_slice(b"ENDE\0\0\0\0");
+        let m = Manp::parse(&d).unwrap();
+        assert_eq!(m.frames.len(), 1);
+        assert_eq!(m.frames[0].1.len(), 32);
+        assert_eq!(
+            m.seqs.sequence(0).unwrap(),
+            [
+                SeqOp::Frame(0),
+                SeqOp::Wait(83),
+                SeqOp::Loop(2),
+                SeqOp::Hide,
+                SeqOp::Rest(41),
+                SeqOp::LoopEnd,
+                SeqOp::End
+            ]
+        );
+        assert_eq!(m.seqs.sequence(1), None);
     }
 }

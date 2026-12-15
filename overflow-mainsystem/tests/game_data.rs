@@ -91,9 +91,10 @@ fn every_member_of_every_pack_reads() {
 
 #[test]
 fn every_picture_decodes() {
-    use overflow_mainsystem::graphic::{Bgd, Cgd, Manp, decode_alp, decode_texb};
+    use overflow_mainsystem::graphic::{Bgd, Cgd, Manp, SeqOp, decode_alp, decode_texb};
 
     let mut counts = BTreeMap::new();
+    let mut parts = Parts::default();
     for name in ["BGDATA.CMP", "CHRDATA.cmp", "EVDATA.cmp", "SYSDAT.cmp"] {
         let Some(path) = pack_path(name) else {
             eprintln!("MAINSYSTEM_GAME_DIR not set, skipping {name}");
@@ -128,14 +129,36 @@ fn every_picture_decodes() {
                         // The block starts at the next 4-byte boundary.
                         assert_eq!(h.file_size as usize, data.len(), "{what}");
                         assert_eq!(end.next_multiple_of(4), h.anim_offset as usize, "{what}");
+                        let (base, _) = Cgd::decode(&data).unwrap();
+                        let block = h.anim_block(&data).unwrap().unwrap();
+                        parts.check(&base, block, (0, 0), false, &what);
                     }
                 }
-                "CHR" => check_chr(&data, &what),
+                "CHR" => check_chr(&data, &what, &mut parts),
                 "MANP" => {
-                    let m = Manp::parse(&data).unwrap();
-                    assert!(m.tail.starts_with(b"SEQS"), "{what}");
+                    let m = Manp::parse(&data).unwrap_or_else(|err| panic!("{what}: {err}"));
+                    let ids: Vec<i32> = m.frames.iter().map(|(id, _)| *id).collect();
                     for (id, frame) in &m.frames {
-                        check_chr(frame, &format!("{what}#{id}"));
+                        check_chr(frame, &format!("{what}#{id}"), &mut parts);
+                    }
+                    assert!(!m.seqs.sequences.is_empty(), "{what}");
+                    for &(seq, _) in &m.seqs.sequences {
+                        let ops = m.seqs.sequence(seq).unwrap();
+                        let mut depth = 0i32;
+                        for op in ops {
+                            match op {
+                                SeqOp::Frame(n) => assert!(ids.contains(&(n as i32)), "{what}"),
+                                SeqOp::Loop(_) | SeqOp::TimedLoop(_) => depth += 1,
+                                SeqOp::LoopEnd | SeqOp::TimedLoopEnd => depth -= 1,
+                                SeqOp::Unknown(w) => panic!("{what}: op {w:#x}"),
+                                _ => {}
+                            }
+                            *parts
+                                .ops
+                                .entry(format!("{op:?}").split('(').next().unwrap().to_owned())
+                                .or_default() += 1;
+                        }
+                        assert_eq!(depth, 0, "{what}: unbalanced loops");
                     }
                 }
                 "TEXB" => {
@@ -163,15 +186,101 @@ fn every_picture_decodes() {
     .map(|(k, v)| (k.to_owned(), v))
     .collect();
     assert_eq!(counts, expected);
+    // Every part is a mouth of three frames for one character; event
+    // pictures show it closed, sprites leave its place clear (two sprites'
+    // parts are half bodies larger than the sprite).
+    assert_eq!(parts.cgd, 239);
+    assert_eq!(parts.chr, 322);
+    assert_eq!(parts.chr_outside, 2);
+    let ops: Vec<(&str, usize)> = parts.ops.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    assert_eq!(
+        ops,
+        [
+            ("End", 58),
+            ("Frame", 200),
+            ("Hide", 49),
+            ("Loop", 14),
+            ("LoopEnd", 14),
+            ("Rest", 41),
+            ("Wait", 165)
+        ]
+    );
 }
 
-fn check_chr(data: &[u8], what: &str) {
+/// Counts and checks the animated parts of pictures.
+#[derive(Default)]
+struct Parts {
+    cgd: usize,
+    chr: usize,
+    chr_outside: usize,
+    /// MANP instructions by kind.
+    ops: BTreeMap<String, usize>,
+}
+
+impl Parts {
+    /// Checks the parts of `block` drawn over `base`, whose top left is at
+    /// `origin` in the parts' coordinates.
+    fn check(
+        &mut self,
+        base: &overflow_mainsystem::Image,
+        block: &[u8],
+        origin: (i32, i32),
+        sprite: bool,
+        what: &str,
+    ) {
+        use overflow_mainsystem::graphic::parse_anim;
+        let (parts, end) = parse_anim(block).unwrap_or_else(|err| panic!("{what}: {err}"));
+        assert_eq!(end, block.len(), "{what}");
+        for part in &parts {
+            assert_eq!(part.frame_count, 3, "{what}");
+            assert_eq!((part.variant, part.reserved), (0, 0), "{what}");
+            assert!((1..=17).contains(&part.character), "{what}");
+            let (x, y) = (i32::from(part.x) - origin.0, i32::from(part.y) - origin.1);
+            let (w, h) = (i32::from(part.width), i32::from(part.height));
+            if x < 0 || y < 0 || x + w > base.width as i32 || y + h > base.height as i32 {
+                assert!(sprite, "{what}: part outside the picture");
+                self.chr_outside += 1;
+                self.chr += 1;
+                continue;
+            }
+            let frame = part.frame(0).unwrap();
+            let mut same = 0;
+            let mut clear = 0;
+            for j in 0..h {
+                for i in 0..w {
+                    let b = (((y + j) * base.width as i32 + x + i) * 4) as usize;
+                    let f = ((j * w + i) * 4) as usize;
+                    same += usize::from(base.rgba[b..b + 4] == frame.rgba[f..f + 4]);
+                    clear += usize::from(base.rgba[b + 3] == 0);
+                }
+            }
+            if sprite {
+                assert_eq!(
+                    clear,
+                    (w * h) as usize,
+                    "{what}: sprite not clear under its part"
+                );
+                self.chr += 1;
+            } else {
+                assert_eq!(
+                    same,
+                    (w * h) as usize,
+                    "{what}: frame 0 differs from the picture"
+                );
+                self.cgd += 1;
+            }
+        }
+    }
+}
+
+fn check_chr(data: &[u8], what: &str, parts: &mut Parts) {
     use overflow_mainsystem::graphic::Chr;
     let h = Chr::parse(data).unwrap();
     assert_eq!(h.size as usize, data.len(), "{what}");
     assert_eq!(h.reserved, [0, 0], "{what}");
-    let (_, end) = Chr::decode(data).unwrap_or_else(|err| panic!("{what}: {err}"));
+    let (base, end) = Chr::decode(data).unwrap_or_else(|err| panic!("{what}: {err}"));
     assert_eq!(end.next_multiple_of(4), h.rows_end as usize, "{what}");
+    parts.check(&base, h.anim_block(data).unwrap(), (h.x, h.y), true, what);
 }
 
 #[test]
