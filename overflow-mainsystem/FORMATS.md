@@ -191,8 +191,18 @@ game's 55 files use 00, 10, 11, 20, 21, 80 and 81, with waits of 41, 83, 125,
 166, 250 and 333 ms; most loop three frames forever or play them once and
 hide. `vntools ms extract --convert` writes them as `<name>.txt`.
 
-Open: `.CMAP` (`ClickableMap.mod`; the one file is
-`u32 width`, `u32 height` and one byte per pixel, region ids).
+### `.CMAP` click maps (`ClickableMap.mod`)
+
+`u32 width`, `u32 height`, then one region id per pixel, 0 for none. Unlike
+the pictures the rows are **top-down**: `FUN_100010e0` widens the ids to
+u16, `FUN_10001130` places the map, and `FUN_10001040` answers a mouse
+position with the id at `width * (y - top) + (x - left)`. `FUN_10001150`
+can also fill a rectangle with an id, for maps built in code.
+
+The one file, `SYSDAT/KaisouMap.CMAP` (800x114), is loaded by `scrth.dll`
+for the recollection screen and placed at (0, 116) over `kaisou.BGD`; its
+regions 1-5 (upper row) and 6-11 (lower row) are the 11 character buttons
+and match the drawn buttons only when read top-down.
 
 ## Scripts (`.scr`)
 

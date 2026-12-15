@@ -13,6 +13,8 @@
 //! | ALP    | `Wipe_AlphaFade.mod` | `FUN_10001070` | raw 8-bit, quarter size  |
 //! | MANP   | `GObj_Manpu.mod`   | `FUN_10001680` | `CHR` frames, sequences    |
 //!
+//! `.CMAP` click maps ([`Cmap`]) are stored top-down.
+//!
 //! `.CGD` and `.CHR` may end with mouth animations ([`AnimPart`], read by
 //! `GObj_SubAnime.mod`).
 
@@ -445,6 +447,69 @@ pub fn decode_alp(data: &[u8]) -> Result<Image, ImageError> {
     })
 }
 
+/// `.CMAP` click map (`ClickableMap.mod`): `u32 width`, `u32 height`, then
+/// one region id per pixel in **top-down** rows, unlike the pictures; 0 is
+/// no region. `FUN_100010e0` widens the ids to u16 and `FUN_10001040`
+/// answers a mouse position with the id at `(x - left, y - top)`. The game's
+/// one map, `KaisouMap.CMAP`, is placed at (0, 116) over `kaisou.BGD` and
+/// holds the 11 character buttons of the recollection screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cmap {
+    pub width: u32,
+    pub height: u32,
+    /// Region ids, top-down rows.
+    pub ids: Vec<u8>,
+}
+
+impl Cmap {
+    pub fn parse(data: &[u8]) -> Result<Self, ImageError> {
+        let (width, height) = (word(data, 0)?, word(data, 1)?);
+        let pixels = check_size(width, height)?;
+        let ids = data.get(8..8 + pixels).ok_or(ImageError::Truncated)?;
+        Ok(Self {
+            width,
+            height,
+            ids: ids.to_vec(),
+        })
+    }
+
+    /// The region at `(x, y)` from the map's top left, 0 for none or
+    /// outside.
+    pub fn region_at(&self, x: i32, y: i32) -> u8 {
+        if x < 0 || y < 0 || x as u32 >= self.width || y as u32 >= self.height {
+            return 0;
+        }
+        self.ids[y as usize * self.width as usize + x as usize]
+    }
+
+    /// The map as a picture: each region in its own colour, no region
+    /// transparent.
+    pub fn to_image(&self) -> Image {
+        let rgba = self
+            .ids
+            .iter()
+            .flat_map(|&id| {
+                if id == 0 {
+                    [0; 4]
+                } else {
+                    let n = u32::from(id);
+                    [
+                        (n * 97 % 200 + 55) as u8,
+                        (n * 57 % 200 + 55) as u8,
+                        (n * 151 % 200 + 55) as u8,
+                        0xFF,
+                    ]
+                }
+            })
+            .collect();
+        Image {
+            width: self.width,
+            height: self.height,
+            rgba,
+        }
+    }
+}
+
 /// One animated part of a `.CGD` or `.CHR` (`GObj_SubAnime.mod`): a
 /// rectangle with a few frames drawn over the picture. Every part in the
 /// game is a mouth with three frames, moved by `scrth.dll` while the voice
@@ -785,6 +850,21 @@ mod tests {
             Cgd::decode(&header(&[0, 1, 1, 0])),
             Err(ImageError::Truncated)
         );
+    }
+
+    #[test]
+    fn cmap_rows_are_top_down() {
+        let mut d = header(&[2, 2]);
+        d.extend_from_slice(&[0, 1, 2, 0]);
+        let map = Cmap::parse(&d).unwrap();
+        assert_eq!(map.region_at(1, 0), 1);
+        assert_eq!(map.region_at(0, 1), 2);
+        assert_eq!(map.region_at(2, 0), 0);
+        assert_eq!(map.region_at(-1, 0), 0);
+        let img = map.to_image();
+        assert_eq!(img.rgba[3], 0);
+        assert_eq!(img.rgba[7], 255);
+        assert_eq!(Cmap::parse(&header(&[2, 2])), Err(ImageError::Truncated));
     }
 
     #[test]

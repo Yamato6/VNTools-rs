@@ -161,6 +161,16 @@ fn every_picture_decodes() {
                         assert_eq!(depth, 0, "{what}: unbalanced loops");
                     }
                 }
+                "CMAP" => {
+                    let map = overflow_mainsystem::Cmap::parse(&data).unwrap();
+                    assert_eq!(data.len(), 8 + map.ids.len(), "{what}");
+                    // The 11 character buttons of the recollection screen,
+                    // in two rows: 1-5 above, 6-11 below.
+                    assert_eq!((map.width, map.height), (800, 114), "{what}");
+                    assert_eq!(map.ids.iter().copied().max(), Some(11), "{what}");
+                    assert_eq!(map.region_at(159, 33), 1, "{what}");
+                    assert_eq!(map.region_at(99, 79), 6, "{what}");
+                }
                 "TEXB" => {
                     let img = decode_texb(&data).unwrap();
                     assert_eq!(data.len(), 8 + img.rgba.len(), "{what}");
@@ -181,6 +191,7 @@ fn every_picture_decodes() {
         ("BGD", 149),
         ("CGD", 379),
         ("CHR", 338),
+        ("CMAP", 1),
         ("MANP", 55),
         ("TEXB", 32),
     ]

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::Subcommand;
 use overflow_mainsystem::graphic::{SeqOp, decode_alp, decode_texb, parse_anim};
 use overflow_mainsystem::text::{self, Translation};
-use overflow_mainsystem::{Bgd, Cgd, Chr, Entry, Image, Manp, Pack, Script};
+use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script};
 use vntools_po::Catalog;
 
 use crate::safe_file_name;
@@ -37,9 +37,9 @@ pub enum Command {
         /// Only extract members whose name contains this text (case-insensitive).
         #[arg(short, long)]
         filter: Option<String>,
-        /// Convert pictures (.BGD, .CGD, .CHR, .TEXB, .ALP, .MANP) to PNG, with
-        /// the mouth frames of .CGD/.CHR and a text listing of each .MANP's
-        /// animation; other members are written unpacked.
+        /// Convert pictures (.BGD, .CGD, .CHR, .TEXB, .ALP, .MANP, .CMAP) to
+        /// PNG, with the mouth frames of .CGD/.CHR and a text listing of each
+        /// .MANP's animation; other members are written unpacked.
         #[arg(short, long)]
         convert: bool,
     },
@@ -356,6 +356,7 @@ fn pictures(name: &str, data: &[u8]) -> Result<Option<Vec<Picture>>, String> {
         }
         "texb" => one(decode_texb(data).map_err(|e| e.to_string())?),
         "alp" => one(decode_alp(data).map_err(|e| e.to_string())?),
+        "cmap" => one(Cmap::parse(data).map_err(|e| e.to_string())?.to_image()),
         "chr" => {
             let (image, position) = sprite(data)?;
             let header = Chr::parse(data).map_err(|e| e.to_string())?;
