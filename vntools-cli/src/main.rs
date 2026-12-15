@@ -12,6 +12,7 @@ mod adv2;
 mod adv3;
 mod avi;
 mod lpp;
+mod mainsystem;
 mod mpeg;
 mod tcd3;
 mod wav;
@@ -37,6 +38,9 @@ enum Engine {
     /// Overflow's first engine (Large PonPon): .DAT packs.
     #[command(subcommand)]
     Lpp(lpp::Command),
+    /// Overflow's modular MainSystem engine (妹でいこう！): .CMP packs.
+    #[command(subcommand, alias = "ms")]
+    Mainsystem(mainsystem::Command),
     /// MPEG-1 movies (program streams with MPEG-1 video and Layer II sound).
     #[command(subcommand)]
     Mpeg(mpeg::Command),
@@ -52,6 +56,7 @@ fn main() -> ExitCode {
         Engine::Adv3(command) => adv3::run(command),
         Engine::Avi(command) => avi::run(command),
         Engine::Lpp(command) => lpp::run(command),
+        Engine::Mainsystem(command) => mainsystem::run(command),
         Engine::Mpeg(command) => mpeg::run(command),
         Engine::Tcd3(command) => tcd3::run(command),
     };

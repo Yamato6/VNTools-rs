@@ -1,0 +1,17 @@
+//! Readers for the data formats of Overflow's modular engine, used by
+//! 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002). `MainSystem.exe` only
+//! loads modules: each subsystem is a DLL in `module\` (`FileSystem.mod`,
+//! `ScriptSystem.mod`, `GObj_*.mod`, ...), and its data is in `.CMP` packs.
+//!
+//! Format notes live in `FORMATS.md` next to this crate. Addresses refer to
+//! the modules of the shipped install (`FileSystem.mod` timestamp
+//! `0x3df421a2`, 2002-12-09).
+
+pub mod graphic;
+pub mod lz;
+pub mod pack;
+pub mod script;
+
+pub use graphic::{Bgd, Cgd, Chr, Image, ImageError, Manp};
+pub use pack::{Entry, Pack, PackError};
+pub use script::{Insn, Script, ScriptError};

@@ -1,0 +1,226 @@
+//! Checks against a real game install.
+//!
+//! Set `MAINSYSTEM_GAME_DIR` to the folder that contains `pack\` (the
+//! 妹でいこう！ install). Without it these tests are skipped, so CI never needs
+//! copyrighted data.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use overflow_mainsystem::Pack;
+use overflow_mainsystem::lz;
+use overflow_mainsystem::pack::DATA_OFFSET;
+
+fn pack_path(name: &str) -> Option<PathBuf> {
+    let dir = std::env::var_os("MAINSYSTEM_GAME_DIR")?;
+    Some(PathBuf::from(dir).join("pack").join(name))
+}
+
+/// Expected members per (extension, compressed) for 妹でいこう！.
+type Census = &'static [(&'static str, bool, usize)];
+const IMOUTO: &[(&str, Census)] = &[
+    ("BGDATA.CMP", &[("ALP", false, 29), ("BGD", true, 149)]),
+    ("BGMDATA.cmp", &[("OGG", false, 29)]),
+    ("CHRDATA.cmp", &[("CHR", true, 326)]),
+    ("EVDATA.cmp", &[("CGD", true, 291)]),
+    ("SCRIPT.cmp", &[("SCR", true, 166)]),
+    ("SEDATA.cmp", &[("OGG", false, 458)]),
+    (
+        "SYSDAT.cmp",
+        &[
+            ("CGD", true, 88),
+            ("CHR", true, 12),
+            ("CMAP", true, 1),
+            ("MANP", true, 55),
+            ("OGG", true, 5),
+            ("TEXB", true, 32),
+        ],
+    ),
+    (
+        "VDATA.cmp",
+        &[("OGG", false, 22707), ("OGG", true, 3), ("RB", false, 1)],
+    ),
+];
+
+#[test]
+fn every_member_of_every_pack_reads() {
+    for &(name, expected) in IMOUTO {
+        let Some(path) = pack_path(name) else {
+            eprintln!("MAINSYSTEM_GAME_DIR not set, skipping {name}");
+            return;
+        };
+        let mut pack = Pack::open(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let entries = pack.entries().to_vec();
+
+        let mut census = BTreeMap::new();
+        for e in &entries {
+            let ext = e.name.rsplit_once('.').map_or("", |(_, x)| x);
+            *census
+                .entry((ext.to_ascii_uppercase(), e.is_compressed()))
+                .or_insert(0usize) += 1;
+        }
+        let expected: BTreeMap<_, _> = expected
+            .iter()
+            .map(|&(x, c, n)| ((x.to_owned(), c), n))
+            .collect();
+        assert_eq!(census, expected, "{name} census");
+
+        // Members follow the stub back to back and end at the index.
+        let mut next = DATA_OFFSET;
+        for e in &entries {
+            assert_eq!(e.offset, next, "{name}/{}: offset", e.name);
+            assert_eq!(e.flags & !1, 0, "{name}/{}: flags", e.name);
+            assert_eq!(e.reserved, 0, "{name}/{}: reserved", e.name);
+            next += e.size;
+        }
+        assert_eq!(next, pack.index_offset(), "{name}: end of members");
+
+        for e in &entries {
+            let raw = pack.read_raw(e).unwrap();
+            if e.is_compressed() {
+                // The stream must end exactly at the member's end.
+                let size = u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;
+                let (data, used) = lz::decompress(&raw[4..], size)
+                    .unwrap_or_else(|err| panic!("{name}/{}: {err}", e.name));
+                assert_eq!(used, raw.len() - 4, "{name}/{}: stream length", e.name);
+                assert_eq!(data.len(), size);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_picture_decodes() {
+    use overflow_mainsystem::graphic::{Bgd, Cgd, Manp, decode_alp, decode_texb};
+
+    let mut counts = BTreeMap::new();
+    for name in ["BGDATA.CMP", "CHRDATA.cmp", "EVDATA.cmp", "SYSDAT.cmp"] {
+        let Some(path) = pack_path(name) else {
+            eprintln!("MAINSYSTEM_GAME_DIR not set, skipping {name}");
+            return;
+        };
+        let mut pack = Pack::open(&path).unwrap();
+        for e in pack.entries().to_vec() {
+            let data = pack.read(&e).unwrap();
+            let ext = e
+                .name
+                .rsplit_once('.')
+                .map_or("", |(_, x)| x)
+                .to_ascii_uppercase();
+            let what = format!("{name}/{}", e.name);
+            match ext.as_str() {
+                "BGD" => {
+                    let h = Bgd::parse(&data).unwrap();
+                    assert_eq!(h.data_size, h.width * h.height * 3 / 2, "{what}");
+                    assert_eq!(data.len(), 16 + h.data_size as usize, "{what}");
+                    assert_eq!(h.reserved, 0, "{what}");
+                    Bgd::decode(&data).unwrap();
+                }
+                "CGD" => {
+                    let h = Cgd::parse(&data).unwrap();
+                    let (_, end) = Cgd::decode(&data).unwrap_or_else(|err| panic!("{what}: {err}"));
+                    if h.anim_offset == 0 {
+                        // 34 pictures without a block count the size without
+                        // the header and pad the stream to 4 bytes.
+                        assert_eq!(h.file_size as usize + 16, data.len(), "{what}");
+                        assert_eq!(end.next_multiple_of(4), data.len(), "{what}");
+                    } else {
+                        // The block starts at the next 4-byte boundary.
+                        assert_eq!(h.file_size as usize, data.len(), "{what}");
+                        assert_eq!(end.next_multiple_of(4), h.anim_offset as usize, "{what}");
+                    }
+                }
+                "CHR" => check_chr(&data, &what),
+                "MANP" => {
+                    let m = Manp::parse(&data).unwrap();
+                    assert!(m.tail.starts_with(b"SEQS"), "{what}");
+                    for (id, frame) in &m.frames {
+                        check_chr(frame, &format!("{what}#{id}"));
+                    }
+                }
+                "TEXB" => {
+                    let img = decode_texb(&data).unwrap();
+                    assert_eq!(data.len(), 8 + img.rgba.len(), "{what}");
+                }
+                "ALP" => {
+                    let img = decode_alp(&data).unwrap();
+                    assert_eq!(data.len(), 8 + img.rgba.len() / 4, "{what}");
+                }
+                _ => continue,
+            }
+            *counts.entry(ext).or_insert(0usize) += 1;
+        }
+    }
+    let expected: BTreeMap<String, usize> = [
+        ("ALP", 29),
+        ("BGD", 149),
+        ("CGD", 379),
+        ("CHR", 338),
+        ("MANP", 55),
+        ("TEXB", 32),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    assert_eq!(counts, expected);
+}
+
+fn check_chr(data: &[u8], what: &str) {
+    use overflow_mainsystem::graphic::Chr;
+    let h = Chr::parse(data).unwrap();
+    assert_eq!(h.size as usize, data.len(), "{what}");
+    assert_eq!(h.reserved, [0, 0], "{what}");
+    let (_, end) = Chr::decode(data).unwrap_or_else(|err| panic!("{what}: {err}"));
+    assert_eq!(end.next_multiple_of(4), h.rows_end as usize, "{what}");
+}
+
+#[test]
+fn every_script_parses_and_round_trips() {
+    use overflow_mainsystem::script::{Insn, Script};
+
+    let Some(path) = pack_path("SCRIPT.cmp") else {
+        eprintln!("MAINSYSTEM_GAME_DIR not set, skipping SCRIPT.cmp");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let mut calls = 0usize;
+    let mut names = BTreeMap::new();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let script = Script::parse(&data).unwrap_or_else(|err| panic!("{}: {err}", e.name));
+        assert_eq!(script.to_bytes(), data, "{}: round trip", e.name);
+        assert_eq!(script.sources.len(), 1, "{}", e.name);
+        assert_eq!(script.insns().last(), Some(Insn::End), "{}", e.name);
+        let n = script.code.len() as u32;
+        let heads = script.call_heads();
+        for (i, insn) in script.insns().enumerate() {
+            if matches!(insn, Insn::Call(_)) {
+                let name = heads[i].and_then(|h| script.command_from_head(h));
+                let name = name.map_or_else(|| format!("? {}:{i}", e.name), str::to_owned);
+                *names.entry(name).or_insert(0usize) += 1;
+            }
+        }
+        for (i, insn) in script.insns().enumerate() {
+            match insn {
+                Insn::PushStr(id) => {
+                    assert!((id as usize) < script.strings.len(), "{}:{i}", e.name)
+                }
+                Insn::Jump(t) | Insn::JumpIfZero(t, _) | Insn::JumpIfNotZero(t, _) => {
+                    assert!(t < n, "{}:{i}", e.name)
+                }
+                Insn::Unknown(..) | Insn::Call2(_) | Insn::Op14(_) | Insn::Line(_) => {
+                    panic!("{}:{i}: unexpected {insn:?}", e.name)
+                }
+                Insn::Call(_) => calls += 1,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(calls, 366_114);
+    assert_eq!(names.values().sum::<usize>(), calls);
+    // One call has no name: the compiler turned an undefined identifier
+    // (`%かづき２部屋着１緊張`) into an array reference that pops "Ldchr".
+    let unnamed: Vec<_> = names.keys().filter(|k| k.starts_with('?')).collect();
+    assert_eq!(unnamed, ["? 729ka.scr:5705"]);
+    assert_eq!(names.len(), 29, "{names:?}");
+}

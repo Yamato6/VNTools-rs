@@ -17,6 +17,13 @@
 *.spd
 *.TCT
 *.tct
+*.CMP
+*.cmp
+*.COM
+*.scr
+*.SCR
+*.BIN
+*.mod
 /extracted/
 /out/
 
