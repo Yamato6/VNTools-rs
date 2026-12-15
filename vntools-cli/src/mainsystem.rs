@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use overflow_mainsystem::graphic::{SeqOp, decode_alp, decode_texb, parse_anim};
-use overflow_mainsystem::save::{Flags, History, Save};
+use overflow_mainsystem::save::{Flags, History, HistoryKind, Save, SavedHistory};
 use overflow_mainsystem::text::{self, Translation};
 use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script};
 use vntools_po::Catalog;
@@ -59,7 +59,7 @@ pub enum Command {
     #[command(subcommand)]
     Text(TextCommand),
     /// Show SAVE\SYSTEM.BIN, a SAVE\SISGOnn.BIN game, a .BIT file of read
-    /// messages or a SISGOnn.HIS history (read only).
+    /// messages, or a CURRENT.HIS / SISGOnn.HIS history (read only).
     Save {
         /// Path to one of those files.
         file: PathBuf,
@@ -142,7 +142,8 @@ fn print_flags(flags: &[u8]) {
     let f = Flags(flags);
     println!("system bits: {}", ranges(&f.systems_set()));
     println!("flags:       {}", ranges(&f.flags_set()));
-    println!("choices seen: {}", ranges(&f.choices_seen()));
+    println!("pictures seen: {}", ranges(&f.pictures_seen()));
+    println!("choices picked: {}", ranges(&f.choices_seen()));
 }
 
 fn save_info(path: &Path) -> Result<(), String> {
@@ -159,14 +160,43 @@ fn save_info(path: &Path) -> Result<(), String> {
             .collect();
         println!("{} messages read: {}", read.len(), ranges(&read));
     } else if name.ends_with(".HIS") {
-        let h = History::parse(&data).map_err(fail)?;
-        println!(
-            "history of {} bytes, words {} {} {}",
-            h.current.len(),
-            h.reserved,
-            h.entry,
-            h.last
-        );
+        let history = if name == "CURRENT.HIS" {
+            History::parse(&data).map_err(fail)?
+        } else {
+            let h = SavedHistory::parse(&data).map_err(fail)?;
+            println!(
+                "saved history, last record {} ({} bytes)",
+                h.last, h.last_size
+            );
+            h.history
+        };
+        println!("{} records", history.records.len());
+        for r in &history.records {
+            match &r.kind {
+                HistoryKind::Message {
+                    character,
+                    voices,
+                    speaker,
+                    text,
+                } => {
+                    let voice = voices
+                        .iter()
+                        .filter(|v| !v.is_empty())
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join("+");
+                    let voice = if voice.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [{voice}]")
+                    };
+                    println!("{:5} c{character:<2}{voice} {speaker}{text}", r.sequence);
+                }
+                HistoryKind::Choice { option, text } => {
+                    println!("{:5} choice {option}: {text}", r.sequence)
+                }
+            }
+        }
     } else if data.len() == SYSTEM_SIZE {
         print_flags(&data);
     } else {
@@ -180,7 +210,7 @@ fn save_info(path: &Path) -> Result<(), String> {
         let names: Vec<String> = save
             .names
             .iter()
-            .map(|n| format!("{:?}", String::from_utf8_lossy(ansi_field(n))))
+            .map(|n| encoding_rs::SHIFT_JIS.decode(ansi_field(n)).0.into_owned())
             .collect();
         println!("names {}", names.join(" "));
         for (what, layer) in [
@@ -217,7 +247,7 @@ fn save_info(path: &Path) -> Result<(), String> {
         }
         println!("{} machine values", save.values.len());
         for (n, v) in &save.named {
-            println!("named {:?} = {v}", String::from_utf8_lossy(n));
+            println!("named {} = {v}", encoding_rs::SHIFT_JIS.decode(n).0);
         }
         print_flags(&save.flags);
     }

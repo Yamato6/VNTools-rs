@@ -7,15 +7,18 @@
 //!   is narration.
 //! * `Setmes text [voice [voice]]` shows a message; `message N` (opcode 21)
 //!   before it numbers the message for the read flags and the history.
-//! * `Setsel text target [text target ...]` shows a choice.
+//! * `Setsel text id [text id ...]` shows a choice. Each option has a
+//!   number unique in the game, marked in the flags once picked; the index
+//!   of the pick lands in `system[32]`.
 //!
 //! The compiler gives every pushed string its own table entry, so a
 //! translation is keyed by script and string table index. Each entry keeps
 //! the original text it was made from, so a translation made for another
 //! version of the script is detected instead of being applied.
 //!
-//! `*1` and `*2` in a message are replaced by names the engine keeps (the
-//! hero's, which the player can change); a translation should keep them.
+//! `*1` and `*2` in a message are replaced by the hero's family and given
+//! names (吉住 and 久志 by default, which the player can change); a
+//! translation should keep them.
 //! The engine turns text into the system's ANSI code page (Shift-JIS on a
 //! Japanese system) before drawing it and wraps lines itself.
 

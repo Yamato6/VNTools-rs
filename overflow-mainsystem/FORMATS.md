@@ -256,7 +256,7 @@ replacing that entry.
 |-----------|------------------------------------|----------------------|
 | `chr_set` | face, [name, [mode]]               | name (`【久志】`)    |
 | `Setmes`  | text, [voice, [voice]]             | text                 |
-| `Setsel`  | text, target, [text, target ...]   | every text           |
+| `Setsel`  | text, option, [text, option ...]   | every text           |
 
 A `Setmes` follows `message N` (op 21), which numbers the message, and the
 last `chr_set`; a `chr_set` with no name makes the message narration. A
@@ -271,28 +271,31 @@ push "Putmes" / call 1 / pop
 
 The scripts show 113 884 messages, 87 946 speaker names and 290 options
 (202 120 strings). `func_Setmes` hands the text to `FUN_10008b00`, which
-replaces `*1` (239 uses) and `*2` (736) with names the engine keeps at
-`CScrTh+0x57ce` and `+0x57ea` (defaults from `PTR_DAT_1004177c` and
-`PTR_DAT_10041784`); then the text goes through the ANSI code page
+replaces `*1` (239 uses) with the hero's family name (`CScrTh+0x57ce`, 吉住)
+and `*2` (736) with his given name (`+0x57c0`, 久志), both saved with each
+game; then the text goes through the ANSI code page
 (Shift-JIS) and the engine wraps lines itself, so no script has a line
 break. `vtext*.scr` hold what look like writer's notes (`・91ma_endへ`) as
 messages; they are exported like the rest.
 
-Open: what each command does (`scrth.dll`), the `system[]` slots, the
-history file `CURRENT.HIS`.
+Open: what each command does (`scrth.dll`), the `system[]` slots.
 
 ## Saves (`SAVE\`, `scrth.dll`)
 
-The game has no slot saves until the player saves; layouts below come from
-the code (`FUN_1000cd60` writes a game, `FUN_1000aec0` reads it) and are
-checked by round trips only. `vntools ms save <file>` shows any of them.
+Layouts come from the code (`FUN_1000cd60` writes a game, `FUN_1000aec0`
+reads it) and were checked on four real saves made in the prologue
+(`pror1.scr`): each parses whole and rebuilds byte for byte, their system
+bits are the `Setsysbit`s played (135, then 132..134 and 125), the flags
+1475..1477 are the event pictures 451..453 (`mayuka01`, `01a`, `01b`) and
+choice 246 is the option picked. `vntools ms save <file>` shows any of
+them. Slot 99 is written along with a slot save (a copy of the latest).
 
 | File            | Contents                                                    |
 |-----------------|-------------------------------------------------------------|
 | `SYSTEM.BIN`    | the 0x2300-byte flag buffer (`FUN_100070d0` / `FUN_10007160`) |
 | `SISGO<nn>.BIN` | a saved game                                                |
 | `<script>.BIT`  | 0x200 bytes of read-message bits of one script              |
-| `SISGO<nn>.HIS` | `CURRENT.HIS` at the time, `u16 0`, `u16 +0x1ecc`, `u32 +0x1ed0 - 1` |
+| `SISGO<nn>.HIS` | `CURRENT.HIS` at the time, `u16 0`, size of the last record (`+0x1ecc`), its sequence number (`+0x1ed0 - 1`) |
 
 ### Flags
 
@@ -302,8 +305,8 @@ Bit `n % 8` of byte `n / 8` of a region:
 |------------------|----------------------------------------------|-------------------|
 | `0x000..0x080`   | system bits 0..0x3FF (`Setsysbit`, `Getsysbit`) | ORed |
 | `0x080..`        | flags (`Setflag`, `Getflag`, `Resetflag`, up to 0x117FF) | kept per game |
-| `0x100..0x180`   | flags 0x400.. (`Setrcflag n` sets flag 0x400 + n) | ORed |
-| `0x180..0x280`   | choice options picked (`FUN_10007bc0`)       | ORed |
+| `0x100..0x180`   | event pictures seen: `Ldev name n` and `Setrcflag n` set flag 0x400 + n | ORed |
+| `0x180..0x280`   | choice options picked, by `Setsel` option number (`FUN_10007bc0`) | ORed |
 | `0x300..0x1300`  | not traced                                   | copied |
 
 `FUN_10009390` merges a game's buffer into the system one when saving and
@@ -316,7 +319,8 @@ Fields follow each other with no padding (`CScrTh` offsets):
 
 ```text
 u16[3]      date from _strdate: month, day, year; u16[3] time
-char[14]×4  names +0x57c0, +0x57ce (*1), +0x57dc, +0x57ea (*2)
+char[14]×4  given name (+0x57c0, *2), family name (+0x57ce, *1) and their
+            readings (+0x57dc, +0x57ea), Shift-JIS: 久志 吉住 ひさし よしずみ
 u32 n, u32 current (+0x570c), n × (i32 x, i32 y, wchar[64] file)   backgrounds, n ≤ 4
 u32 n, u32 current (+0x5764), n × (same)                           second list, n ≤ 4
 8 × (i32 x, i32 y), u32[8] running, u32[8] sequence, 8 × wchar[64] file   Manpu slots
@@ -334,3 +338,33 @@ The `.BIT` saved with a game is named after the running script, its
 directory and extension dropped. `message n` (opcode 21, `runscrmod.dll`
 `FUN_10001f50`) sets bit `n % 8` of byte `n / 8`, and skips numbers past the
 buffer: only the notes scripts (`vtext*.scr`, up to 7000) have any.
+
+### `CURRENT.HIS` (message history)
+
+`CURRENT.HIS` sits in the game folder. The engine appends one record per
+message (`Putmes`, `FUN_1001fe20`) and per picked choice (`FUN_1000f4d0`).
+The history object at `CScrTh+0x1ecc` writes records to disk
+(`FUN_100124e0`). It keeps the last 0x200 in memory and reloads them by
+walking back from the end of the file with each record's previous size
+(`FUN_100126c0`). Records follow each other with no file header:
+
+```text
+u16 size, u16 size of the previous record (0 for the first)
+u32 file offset of this record (-1 in memory until written)
+u16 type, u16 0, u32 sequence number (+0x1ed0, from 0)
+type 1, message:
+  u32 voice 1 length, u32 voice 2 length, u32 speaker length (UTF-16 units)
+  u16 character (global 0x10051a68: chr_set's number, 0 for none; it picks
+      the voice volume slot), u16 0, u16 0
+  at +0x22: voice 1, voice 2, speaker, text, as UTF-16 with no separators,
+  then 4 zero bytes
+type 2, picked choice:
+  u16 0, u16 option index (from 0)
+  at +0x14: the option text, then 16 zero bytes
+```
+
+Voices are ids such as `pror1_0016`. Some lines play two voices
+(`pror1_0432` + `pror1_0434`). The speaker keeps its brackets
+(`【久志】`), and the text is stored after substitution (`*1` reads 吉住). The
+game's `current.his` (432 records) and the four saved histories rebuild
+byte for byte. `vntools ms save` prints them.

@@ -6,8 +6,9 @@
 //!   read by `FUN_1000b4b0`).
 //! * `<script>.BIT`: 0x200 bytes of read-message bits for one script, named
 //!   after the script running when the game was saved ([`Save::bit_file`]).
-//! * `SISGO<nn>.HIS`: the message history (`CURRENT.HIS` at the time of
-//!   saving) followed by 8 bytes ([`History`]).
+//! * `CURRENT.HIS` (game folder): the message history ([`History`]).
+//! * `SISGO<nn>.HIS`: `CURRENT.HIS` at the time of saving followed by 8
+//!   bytes ([`SavedHistory`]).
 //!
 //! The engine writes every field with no padding. Fixed text buffers are
 //! UTF-16LE (0x80 bytes) or ANSI (14 bytes) and are kept as raw bytes so a
@@ -25,7 +26,7 @@ pub const TEXT_SIZE: usize = 0x80;
 /// Size of a name field (ANSI).
 pub const NAME_SIZE: usize = 14;
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub enum SaveError {
     #[error("save ends early at offset {0:#x}")]
     Truncated(usize),
@@ -39,6 +40,8 @@ pub enum SaveError {
     Trailing(usize),
     #[error("the list of named values does not end with two zero bytes")]
     BadEnd,
+    #[error("bad history record at offset {0:#x}")]
+    BadRecord(usize),
 }
 
 /// Reads a fixed UTF-16LE buffer up to its first NUL.
@@ -167,8 +170,8 @@ impl Default for Manpu {
 /// |----------------|-----------------------------------------|-----------|
 /// | `0x000..0x080` | system bits 0..0x3FF (`Setsysbit`)      | ORed      |
 /// | `0x080..`      | flags (`Setflag`, `Getflag`, `Resetflag`) | kept    |
-/// | `0x100..0x180` | flags 0x400.. (`Setrcflag n` sets 0x400 + n) | ORed |
-/// | `0x180..0x280` | choices seen (`FUN_10007bc0`)           | ORed      |
+/// | `0x100..0x180` | event pictures seen (`Ldev name n` and `Setrcflag n` set flag 0x400 + n) | ORed |
+/// | `0x180..0x280` | choice options picked, by `Setsel` number | ORed    |
 /// | `0x300..0x1300`| not traced                              | copied    |
 ///
 /// "On saving" is what `FUN_10009390` does to `SYSTEM.BIN` with a game's
@@ -193,7 +196,12 @@ impl Flags<'_> {
         self.bit(0x80, n)
     }
 
-    /// Whether option `n` of a choice was ever picked.
+    /// Whether event picture `n` (`Ldev`'s number) was shown.
+    pub fn picture_seen(&self, n: u32) -> bool {
+        self.flag(0x400 + n)
+    }
+
+    /// Whether choice option `n` (`Setsel`'s number) was ever picked.
     pub fn choice_seen(&self, n: u32) -> bool {
         self.bit(0x180, n)
     }
@@ -211,9 +219,14 @@ impl Flags<'_> {
         self.set(0..0x80)
     }
 
-    /// The flags that are set (`Setrcflag n` shows as 0x400 + n).
+    /// The flags that are set, below the event pictures.
     pub fn flags_set(&self) -> Vec<u32> {
-        self.set(0x80..0x180)
+        self.set(0x80..0x100)
+    }
+
+    /// The event pictures shown, by `Ldev` number.
+    pub fn pictures_seen(&self) -> Vec<u32> {
+        self.set(0x100..0x180)
     }
 
     /// The choice options that were picked.
@@ -230,8 +243,9 @@ pub struct Save {
     pub date: [u16; 3],
     /// Hours, minutes, seconds (`_strtime`).
     pub time: [u16; 3],
-    /// Four ANSI names of 14 bytes (`+0x57c0`, `+0x57ce`, `+0x57dc`,
-    /// `+0x57ea`); the second and fourth replace `*1` and `*2` in messages.
+    /// The hero's names, 14 bytes of Shift-JIS each: given name (`+0x57c0`,
+    /// `*2` in messages), family name (`+0x57ce`, `*1`) and their readings
+    /// (`+0x57dc`, `+0x57ea`).
     pub names: [[u8; NAME_SIZE]; 4],
     /// Background pictures (`+0x264`, `+100`; current `+0x570c`), at most 4.
     pub backgrounds: Layer,
@@ -455,18 +469,240 @@ impl Save {
     }
 }
 
-/// `SISGO<nn>.HIS`: the history at the time of saving, then two words
-/// (`u16 0`, `u16` from `+0x1ecc`, and one less than `+0x1ed0`).
+/// One entry of the message history, as `scrth.dll` builds it (messages in
+/// `Putmes`, `FUN_1001fe20`; picked choices in `FUN_1000f4d0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HistoryKind {
+    /// Record type 1: a message window. The four strings are stored one
+    /// after another, with the lengths of the first three in the header.
+    Message {
+        /// The speaking character's number (the global at `0x10051a68`,
+        /// chr_set's first argument; 0 for none). It picks the voice
+        /// volume slot.
+        character: u16,
+        /// Voice ids (`pror1_0016`), empty when there is none. Two are set
+        /// when one line plays two voices.
+        voices: [String; 2],
+        /// Speaker name with its brackets (`【久志】`), or empty.
+        speaker: String,
+        text: String,
+    },
+    /// Record type 2: the option picked in a `Setsel` menu.
+    Choice {
+        /// Index of the picked option, from 0.
+        option: u16,
+        text: String,
+    },
+}
+
+/// A history record with its sequence number (`+0x1ed0`, counting up from 0).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryRecord {
+    pub sequence: u32,
+    pub kind: HistoryKind,
+}
+
+/// `CURRENT.HIS`: the message history, records written back to back
+/// (`FUN_100124e0` appends, `FUN_100126c0` reads the last 0x200 backwards).
+///
+/// Every record starts with `u16 size`, `u16 size of the previous record`
+/// (0 for the first), `u32 file offset of the record`, `u16 type`, `u16 0`,
+/// `u32 sequence`. A message then has `u32` lengths (in UTF-16 units) of
+/// voice 1, voice 2 and the speaker, `u16 character`, two `u16 0`, and the
+/// four strings from `+0x22` followed by 4 zero bytes. A choice has `u16 0`,
+/// `u16 option`, the text from `+0x14` and 16 zero bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct History {
-    /// `CURRENT.HIS` as it was.
-    pub current: Vec<u8>,
-    pub reserved: u16,
-    pub entry: u16,
-    pub last: u32,
+    pub records: Vec<HistoryRecord>,
+}
+
+const MESSAGE_HEADER: usize = 0x22;
+const CHOICE_HEADER: usize = 0x14;
+
+fn utf16(units: &[u8]) -> Option<String> {
+    let units: Vec<u16> = units
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    if units.contains(&0) {
+        return None;
+    }
+    String::from_utf16(&units).ok()
+}
+
+fn put_utf16(out: &mut Vec<u8>, s: &str) {
+    for u in s.encode_utf16() {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+}
+
+fn units(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+impl HistoryRecord {
+    fn parse(data: &[u8], offset: usize, previous: usize) -> Result<Self, SaveError> {
+        let bad = SaveError::BadRecord(offset);
+        let rest = &data[offset..];
+        let u16_at = |o: usize| u16::from_le_bytes([rest[o], rest[o + 1]]);
+        let u32_at = |o: usize| u32::from_le_bytes(rest[o..o + 4].try_into().unwrap());
+        if rest.len() < CHOICE_HEADER {
+            return Err(SaveError::Truncated(data.len()));
+        }
+        let size = u16_at(0) as usize;
+        if size < CHOICE_HEADER {
+            return Err(bad);
+        }
+        if size > rest.len() {
+            return Err(SaveError::Truncated(data.len()));
+        }
+        if u16_at(2) as usize != previous || u32_at(4) as usize != offset || u16_at(10) != 0 {
+            return Err(bad);
+        }
+        let sequence = u32_at(12);
+        let record = &rest[..size];
+        let kind = match u16_at(8) {
+            1 => {
+                if size < MESSAGE_HEADER + 4 || size % 2 != 0 {
+                    return Err(bad);
+                }
+                let lengths = [u32_at(0x10), u32_at(0x14), u32_at(0x18)].map(|n| n as usize);
+                if u16_at(0x1e) != 0 || u16_at(0x20) != 0 || record[size - 4..] != [0; 4] {
+                    return Err(bad);
+                }
+                let mut strings = Vec::with_capacity(4);
+                let mut at = MESSAGE_HEADER;
+                for n in lengths {
+                    let end = n
+                        .checked_mul(2)
+                        .and_then(|n| n.checked_add(at))
+                        .filter(|&end| end <= size - 4)
+                        .ok_or(bad.clone())?;
+                    strings.push(utf16(&record[at..end]).ok_or(bad.clone())?);
+                    at = end;
+                }
+                strings.push(utf16(&record[at..size - 4]).ok_or(bad)?);
+                let text = strings.pop().unwrap();
+                let speaker = strings.pop().unwrap();
+                let voice2 = strings.pop().unwrap();
+                let voice1 = strings.pop().unwrap();
+                HistoryKind::Message {
+                    character: u16_at(0x1c),
+                    voices: [voice1, voice2],
+                    speaker,
+                    text,
+                }
+            }
+            2 => {
+                if size < CHOICE_HEADER + 16 || size % 2 != 0 || u16_at(0x10) != 0 {
+                    return Err(bad);
+                }
+                if record[size - 16..] != [0; 16] {
+                    return Err(bad);
+                }
+                HistoryKind::Choice {
+                    option: u16_at(0x12),
+                    text: utf16(&record[CHOICE_HEADER..size - 16]).ok_or(bad)?,
+                }
+            }
+            _ => return Err(bad),
+        };
+        Ok(Self { sequence, kind })
+    }
+
+    /// Size of the record in bytes.
+    pub fn size(&self) -> usize {
+        match &self.kind {
+            HistoryKind::Message {
+                voices,
+                speaker,
+                text,
+                ..
+            } => {
+                MESSAGE_HEADER
+                    + 4
+                    + 2 * (units(&voices[0]) + units(&voices[1]) + units(speaker) + units(text))
+            }
+            HistoryKind::Choice { text, .. } => CHOICE_HEADER + 16 + 2 * units(text),
+        }
+    }
+
+    fn write(&self, out: &mut Vec<u8>, previous: usize) {
+        let offset = out.len();
+        out.extend_from_slice(&(self.size() as u16).to_le_bytes());
+        out.extend_from_slice(&(previous as u16).to_le_bytes());
+        out.extend_from_slice(&(offset as u32).to_le_bytes());
+        let kind: u16 = match self.kind {
+            HistoryKind::Message { .. } => 1,
+            HistoryKind::Choice { .. } => 2,
+        };
+        out.extend_from_slice(&kind.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&self.sequence.to_le_bytes());
+        match &self.kind {
+            HistoryKind::Message {
+                character,
+                voices,
+                speaker,
+                text,
+            } => {
+                for s in [&voices[0], &voices[1], speaker] {
+                    out.extend_from_slice(&(units(s) as u32).to_le_bytes());
+                }
+                out.extend_from_slice(&character.to_le_bytes());
+                out.extend_from_slice(&[0; 4]);
+                for s in [&voices[0], &voices[1], speaker, text] {
+                    put_utf16(out, s);
+                }
+                out.extend_from_slice(&[0; 4]);
+            }
+            HistoryKind::Choice { option, text } => {
+                out.extend_from_slice(&0u16.to_le_bytes());
+                out.extend_from_slice(&option.to_le_bytes());
+                put_utf16(out, text);
+                out.extend_from_slice(&[0; 16]);
+            }
+        }
+    }
 }
 
 impl History {
+    pub fn parse(data: &[u8]) -> Result<Self, SaveError> {
+        let mut records = Vec::new();
+        let (mut offset, mut previous) = (0, 0);
+        while offset < data.len() {
+            let record = HistoryRecord::parse(data, offset, previous)?;
+            previous = record.size();
+            offset += previous;
+            records.push(record);
+        }
+        Ok(Self { records })
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut previous = 0;
+        for r in &self.records {
+            r.write(&mut out, previous);
+            previous = r.size();
+        }
+        out
+    }
+}
+
+/// `SISGO<nn>.HIS`: the history at the time of saving, then `u16 0`, the
+/// size of the last record (`+0x1ecc`) and its sequence number (one less
+/// than `+0x1ed0`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedHistory {
+    /// `CURRENT.HIS` as it was.
+    pub history: History,
+    pub reserved: u16,
+    pub last_size: u16,
+    pub last: u32,
+}
+
+impl SavedHistory {
     pub fn parse(data: &[u8]) -> Result<Self, SaveError> {
         let split = data
             .len()
@@ -474,17 +710,17 @@ impl History {
             .ok_or(SaveError::Truncated(data.len()))?;
         let tail = &data[split..];
         Ok(Self {
-            current: data[..split].to_vec(),
+            history: History::parse(&data[..split])?,
             reserved: u16::from_le_bytes([tail[0], tail[1]]),
-            entry: u16::from_le_bytes([tail[2], tail[3]]),
+            last_size: u16::from_le_bytes([tail[2], tail[3]]),
             last: u32::from_le_bytes(tail[4..].try_into().unwrap()),
         })
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = self.current.clone();
+        let mut out = self.history.to_bytes();
         out.extend_from_slice(&self.reserved.to_le_bytes());
-        out.extend_from_slice(&self.entry.to_le_bytes());
+        out.extend_from_slice(&self.last_size.to_le_bytes());
         out.extend_from_slice(&self.last.to_le_bytes());
         out
     }
@@ -591,19 +827,53 @@ mod tests {
         assert!(f.flag(8) && f.flag(0x401));
         assert!(f.choice_seen(0));
         assert_eq!(f.systems_set(), [2]);
-        assert_eq!(f.flags_set(), [8, 0x401]);
+        assert_eq!(f.flags_set(), [8]);
+        assert!(f.picture_seen(1));
+        assert_eq!(f.pictures_seen(), [1]);
         assert_eq!(f.choices_seen(), [0]);
     }
 
     #[test]
     fn history_and_bits() {
-        let h = History {
-            current: vec![1, 2, 3],
-            reserved: 0,
-            entry: 4,
-            last: 9,
+        let history = History {
+            records: vec![
+                HistoryRecord {
+                    sequence: 0,
+                    kind: HistoryKind::Message {
+                        character: 1,
+                        voices: ["pror1_0016".into(), String::new()],
+                        speaker: "【女の子の声】".into(),
+                        text: "ふぅ。".into(),
+                    },
+                },
+                HistoryRecord {
+                    sequence: 1,
+                    kind: HistoryKind::Choice {
+                        option: 1,
+                        text: "今の娘".into(),
+                    },
+                },
+            ],
         };
-        assert_eq!(History::parse(&h.to_bytes()).unwrap(), h);
+        let bytes = history.to_bytes();
+        assert_eq!(bytes.len(), 0x26 + 2 * 20 + 0x24 + 2 * 3);
+        assert_eq!(&bytes[..4], &[0x4e, 0, 0, 0]);
+        assert_eq!(&bytes[0x4e + 2..0x4e + 8], &[0x4e, 0, 0x4e, 0, 0, 0]);
+        assert_eq!(History::parse(&bytes).unwrap(), history);
+        let saved = SavedHistory {
+            history,
+            reserved: 0,
+            last_size: 0x2a,
+            last: 1,
+        };
+        assert_eq!(SavedHistory::parse(&saved.to_bytes()).unwrap(), saved);
+        let mut bad = bytes.clone();
+        bad[4] = 1;
+        assert_eq!(History::parse(&bad), Err(SaveError::BadRecord(0)));
+        assert_eq!(
+            History::parse(&bytes[..bytes.len() - 1]),
+            Err(SaveError::Truncated(bytes.len() - 1))
+        );
         assert!(message_read(&[0b10], 1));
         assert!(!message_read(&[0b10], 0));
         assert!(!message_read(&[], 3));

@@ -422,3 +422,84 @@ fn every_text_is_found_and_translates() {
     assert_eq!(placeholders.get("*2"), Some(&736));
     assert_eq!(placeholders.len(), 2);
 }
+
+#[test]
+fn saves_rebuild() {
+    use overflow_mainsystem::save::{BIT_SIZE, Flags, History, SYSTEM_SIZE, Save, SavedHistory};
+
+    let Some(dir) = std::env::var_os("MAINSYSTEM_GAME_DIR") else {
+        eprintln!("MAINSYSTEM_GAME_DIR not set, skipping saves");
+        return;
+    };
+    let game = PathBuf::from(dir);
+    let dir = game.join("SAVE");
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        eprintln!("no SAVE folder, skipping saves");
+        return;
+    };
+    let mut games = 0;
+    for path in read.filter_map(Result::ok).map(|e| e.path()) {
+        let name = path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_ascii_uppercase();
+        let data = std::fs::read(&path).unwrap();
+        if name == "SYSTEM.BIN" {
+            assert_eq!(data.len(), SYSTEM_SIZE);
+        } else if name.ends_with(".BIT") {
+            assert_eq!(data.len(), BIT_SIZE, "{name}");
+        } else if name.ends_with(".HIS") {
+            let h = SavedHistory::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(h.to_bytes(), data, "{name}");
+            check_history(&h.history, &name);
+            let last = h.history.records.last().unwrap();
+            assert_eq!(h.last, last.sequence, "{name}");
+            assert_eq!(h.last_size as usize, last.size(), "{name}");
+        } else if name.ends_with(".BIN") {
+            let save = Save::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(save.to_bytes(), data, "{name}");
+            assert_eq!(save.flags.len(), SYSTEM_SIZE);
+            // The persistent regions of a game's flags are in SYSTEM.BIN.
+            let system = std::fs::read(dir.join("SYSTEM.BIN")).unwrap();
+            let (game, sys) = (Flags(&save.flags), Flags(&system));
+            for n in game.systems_set() {
+                assert!(sys.system(n), "{name}: system bit {n}");
+            }
+            for n in game.pictures_seen() {
+                assert!(sys.picture_seen(n), "{name}: picture {n}");
+            }
+            games += 1;
+        }
+    }
+    eprintln!("{games} saved games rebuilt");
+    let current = game.join("current.his");
+    if current.exists() {
+        let data = std::fs::read(&current).unwrap();
+        let h = History::parse(&data).unwrap();
+        assert_eq!(h.to_bytes(), data);
+        check_history(&h, "current.his");
+        eprintln!("current.his: {} records", h.records.len());
+    }
+}
+
+/// Sequence numbers count up by one and every message keeps its speaker in
+/// brackets.
+fn check_history(h: &overflow_mainsystem::History, name: &str) {
+    use overflow_mainsystem::HistoryKind;
+    for (a, b) in h.records.iter().zip(&h.records[1..]) {
+        assert_eq!(a.sequence + 1, b.sequence, "{name}");
+    }
+    for r in &h.records {
+        if let HistoryKind::Message {
+            speaker, voices, ..
+        } = &r.kind
+        {
+            assert!(
+                speaker.is_empty() || (speaker.starts_with('【') && speaker.ends_with('】')),
+                "{name}: {speaker}"
+            );
+            assert!(voices[1].is_empty() || !voices[0].is_empty(), "{name}");
+        }
+    }
+}

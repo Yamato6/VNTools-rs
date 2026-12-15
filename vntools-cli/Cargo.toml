@@ -22,6 +22,7 @@ overflow-mainsystem.workspace = true
 topcat-tcd3.workspace = true
 clap.workspace = true
 png.workspace = true
+encoding_rs.workspace = true
 vntools-po.workspace = true
 
 [lints]

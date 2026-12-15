@@ -16,6 +16,6 @@ pub mod text;
 
 pub use graphic::{AnimPart, Bgd, Cgd, Chr, Cmap, Image, ImageError, Manp, SeqOp, Seqs};
 pub use pack::{Entry, Pack, PackError};
-pub use save::{Flags, History, Save, SaveError};
+pub use save::{Flags, History, HistoryKind, HistoryRecord, Save, SaveError, SavedHistory};
 pub use script::{Insn, Script, ScriptError};
 pub use text::{Role, TextEntry, Translation};
