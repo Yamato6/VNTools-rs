@@ -224,3 +224,69 @@ fn every_script_parses_and_round_trips() {
     assert_eq!(unnamed, ["? 729ka.scr:5705"]);
     assert_eq!(names.len(), 29, "{names:?}");
 }
+
+#[test]
+fn every_text_is_found_and_translates() {
+    use overflow_mainsystem::Script;
+    use overflow_mainsystem::text::{self, Role, Translation};
+
+    let Some(path) = pack_path("SCRIPT.cmp") else {
+        eprintln!("MAINSYSTEM_GAME_DIR not set, skipping SCRIPT.cmp");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let mut roles: BTreeMap<Role, usize> = BTreeMap::new();
+    let mut placeholders: BTreeMap<String, usize> = BTreeMap::new();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let script = Script::parse(&data).unwrap();
+
+        // Every string is pushed once, so keying translations by string
+        // index changes one place in the code.
+        let mut pushes = vec![0usize; script.strings.len()];
+        for i in 0..script.code.len() {
+            if let Some(id) = script.pushed_string(i) {
+                pushes[id as usize] += 1;
+            }
+        }
+        assert!(pushes.iter().all(|&n| n == 1), "{}: shared string", e.name);
+
+        let entries = text::analyze(&script);
+        for entry in &entries {
+            *roles.entry(entry.role).or_default() += 1;
+            for p in text::placeholders(&script.strings[entry.index as usize]) {
+                *placeholders.entry(p).or_default() += 1;
+            }
+            if entry.role == Role::Dialogue {
+                assert!(entry.message.is_some(), "{}:{}", e.name, entry.insn);
+            }
+        }
+
+        // Translate everything, rebuild the script and read it back.
+        let mut translation = Translation::new();
+        for entry in &entries {
+            let original = script.strings[entry.index as usize].clone();
+            let mut text = format!("T{}", entry.index);
+            for p in text::placeholders(&original) {
+                text.push_str(&p);
+            }
+            translation.insert(&e.name, entry.index, original, text);
+        }
+        let mut translated = script.clone();
+        let (progress, issues) = translation.apply(&e.name, &mut translated);
+        assert!(issues.is_empty(), "{}: {issues:?}", e.name);
+        assert_eq!(progress.translated, entries.len(), "{}", e.name);
+        let reread = Script::parse(&translated.to_bytes()).unwrap();
+        assert_eq!(reread, translated, "{}", e.name);
+        assert_eq!(text::analyze(&reread), entries, "{}", e.name);
+    }
+    // Every Setmes, chr_set name and Setsel option is a string constant.
+    // (87 219 three-argument and 727 four-argument chr_set; Setsel with 2,
+    // 3, 4 and 8 options.)
+    assert_eq!(roles[&Role::Dialogue], 113_884);
+    assert_eq!(roles[&Role::Speaker], 87_946);
+    assert_eq!(roles[&Role::Choice], 290);
+    assert_eq!(placeholders.get("*1"), Some(&239));
+    assert_eq!(placeholders.get("*2"), Some(&736));
+    assert_eq!(placeholders.len(), 2);
+}

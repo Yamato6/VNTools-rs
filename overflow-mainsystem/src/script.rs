@@ -271,13 +271,14 @@ impl Script {
             .unwrap_or_else(|| format!("system[{n}]"))
     }
 
-    /// For each instruction, the index of the instruction that pushed the
-    /// first argument of a `Call` (its command name), found by tracking
-    /// which instruction produced each stack slot. `None` for other
-    /// instructions or when the stack does not hold enough values.
-    pub fn call_heads(&self) -> Vec<Option<usize>> {
+    /// For each `Call`, the instructions that pushed its arguments, oldest
+    /// first (the first one pushed the command name). Found by following
+    /// the stack in code order; jumps are not followed, which the compiler's
+    /// output never needs (a call's arguments are pushed in one straight
+    /// run). `None` for other instructions.
+    pub fn call_args(&self) -> Vec<Option<Vec<usize>>> {
         let mut stack: Vec<usize> = Vec::new();
-        let mut heads = vec![None; self.code.len()];
+        let mut args = vec![None; self.code.len()];
         let pop = |stack: &mut Vec<usize>, n: usize| {
             let keep = stack.len().saturating_sub(n);
             stack.truncate(keep);
@@ -311,7 +312,7 @@ impl Script {
                 Insn::Call(n) | Insn::Call2(n) => {
                     let n = n as usize;
                     if matches!(insn, Insn::Call(_)) && n > 0 && stack.len() >= n {
-                        heads[i] = Some(stack[stack.len() - n]);
+                        args[i] = Some(stack[stack.len() - n..].to_vec());
                     }
                     pop(&mut stack, n);
                     stack.push(i);
@@ -320,7 +321,25 @@ impl Script {
                 Insn::Unknown(..) => {}
             }
         }
-        heads
+        args
+    }
+
+    /// For each `Call`, the instruction that pushed its first argument (the
+    /// command name); see [`Self::call_args`].
+    pub fn call_heads(&self) -> Vec<Option<usize>> {
+        self.call_args()
+            .into_iter()
+            .map(|a| a.and_then(|a| a.first().copied()))
+            .collect()
+    }
+
+    /// The string constant instruction `index` pushes, if it pushes one.
+    pub fn pushed_string(&self, index: usize) -> Option<u32> {
+        let [op, a, b] = *self.code.get(index)?;
+        match Insn::decode(op, a, b) {
+            Insn::PushStr(id) => Some(id),
+            _ => None,
+        }
     }
 
     /// The command name a `Call` at `index` invokes, when its first argument

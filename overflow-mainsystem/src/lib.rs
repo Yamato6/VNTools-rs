@@ -11,7 +11,9 @@ pub mod graphic;
 pub mod lz;
 pub mod pack;
 pub mod script;
+pub mod text;
 
 pub use graphic::{Bgd, Cgd, Chr, Image, ImageError, Manp};
 pub use pack::{Entry, Pack, PackError};
 pub use script::{Insn, Script, ScriptError};
+pub use text::{Role, TextEntry, Translation};

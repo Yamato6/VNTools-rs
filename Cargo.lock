@@ -239,6 +239,7 @@ name = "overflow-mainsystem"
 version = "0.1.0"
 dependencies = [
  "thiserror",
+ "vntools-po",
 ]
 
 [[package]]

@@ -174,5 +174,38 @@ stack): `chr_set`, `Setmes`, `Putmes` (about 113 880 each), `Fade`, `Ldbg`,
 compiler turned an undefined identifier into an array reference that pops
 the pushed "Ldchr".
 
-Open: what each command does (`scrth.dll`), the `system[]` slots, text
-export, saves (`SAVE\SYSTEM.BIN`, `.BIT`), the history file `CURRENT.HIS`.
+### Text
+
+Text is passed to commands as string constants, and the compiler gives
+every pushed string its own table entry (checked on all scripts), so
+`text.rs` keys a translation by script and string index and applies it by
+replacing that entry.
+
+| Command   | Arguments after the name           | Text                 |
+|-----------|------------------------------------|----------------------|
+| `chr_set` | face, [name, [mode]]               | name (`【久志】`)    |
+| `Setmes`  | text, [voice, [voice]]             | text                 |
+| `Setsel`  | text, target, [text, target ...]   | every text           |
+
+A `Setmes` follows `message N` (op 21), which numbers the message, and the
+last `chr_set`; a `chr_set` with no name makes the message narration. A
+typical line:
+
+```text
+push "chr_set" / push 1 / push "【麻由夏】" / call 3 / pop
+message 0
+push "Setmes" / push "ＯＫ。目を覚ましたから、解凍成功" / push "711fu_0000" / call 3 / pop
+push "Putmes" / call 1 / pop
+```
+
+The scripts show 113 884 messages, 87 946 speaker names and 290 options
+(202 120 strings). `func_Setmes` hands the text to `FUN_10008b00`, which
+replaces `*1` (239 uses) and `*2` (736) with names the engine keeps at
+`CScrTh+0x57ce` and `+0x57ea` (defaults from `PTR_DAT_1004177c` and
+`PTR_DAT_10041784`); then the text goes through the ANSI code page
+(Shift-JIS) and the engine wraps lines itself, so no script has a line
+break. `vtext*.scr` hold what look like writer's notes (`・91ma_endへ`) as
+messages; they are exported like the rest.
+
+Open: what each command does (`scrth.dll`), the `system[]` slots, saves
+(`SAVE\SYSTEM.BIN`, `.BIT`), the history file `CURRENT.HIS`.
