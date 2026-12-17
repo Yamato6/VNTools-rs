@@ -27,7 +27,7 @@ pub enum Command {
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
         every: u32,
     },
-    /// Write the sound track (PCM) as a WAV file.
+    /// Write the sound track (PCM or Microsoft ADPCM) as a 16-bit WAV file.
     Audio {
         /// Path to an .AVI file.
         movie: PathBuf,
@@ -72,10 +72,10 @@ fn info(path: &Path) -> Result<(), String> {
     match avi.audio() {
         Some(a) => {
             let bytes: u64 = a.chunks().iter().map(|c| u64::from(c.len)).sum();
-            let kind = if a.is_pcm() {
-                "PCM".to_string()
-            } else {
-                format!("format {:#06x}", a.format)
+            let kind = match a.format {
+                1 => "PCM".to_string(),
+                2 => "Microsoft ADPCM".to_string(),
+                other => format!("format {other:#06x}"),
             };
             println!(
                 "audio: {kind}, {} channel(s), {} Hz, {} bit, {bytes} bytes",
@@ -127,17 +127,8 @@ fn frames(path: &Path, output: &Path, every: usize) -> Result<(), String> {
 fn audio(path: &Path, output: &Path) -> Result<(), String> {
     let mut avi = open(path)?;
     let a = avi.audio().ok_or("the movie has no sound")?.clone();
-    if !a.is_pcm() || a.bits != 16 {
-        return Err(format!(
-            "only 16-bit PCM sound is supported (format {:#06x}, {} bit)",
-            a.format, a.bits
-        ));
-    }
     let data = avi.read_audio().map_err(|e| e.to_string())?;
-    let samples: Vec<i16> = data
-        .chunks_exact(2)
-        .map(|b| i16::from_le_bytes([b[0], b[1]]))
-        .collect();
+    let samples = a.decode(&data).map_err(|e| e.to_string())?;
     let out = fs::File::create(output).map_err(|e| format!("{}: {e}", output.display()))?;
     wav::write(
         &mut BufWriter::new(out),

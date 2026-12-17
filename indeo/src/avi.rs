@@ -9,6 +9,8 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use crate::adpcm::{AdpcmError, MsAdpcm};
+
 #[derive(Debug, thiserror::Error)]
 pub enum AviError {
     #[error(transparent)]
@@ -69,13 +71,24 @@ impl VideoStream {
 
 #[derive(Debug, Clone)]
 pub struct AudioStream {
-    /// `wFormatTag`: 1 is plain PCM.
+    /// `wFormatTag`: 1 is plain PCM, 2 Microsoft ADPCM.
     pub format: u16,
     pub channels: u16,
     pub sample_rate: u32,
     pub bits: u16,
     pub block_align: u16,
+    /// The format's extension: the `cbSize` bytes after `WAVEFORMATEX`.
+    pub extra: Vec<u8>,
     chunks: Vec<Chunk>,
+}
+
+/// Why a sound track cannot be turned into samples.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SoundError {
+    #[error("sound format {format:#06x} with {bits} bits is not supported")]
+    Unsupported { format: u16, bits: u16 },
+    #[error(transparent)]
+    Adpcm(#[from] AdpcmError),
 }
 
 impl AudioStream {
@@ -85,6 +98,19 @@ impl AudioStream {
 
     pub fn is_pcm(&self) -> bool {
         self.format == 1
+    }
+
+    /// Turns the track's bytes (from [`Avi::read_audio`]) into interleaved
+    /// 16-bit samples. Handles 16-bit PCM and Microsoft ADPCM.
+    pub fn decode(&self, data: &[u8]) -> Result<Vec<i16>, SoundError> {
+        match (self.format, self.bits) {
+            (1, 16) => Ok(data
+                .chunks_exact(2)
+                .map(|b| i16::from_le_bytes([b[0], b[1]]))
+                .collect()),
+            (2, 4) => Ok(MsAdpcm::new(self.channels, self.block_align, &self.extra)?.decode(data)?),
+            (format, bits) => Err(SoundError::Unsupported { format, bits }),
+        }
     }
 }
 
@@ -352,11 +378,22 @@ fn read_strl<R: Read + Seek>(reader: &mut R, start: u64, end: u64) -> Result<Str
                 sample_rate: u32_at(&strf, 4),
                 block_align: u16_at(&strf, 12),
                 bits: u16_at(&strf, 14),
+                extra: extension(&strf),
                 chunks: Vec::new(),
             })
         }
         _ => Stream::Other,
     })
+}
+
+/// The bytes after a `WAVEFORMATEX`'s `cbSize` (at 16), as many as it
+/// says and the chunk holds.
+fn extension(strf: &[u8]) -> Vec<u8> {
+    if strf.len() < 18 {
+        return Vec::new();
+    }
+    let size = usize::from(u16_at(strf, 16));
+    strf[18..strf.len().min(18 + size)].to_vec()
 }
 
 /// The stream number of a `##xx` chunk id.

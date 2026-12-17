@@ -6,7 +6,8 @@ or system libraries.
 
 | Format | Status |
 |---|---|
-| AVI (RIFF, OpenDML) | ✅ video frames, PCM sound |
+| AVI (RIFF, OpenDML) | ✅ video frames, sound chunks |
+| PCM, Microsoft ADPCM sound | ✅ to 16-bit samples (ADPCM bit-exact with FFmpeg on Imouto de Ikou's `OPEN.avi`) |
 | Indeo 5 key frames | ✅ decode (bit-exact with FFmpeg on Pure Mail's movies) |
 | Indeo 5 inter frames, scalable bands | ❌ not yet |
 
@@ -32,7 +33,8 @@ for i in 0..video.frame_count() {
     let frame = decoder.decode(&avi.read_video(i)?)?;
     let rgba = frame.to_rgba(); // or frame.y / frame.u / frame.v (4:1:0)
 }
-let pcm = avi.read_audio()?; // interleaved samples as stored
+let audio = avi.audio().unwrap().clone();
+let samples = audio.decode(&avi.read_audio()?)?; // interleaved i16
 ```
 
 ## Tables

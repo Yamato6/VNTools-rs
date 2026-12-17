@@ -1,5 +1,5 @@
-//! Video for the old games: an AVI (RIFF) reader and an Intel Indeo
-//! Video 5 (`IV50`) decoder.
+//! Video for the old games: an AVI (RIFF) reader, an Intel Indeo Video 5
+//! (`IV50`) decoder and a Microsoft ADPCM sound decoder.
 //!
 //! ```no_run
 //! use indeo::{Avi, Decoder};
@@ -17,11 +17,13 @@
 //!
 //! Format notes live in `FORMATS.md` next to this crate.
 
+pub mod adpcm;
 pub mod avi;
 mod bits;
 pub mod indeo5;
 mod tables;
 mod transform;
 
-pub use avi::{AudioStream, Avi, AviError, VideoStream};
+pub use adpcm::{AdpcmError, MsAdpcm};
+pub use avi::{AudioStream, Avi, AviError, SoundError, VideoStream};
 pub use indeo5::{DecodeError, Decoder, Frame};

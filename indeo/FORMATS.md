@@ -1,6 +1,6 @@
-# AVI and Indeo Video 5
+# AVI, Indeo Video 5 and Microsoft ADPCM
 
-Notes for the `indeo` crate. Everything here was checked on Pure Mail's
+Notes for the `indeo` crate. The video notes were checked on Pure Mail's
 opening movie (`MOVIE/PM01S_I5.AVI`, 320 × 240, and `MOVIE/PM01L_I5.AVI`,
 640 × 480): every frame of both decodes to exactly the same pixels as
 FFmpeg's decoder.
@@ -23,6 +23,36 @@ frame again".
 
 Pure Mail's movies: `IV50` video at 15 fps (1351 frames, 90 s) and 16-bit
 stereo PCM at 44 100 Hz, interleaved.
+
+Imouto de Ikou's `OPEN.avi`: `IV50` video, 640 × 480 at 12 fps (1102
+frames, 91.8 s), and Microsoft ADPCM sound (format 2), stereo at 44 100
+Hz in blocks of 2048 bytes. Frames 1, 2 and 1099..1101 are inter frames
+(types 3, 1, 3, 1, 3); every other frame is a key frame.
+
+## Microsoft ADPCM (format 2)
+
+`WAVEFORMATEX` is followed by `cbSize` (at 16) bytes of extension:
+`wSamplesPerBlock` (2036 in `OPEN.avi`), `wNumCoef` (7) and that many
+`(c1, c2)` predictor pairs, scaled by 256: (256, 0), (512, −256), (0, 0),
+(192, 64), (240, 0), (460, −208), (392, −232).
+
+The sound is a run of `nBlockAlign`-byte blocks; the last may be shorter.
+A block holds, for each channel in turn: the predictor index (byte), then
+the step, the newest sample and the oldest sample (`i16` each, one field
+for every channel before the next field). The oldest sample is output
+first, then the newest. Then the 4-bit codes follow, high nibble first,
+alternating between the channels. For a code `n` (signed):
+
+```
+sample = clamp((s1 × c1 + s2 × c2) / 256 + n × step)   // division toward zero
+s2 = s1; s1 = sample
+step = max(16, step × ADAPT[n as unsigned] / 256)
+ADAPT = 230 230 230 230 307 409 512 614 768 614 512 409 307 230 230 230
+```
+
+Dividing with a shift (rounding down) gives wrong samples from the first
+negative prediction on. Decoded this way, `OPEN.avi`'s 8 099 208 samples
+equal FFmpeg's (`adpcm_ms`).
 
 ## Indeo Video 5 (`IV50`)
 
@@ -192,4 +222,6 @@ The result is a signed value around 128: the pixel is
 ### Not supported yet
 
 Inter frames (motion compensation), scalable (multi-band) planes,
-transparency. Pure Mail does not use them.
+transparency. Pure Mail does not use them; Imouto de Ikou's `OPEN.avi`
+has five inter frames (see *AVI* above), so its frame 1 stops the
+decoder.
