@@ -52,3 +52,18 @@ INDEO_MOVIE="/path/to/PMAILDVD/MOVIE/PM01L_I5.AVI" cargo test --release -p indeo
 
 Without it, those tests are skipped. `tests/reference.rs` compares every
 frame with raw output from another decoder; see the file for how.
+
+## Fuzzing
+
+`fuzz/` has three targets: `avi` (the container, then a few frames and the
+sound), `video` (a sequence of packets through one decoder, so that inter
+frames meet a reference) and `audio` (Microsoft ADPCM). It needs nightly
+and `cargo-fuzz`, and it is not part of the workspace:
+
+```sh
+cd indeo/fuzz
+cargo +nightly fuzz run video -- -max_total_time=180 -max_len=262144
+```
+
+On Windows MSVC, the AddressSanitizer runtime (`clang_rt.asan_dynamic-x86_64.dll`,
+shipped with Visual Studio) must be on `PATH`.

@@ -69,6 +69,13 @@ fn check_size(width: u32, height: u32) -> Result<usize, ImageError> {
 fn from_bgr_bottom_up(width: u32, height: u32, bgr: &[u8]) -> Image {
     let w = width as usize;
     let mut rgba = Vec::with_capacity(w * height as usize * 4);
+    if w == 0 {
+        return Image {
+            width,
+            height,
+            rgba,
+        };
+    }
     for row in bgr.chunks_exact(w * 3).rev() {
         for p in row.chunks_exact(3) {
             rgba.extend_from_slice(&[p[2], p[1], p[0], 0xFF]);
@@ -841,6 +848,15 @@ mod tests {
         d.extend_from_slice(&[0, 0, 0]);
         let img = Bgd::decode(&d).unwrap();
         assert_eq!(img.rgba, [2, 2, 2, 255, 3, 3, 3, 255]);
+    }
+
+    #[test]
+    fn zero_width_is_an_empty_picture() {
+        let img = Bgd::decode(&header(&[0, 0, 5, 0])).unwrap();
+        assert!(img.rgba.is_empty());
+        let mut d = header(&[0, 0, 3, 0]);
+        d.extend_from_slice(&[0xFF]);
+        let _ = Cgd::decode(&d);
     }
 
     #[test]

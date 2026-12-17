@@ -133,6 +133,10 @@ impl MsAdpcm {
     }
 }
 
+/// Ceiling for the step. Real streams stay far below it; broken ones
+/// could otherwise grow it threefold per code until it overflows.
+const MAX_STEP: i32 = i32::MAX / 1024;
+
 #[derive(Debug, Clone, Copy, Default)]
 struct Channel {
     c1: i32,
@@ -146,11 +150,14 @@ impl Channel {
     fn next(&mut self, code: u8) -> i16 {
         let signed = i32::from(code as i8) << 28 >> 28;
         // Rounded toward zero: a shift would round negative values down.
-        let predicted = (self.s1 * self.c1 + self.s2 * self.c2) / 256;
-        let sample = (predicted + signed * self.step).clamp(i16::MIN.into(), i16::MAX.into());
+        let predicted = (i64::from(self.s1) * i64::from(self.c1)
+            + i64::from(self.s2) * i64::from(self.c2))
+            / 256;
+        let sample = (predicted + i64::from(signed) * i64::from(self.step))
+            .clamp(i16::MIN.into(), i16::MAX.into()) as i32;
         self.s2 = self.s1;
         self.s1 = sample;
-        self.step = ((self.step * ADAPT[usize::from(code)]) >> 8).max(16);
+        self.step = ((self.step * ADAPT[usize::from(code)]) >> 8).clamp(16, MAX_STEP);
         sample as i16
     }
 }
@@ -233,6 +240,20 @@ mod tests {
         }
         block.push(0x00);
         assert_eq!(a.decode(&block).unwrap(), [-2, -2, -1, 0]);
+    }
+
+    #[test]
+    fn steps_stay_in_range() {
+        // Code 8 triples the step every time; extreme samples and
+        // predictors must not overflow either.
+        let a = MsAdpcm::new(1, 207, &extra()).unwrap();
+        let mut block = vec![1u8];
+        for v in [i16::MAX, i16::MIN, i16::MIN] {
+            block.extend(v.to_le_bytes());
+        }
+        block.extend([0x88; 200]);
+        let out = a.decode(&block).unwrap();
+        assert_eq!(out.len(), 402);
     }
 
     #[test]
