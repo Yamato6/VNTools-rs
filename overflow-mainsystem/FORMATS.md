@@ -278,7 +278,157 @@ game; then the text goes through the ANSI code page
 break. `vtext*.scr` hold what look like writer's notes (`・91ma_endへ`) as
 messages; they are exported like the rest.
 
-Open: what each command does (`scrth.dll`), the `system[]` slots.
+### Commands
+
+`scrth.dll` keeps its commands in a table at `0x10041ca0`: (name, handler)
+pairs ended by a null name, registered by `FUN_1000e890`; there are 30, so
+`Scroll` and `Resetflag` exist but no script calls them.
+`re/ghidra/ScrthNameFunctions.java` names each handler `func_<command>`
+after the dll's own error strings (`ERROR(func_Setmes)`). For a call,
+`FUN_1000e960` copies the arguments after the name into three arrays of
+16: the type (`0x10060448`, 1 integer, 2 string), the integer
+(`0x10051a70`) and the string (`0x10058020 + 0x800 * i`, Shift-JIS). An
+argument left out has type 0, and the handlers use a default for it.
+Below, arguments count from 0 after the name. Defaults are in brackets.
+
+Commands that report a result write it to `system[n]` through
+`FUN_10005f20` (`set_system_value`), and the script reads it back with
+`push n / push system[0][+pop]`. Here is every slot the scripts use:
+
+| Slot      | Holds                                                         |
+|-----------|---------------------------------------------------------------|
+| 32        | the picked `Setsel` option, by position from 0 (not its number) |
+| 33        | the result of `Getflag` and `Getsysbit` (0 or 1)              |
+| 100..112, 200..211 | the scripts' own variables (written with `ref`)      |
+
+The screen is built twice. The current screen (`0x10052abc`) shows the
+background and the sprites. Commands that change the scene draw into the
+next screen (`0x10052ac0`), and a `Fade` brings it in. So a scene change
+reads `Ldbg` / `Ccc` / `Ldchr ...` / `Fade 4`. Sprites keep a stack of up
+to 8 (`+0x5720` count, `+0x5724` objects, `+0x8a4` x/y, `+0x8e4` character,
+`+0x4a4` file). A sprite's x of 0 is the centre, -200 the left and 200 the
+right. A missing picture falls back to `BGDATA/NOBG.BGD`,
+`EVDATA/BLACK.CGD` or `CHRDATA/STmayuka01ab.CHR`.
+
+| Command     | Arguments                     | Effect |
+|-------------|-------------------------------|--------|
+| `chr_set`   | character, [name], [mode]     | speaker of the next message (`0x10051a68`), name for the name plate. Mode 1 stops lip sync for this message |
+| `Setmes`    | text, [voice 1], [voice 2]    | prepares the message, plays nothing yet. Names are put in place (`*1`, `*2`), and the voice is loaded from `VDATA/<voice>.ogg` |
+| `Putmes`    | —                             | shows the prepared message and plays its voice. Waits for a click |
+| `Setsel`    | text, option, [text, option] … | choice of up to 16 lines; see below |
+| `Ldbg`      | name, [tint], [x], [y], [layer] | background `BGDATA/<name>.BGD`; see below |
+| `Ldchr`     | name, [character], [x], [y], [keep] | sprite `CHRDATA/<name>.CHR` at (x, y). Unless keep is 1, it replaces the sprite at x 0 |
+| `LLdchr`    | name, [character]             | sprite at x -200. A lone centre sprite moves to 200, and one already at -200 is replaced |
+| `RLdchr`    | name, [character]             | the same on the right: x 200, a centre sprite moves to -200 |
+| `Cch` / `Lch` / `Rch` | name, [character]   | replaces the sprite at x 0 / -200 / 200; the others stay |
+| `Ccc`       | [ignored]                     | empties the sprite stack; the current screen keeps them until the next `Fade` |
+| `Ldev`      | name, [picture], [x], [y], [layer] | event picture `EVDATA/<name>.CGD` (or its `_h` variant, which 39 pictures have, when the setting `+0x12dc→+4` is 1). It clears the sprites, sets flag 0x400 + picture, and starts the picture's mouth parts |
+| `Fade`      | type, [ms]                    | transition to the next screen; see below |
+| `Playbgm`   | mode, [loop], [intro], [ms out], [ms in] | music; see below |
+| `Playse`    | channel, mode, [file or ms]   | sound effects on channels 0..3 (`+0x1d34`). Mode 0 stops. Mode 1 plays `SEDATA/<file>.ogg` once, mode 2 loops it (bit in `+0x12ec`). Mode 3 fades out over ms [2000]. The scripts use modes 0 and 1 on channel 0 |
+| `Wait`      | ms                            | waits; a click ends it early (state 0x78) |
+| `Manpu`     | see below                     | manga symbols (`SYSDAT/<name>.MANP`) |
+| `EVScr`     | dx, dy, steps, ms             | scrolls the event pictures by (dx, dy) per step, one step every ms, until steps (state 0x127; skip jumps to the end) |
+| `Scroll`    | dx, dy, steps, ms             | the same for the backgrounds (state 0x122); unused |
+| `BgdXY`     | x, y, …                       | does nothing (`ret`) |
+| `Setflag` / `Resetflag` / `Getflag` | n  | flag n (< 0x11800) of the game: bit n of the region at 0x80 (`FUN_10007b00`, `FUN_10007a80`) |
+| `Setsysbit` | n, value                      | system bit n (< 0x400), region at 0 of the game buffer |
+| `Getsysbit` | n                             | reads it into `system[33]` |
+| `Setrcflag` | n                             | flag 0x400 + n, as `Ldev` does: the scene counts as seen for the recollection screen |
+| `Change`    | script                        | saves the current script's `.BIT`, runs `SCRIPT/<script>.scr` from its start and loads its `.BIT`. Text after a comma is appended to the path; no script does that |
+| `Movie`     | file                          | plays the video (`FUN_10027280`; `OPEN.avi`) until it ends or is skipped (state 0xfa) |
+| `Ending`    | [1], heroine                  | 1 sets bit 0 of `SYSTEM.BIN`. Then it plays the ending of heroine 0..10: `SYSDAT/<heroine>ED07.CGD` and `ED08.CGD`, 18.25 s each, then the staff roll (state 0x212) |
+
+`chr_set`'s character number picks the voice volume setting (capped at
+19), the lip-synced sprite (the one loaded with the same number) and the
+font of the message (`+0x12d8→+0x288 + 4 × character`, a face from the
+list at `0x10052b38`). The scripts use 0 久志 (the hero), 1 麻由夏, 2 冬乃, 3 春瑠,
+4 秋帆, 5 美織, 6 かづき, 7 母, 8 リコ, 9 エナ, 10 ニナ, 11 ユマ, 12 謙吾,
+13 純一, 14 郁子, 15 父, 17 きのみ, 18 narration (no name) and 19 for minor
+characters. `Ending`'s heroine numbers run 0 mayuka, 1 haruru, 2 akiho,
+3 fuyuno, 4 seika, 5 miori, 6 ikuko, 7 riko, 8 kazuki, 9 ena, 10 yuma.
+
+**Voices.** Voice ids follow the source lines: 31 742 messages
+have none, 24 964 one and 57 178 two (`n`, `n + 2`). Most of these name
+no file: `VDATA.cmp` holds 22 711 voices. The second id matters only for
+messages that name the hero (`*1`/`*2`). 468 of them have both files:
+voice 1 says the default name, and voice 2 is a take without it.
+`FUN_10009070` sets bit 1 of `+0x57bc` while the name's readings are still
+ひさし / よしずみ. With that bit set, `Setmes` plays voice 1. Without it,
+it plays voice 2 whenever the script gives one, even if the file is
+missing. This comes from reading the code and was not tried in the game.
+Bit 0 (given name still 久志) lets `Putmes` show the hero's name plate as
+a picture; otherwise it draws the typed name. A message plays no voice if
+that character's voice setting (`+0x12e0→+0xa0 + 4 × character`) is off.
+Name plates are pictures, picked by the speaker's place in a table of 64
+names at `0x10041788` (`【かづき】` … `【全員】`).
+
+**Message window.** The name plate sits at (30, 392). The text is 672
+pixels wide at (63, 454), 28 pixels high, in the character's font. While a voice plays, the
+music is lowered (`+0x12e0→+0x140`).
+
+**`Setsel`.** It saves to slot 99 first (`FUN_1000cd60`), unless
+`+0x5d44` says not to. Each option's text may hold up to 63 characters.
+The lines are centred, `(25 - longest) × 16` from the left, at y = 200 +
+64 × line. An option already picked in any game (`FUN_10007b80`, bit
+0x180 + option of the flags) is drawn in a second style. Clicking one
+sets that bit (`FUN_10007bc0`), records it in the history and writes its
+position to `system[32]`.
+
+**`Ldbg`.** Layer 0, the default, is the scene's background. Loading it
+keeps the old one for the transition (two per layer, `+0x570c` picks the
+current one). It also clears the sprites and the event picture. Layers 1
+to 4 draw over it. Tint 1 multiplies the sprites' colours by (1.0, 0.9,
+0.9) and tint 2 by (0.7, 0.7, 1.0) (`FUN_100188c0`). The scripts use 1
+with the evening backgrounds (`bg..b`) and 2 with the night ones (`..c`,
+`..d`). The tint is saved (`+0x12f0`) and lasts until the next `Ldbg`.
+
+**`Fade`.** ms defaults to a setting (`+0x12d4→+0x10`). While
+skipping it is 0, if `+0x12d4→+0x14` allows that.
+
+| Type | Transition |
+|------|------------|
+| 0    | clears the scene (background `BLACK`, no sprites, no event picture) and fades to black |
+| 1    | fades in from black |
+| 2, 3 | the same with white: 2 fades out, 3 fades in |
+| 4    | cross-fade to the next screen (8028 of the 9549 calls) |
+| 5    | drops every sprite with a cross-fade |
+| 6..34 | wipe through a mask, `BGDATA/0001.ALP` … `0030.ALP` in order with `0006` left out (type 11 is `0007`). A missing mask falls back to `0001` |
+
+**`Playbgm`.** There are two players (`+0x1da4`), and `+0x1e14` picks the
+current one. Mode 0 fades the music out over the second argument [1000 ms]
+(or stops it if fades are off). Mode 3 does the same, waits, then frees it.
+Mode 1 fades out the playing track over [ms out], switches players and
+starts `BGMDATA/<loop>.ogg`, fading in over [ms in]. When the third
+argument is a string, `BGMDATA/<intro>.ogg` plays once before the loop,
+and the two times move one place along. Mode 2 starts without fading. An
+integer in place of the loop picks `BGMxxI.ogg` / `BGMxxL.ogg` from a
+table at `0x100449f0`; no script does that. One call in the scripts passes
+a background name (`Playbgm 1, "bg01c", 0`), which plays nothing.
+
+**`Manpu`.** Up to 8 slots (`+0x58e0`) of `MANP` animations, drawn over
+the scene. A string first argument loads, an integer one is an order:
+
+```text
+Manpu name, mode, [slot], [seq], [x], [y]   load SYSDAT/<name>.MANP into slot, placed at (x, -y);
+                                            mode 1 then plays seq and waits for its end,
+                                            mode 2 also takes (n, m) pairs from the 7th argument on
+Manpu 3, slot, seq, x, y       start sequence seq at (x, -y)
+Manpu 4, slot, step            wait until the animation reaches step
+Manpu 5, slot                  wait for the end, then unload
+Manpu 0, slot                  stop and unload
+Manpu 2, slot, x, y, (n, m)…   move the slot and store (n, m) pairs
+```
+
+The scripts only use three, always on slot 0: `Manpu "mp03", 2` loads,
+`Manpu 3, 0, seq, x, y` starts, and `Manpu 5, 0` waits and unloads (136,
+136 and 135 times). Except for `Manpu 0`, nothing happens when the manga symbols
+setting (`+0x12dc→+8`) is off. The slots are saved with the game.
+
+**States.** Commands that take time set `CScrTh+0x44` (the old value is
+kept at `+0x48`), and the main loop (the state switch in `FUN_1000f4d0`) waits in
+that state until it ends: 0x78 `Wait`, 0xfa `Movie`, 0x122 `Scroll`,
+0x127 `EVScr`, 400 `Setsel`, 0x212 `Ending`.
 
 ## Saves (`SAVE\`, `scrth.dll`)
 
@@ -363,8 +513,8 @@ type 2, picked choice:
   at +0x14: the option text, then 16 zero bytes
 ```
 
-Voices are ids such as `pror1_0016`. Some lines play two voices
-(`pror1_0432` + `pror1_0434`). The speaker keeps its brackets
+Voices are ids such as `pror1_0016`; a record keeps both ids of a message
+that has two (`pror1_0432` + `pror1_0434`, see "Voices" under Commands). The speaker keeps its brackets
 (`【久志】`), and the text is stored after substitution (`*1` reads 吉住). The
 game's `current.his` (432 records) and the four saved histories rebuild
 byte for byte. `vntools ms save` prints them.
