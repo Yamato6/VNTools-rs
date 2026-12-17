@@ -213,10 +213,7 @@ fn save_info(path: &Path) -> Result<(), String> {
             .map(|n| encoding_rs::SHIFT_JIS.decode(ansi_field(n)).0.into_owned())
             .collect();
         println!("names {}", names.join(" "));
-        for (what, layer) in [
-            ("background", &save.backgrounds),
-            ("overlay", &save.overlays),
-        ] {
+        for (what, layer) in [("background", &save.backgrounds), ("event", &save.events)] {
             for (i, p) in layer.pictures.iter().enumerate() {
                 let mark = if i as u32 == layer.current { "*" } else { " " };
                 println!("{what} {mark}{i} {} at ({}, {})", p.name(), p.x, p.y);

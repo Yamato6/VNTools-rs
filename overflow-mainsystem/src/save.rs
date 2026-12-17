@@ -163,19 +163,21 @@ impl Default for Manpu {
     }
 }
 
-/// The flag buffer of `SYSTEM.BIN` and of each save: bit arrays, bit `n % 8`
-/// of byte `n / 8` of their region.
+/// The flag buffer of `SYSTEM.BIN` and of each save (0x2300 bytes): bit
+/// `n % 8` of byte `n / 8` of a region. Past the system bits it is one flag
+/// space, flag n at byte `0x80 + n / 8`; pictures and choices are flags with
+/// fixed numbers.
 ///
-/// | Bytes          | Bits                                    | On saving |
-/// |----------------|-----------------------------------------|-----------|
-/// | `0x000..0x080` | system bits 0..0x3FF (`Setsysbit`)      | ORed      |
-/// | `0x080..`      | flags (`Setflag`, `Getflag`, `Resetflag`) | kept    |
-/// | `0x100..0x180` | event pictures seen (`Ldev name n` and `Setrcflag n` set flag 0x400 + n) | ORed |
-/// | `0x180..0x280` | choice options picked, by `Setsel` number | ORed    |
-/// | `0x300..0x1300`| not traced                              | copied    |
+/// | Bytes            | Holds                                     | Flags           | Merge  |
+/// |------------------|-------------------------------------------|-----------------|--------|
+/// | `0x000..0x080`   | system bits 0..0x3FF (`Setsysbit`)        | —               | ORed   |
+/// | `0x080..0x100`   | script flags (`Setflag`, `Getflag`)       | 0..0x3FF        | none   |
+/// | `0x100..0x180`   | event pictures seen (`Ldev`, `Setrcflag`) | 0x400 + n       | ORed   |
+/// | `0x180..0x280`   | choice options picked, by `Setsel` number | 0x800 + n       | ORed   |
+/// | `0x280..0x2300`  | unused by the game                        | 0x1000..0x113FF | `0x300..0x1300` copied, the rest none |
 ///
-/// "On saving" is what `FUN_10009390` does to `SYSTEM.BIN` with a game's
-/// buffer: the persistent regions are merged in, the rest stays per game.
+/// "Merge" is what `FUN_10009390` does between a game's buffer and
+/// `SYSTEM.BIN`; see FORMATS.md.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Flags<'a>(pub &'a [u8]);
 
@@ -203,7 +205,7 @@ impl Flags<'_> {
 
     /// Whether choice option `n` (`Setsel`'s number) was ever picked.
     pub fn choice_seen(&self, n: u32) -> bool {
-        self.bit(0x180, n)
+        self.flag(0x800 + n)
     }
 
     /// The set bits of a region, as numbers.
@@ -249,16 +251,17 @@ pub struct Save {
     pub names: [[u8; NAME_SIZE]; 4],
     /// Background pictures (`+0x264`, `+100`; current `+0x570c`), at most 4.
     pub backgrounds: Layer,
-    /// Second picture list (`+0x484`, `+0x284`; current `+0x5764`), at most 4.
-    pub overlays: Layer,
+    /// Event pictures (`Ldev`: `+0x484`, `+0x284`; current `+0x5764`), at
+    /// most 4.
+    pub events: Layer,
     /// The eight `Manpu` slots (`.MANP` animations): position
     /// (`DAT_10056b38`), whether running (`DAT_10056b78`), sequence
     /// (`DAT_10056ba0`) and file (`DAT_10060048`).
     pub manpu: [Manpu; 8],
     /// Character sprites (`+0x8a4`, `+0x4a4`, `+0x8e4`), at most 8.
     pub sprites: Vec<Sprite>,
-    /// The running script's file (`+0x904`), and two more texts (`+0x984`,
-    /// `+0xa04`).
+    /// The running script's file (`+0x904`), and the music playing: the
+    /// intro (`+0x984`) and loop (`+0xa04`) files of `Playbgm`.
     pub texts: [[u8; TEXT_SIZE]; 3],
     /// Words `+0xa84` to `+0xa9c`.
     pub words: [u32; 7],
@@ -267,6 +270,7 @@ pub struct Save {
     pub word_ca4: u32,
     /// 0x100 bytes at `+0xca8`.
     pub block_ca8: [u8; 0x100],
+    /// `Ldbg`'s sprite tint (`+0x12f0`): 0 none, 1 evening, 2 night.
     pub word_12f0: u32,
     /// The flags ([`Flags`]), the same layout as `SYSTEM.BIN`.
     pub flags: Vec<u8>,
@@ -300,7 +304,7 @@ impl Save {
             Ok(Layer { current, pictures })
         };
         let backgrounds = layer(&mut r)?;
-        let overlays = layer(&mut r)?;
+        let events = layer(&mut r)?;
         let mut manpu: [Manpu; 8] = Default::default();
         for m in &mut manpu {
             m.x = r.i32()?;
@@ -363,7 +367,7 @@ impl Save {
             time,
             names,
             backgrounds,
-            overlays,
+            events,
             manpu,
             sprites,
             texts,
@@ -389,7 +393,7 @@ impl Save {
             out.extend_from_slice(n);
         }
         let u32 = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
-        for layer in [&self.backgrounds, &self.overlays] {
+        for layer in [&self.backgrounds, &self.events] {
             u32(&mut out, layer.pictures.len() as u32);
             u32(&mut out, layer.current);
             for p in &layer.pictures {
@@ -761,7 +765,7 @@ mod tests {
                     name: text("BGDATA/op01c.BGD"),
                 }],
             },
-            overlays: Layer::default(),
+            events: Layer::default(),
             manpu: Default::default(),
             sprites: vec![Sprite {
                 placed: Placed {

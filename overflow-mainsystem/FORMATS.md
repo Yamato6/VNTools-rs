@@ -449,19 +449,36 @@ them. Slot 99 is written along with a slot save (a copy of the latest).
 
 ### Flags
 
-Bit `n % 8` of byte `n / 8` of a region:
+The game buffer (`+0x56e8`) and the system buffer (`+0x56ec`, saved as
+`SYSTEM.BIN`) are both 0x2300 bytes. Bit `n % 8` of byte `n / 8` of a
+region. Apart from the system bits, the whole buffer is one flag space:
+flag n is bit n of the bytes from 0x80 (`FUN_10007a80` / `FUN_10007b00`).
+Pictures seen and choices picked are flags with fixed numbers.
 
-| Bytes            | Bits                                         | Into `SYSTEM.BIN` |
-|------------------|----------------------------------------------|-------------------|
-| `0x000..0x080`   | system bits 0..0x3FF (`Setsysbit`, `Getsysbit`) | ORed |
-| `0x080..`        | flags (`Setflag`, `Getflag`, `Resetflag`, up to 0x117FF) | kept per game |
-| `0x100..0x180`   | event pictures seen: `Ldev name n` and `Setrcflag n` set flag 0x400 + n | ORed |
-| `0x180..0x280`   | choice options picked, by `Setsel` option number (`FUN_10007bc0`) | ORed |
-| `0x300..0x1300`  | not traced                                   | copied |
+| Bytes            | Holds                                          | Flags          | Merge  | Game end |
+|------------------|------------------------------------------------|----------------|--------|----------|
+| `0x000..0x080`   | system bits 0..0x3FF (`Setsysbit`, `Getsysbit`) | —              | ORed   | kept |
+| `0x080..0x100`   | the scripts' flags (`Setflag`, `Getflag`, `Resetflag`; 102..180 used) | 0..0x3FF | none | cleared |
+| `0x100..0x180`   | event pictures seen: `Ldev name n` and `Setrcflag n` (n ≤ 930 used) | 0x400 + n | ORed | kept |
+| `0x180..0x280`   | choice options picked, by `Setsel` option number (`FUN_10007bc0`; ≤ 341 used) | 0x800 + n | ORed | kept |
+| `0x280..0x300`   | unused                                         | 0x1000..0x13FF | none   | cleared |
+| `0x300..0x1300`  | unused                                         | 0x1400..0x93FF | copied | kept |
+| `0x1300..0x2300` | unused                                         | 0x9400..0x113FF | none  | cleared |
 
-`FUN_10009390` merges a game's buffer into the system one when saving and
-loading. The recollection screen reads system bits 100..110, one per
-button (`FUN_10007ac0`).
+`FUN_10009390(to, from)` merges one buffer into the other. It ORs the
+rows marked ORed and copies `0x300..0x1300` whole, so the last copy
+wins. The system gets the game's bits when a game is saved, loaded or ended.
+The game gets the system's after loading a save and when a new game starts.
+When a game ends (back to the title, or after an ending), `FUN_10005f50`
+clears the game's rows marked "cleared".
+
+Nothing reads or writes `0x280..0x2300` apart from these copies: no code in
+`scrth.dll` does (the buffers belong to `CScrTh`, and no other module
+names `SYSTEM.BIN`), and the scripts' flags stay below 0x400. A script flag from
+0x1400 to 0x93FF would have been global, kept across games like the
+system bits. `Setflag` accepts flags up to 0x117FF, which reaches 0x80
+bytes past the end of the buffer. The recollection screen reads system
+bits 100..110, one per button (`FUN_10007ac0`).
 
 ### `SISGO<nn>.BIN`
 
@@ -472,12 +489,12 @@ u16[3]      date from _strdate: month, day, year; u16[3] time
 char[14]×4  given name (+0x57c0, *2), family name (+0x57ce, *1) and their
             readings (+0x57dc, +0x57ea), Shift-JIS: 久志 吉住 ひさし よしずみ
 u32 n, u32 current (+0x570c), n × (i32 x, i32 y, wchar[64] file)   backgrounds, n ≤ 4
-u32 n, u32 current (+0x5764), n × (same)                           second list, n ≤ 4
+u32 n, u32 current (+0x5764), n × (same)                           event pictures (Ldev), n ≤ 4
 8 × (i32 x, i32 y), u32[8] running, u32[8] sequence, 8 × wchar[64] file   Manpu slots
 u32 n, n × (i32 x, i32 y, wchar[64] file, u32 character)          sprites, n ≤ 8
-wchar[64]×3 the running script (+0x904), +0x984, +0xa04
+wchar[64]×3 the running script (+0x904), Playbgm's intro (+0x984) and loop (+0xa04)
 u32[7] +0xa84..+0xa9c, byte[0x100] +0xaa0, byte[0x100] +0xba0, u32 +0xca4,
-byte[0x100] +0xca8, u32 +0x12f0
+byte[0x100] +0xca8, u32 Ldbg's tint (+0x12f0)
 byte[0x2300] the flags; u32 +0x1304; u32 +0x1318
 u32 n, n × 8 bytes  the script machine's values (+0x1310); value 31's second word is the ip
 u32 n, n × (name bytes, 0, u32 value)   named values (std::map at +0x132c)
