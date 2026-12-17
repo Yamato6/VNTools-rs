@@ -8,8 +8,8 @@ or system libraries.
 |---|---|
 | AVI (RIFF, OpenDML) | ✅ video frames, sound chunks |
 | PCM, Microsoft ADPCM sound | ✅ to 16-bit samples (ADPCM bit-exact with FFmpeg on Imouto de Ikou's `OPEN.avi`) |
-| Indeo 5 key frames | ✅ decode (bit-exact with FFmpeg on Pure Mail's movies) |
-| Indeo 5 inter frames, scalable bands | ❌ not yet |
+| Indeo 5 key and inter frames | ✅ decode (bit-exact with FFmpeg on Pure Mail's movies and Imouto de Ikou's `OPEN.avi`) |
+| Indeo 5 scalable bands | ❌ not yet |
 
 Format details: [FORMATS.md](FORMATS.md).
 

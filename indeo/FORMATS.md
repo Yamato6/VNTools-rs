@@ -142,26 +142,45 @@ A correction swaps two symbols of the chosen map for this band only
 ### Tile
 
 ```
-empty           1   nothing coded: keep the previous picture
+empty           1   nothing coded: key frames keep the previous picture,
+                    inter frames the reference picture
 size            1 bit; if set 8 bits, 255 meaning 24 more; then align.
                     Bytes from the tile's first bit to its end.
 macroblock info, align
 blocks, align
 ```
 
-Macroblock info, per macroblock in raster order (key frames):
+Macroblock info, per macroblock in raster order:
 
 ```
 empty           1   must be 0 in key frames
-cbp             1 bit per block (4 blocks if mb ≠ block size, else 1)
-quantizer delta when deltas are present and not inherited, and the
-                macroblock has coded blocks (or frame flag 0x08 on the
-                first band): a macroblock-codebook symbol mapped
-                0, 1, 2, 3, 4 … → 0, +1, −1, +2, −2 …
+if not empty:
+  type          1   inter frames only, unless inherited: 0 intra, 1 inter
+  cbp           1 bit per block (4 blocks if mb ≠ block size, else 1)
+  quantizer delta   when deltas are present and not inherited, and the
+                    macroblock has coded blocks (or frame flag 0x08 on
+                    the first band)
+  motion vector     inter macroblocks, unless inherited: y, then x
+if empty:
+  quantizer delta   frame flag 0x08 on the first band, when deltas are
+                    present and not inherited
 ```
 
+The quantizer delta and both motion vector components are
+macroblock-codebook symbols mapped 0, 1, 2, 3, 4 … → 0, +1, −1, +2, −2 …
+A motion vector component is a difference from the last one coded in the
+tile (0 at its start); empty and intra macroblocks leave it as it is.
+
+An empty macroblock is inter with no coded blocks and a zero motion
+vector, unless its band inherits motion.
+
 Bands after the first take inherited values from the macroblock at the
-same index of the first band's tile, so their grids must match.
+same index of the first band's tile, so their grids must match. With
+band flag `0x02` the type and motion vector are inherited (an empty
+macroblock too); the vector is divided by the ratio of the macroblock
+sizes (16 → 4 in the chroma bands: a quarter), rounding away from zero:
+`(v + (v > 0) + s − 1) >> s` for a ratio of `2^s`. The inherited delta is
+the first band's after limiting it to its quantizer range (below).
 
 Blocks of a macroblock are top left, top right, bottom left, bottom
 right. Block *k* is coded when bit *k* of the cbp is set.
@@ -186,6 +205,11 @@ val = val × q + sign(val) × ((q ^ 1) − 1) / 2      when q > 1
 with the quantizer `clamp(global + delta, 0, 23)`, and base and scale
 picked for intra or inter blocks.
 
+An inter block's coefficients use the inter matrices and are added, after
+the inverse transform, to its prediction (see *Motion compensation*);
+the blocks of an inter macroblock that are not coded are the prediction
+alone.
+
 In intra blocks the DC coefficient is a difference: a running sum, reset
 at the start of each tile, gives the real value. A block that is not
 coded (in an intra macroblock) is filled with that running DC: every
@@ -201,6 +225,23 @@ butterflies plus two fixed "reflections" computed with shifts; see
 
 The result is a signed value around 128: the pixel is
 `clamp(value + 128, 0, 255)`.
+
+### Motion compensation
+
+Each block of an inter macroblock is predicted from the reference
+picture with the macroblock's motion vector. In a band with half-pixel
+motion (GOP band bit) the vector is in half pixels: `v >> 1` is the
+whole-pixel offset and `v & 1` says the position is halfway to the next
+pixel. The prediction is the reference value at the offset, or the
+average of the two (`(a + b) >> 1`) or four (`(a + b + c + d) >> 2`)
+values around a half position. These are the signed values around 128,
+not clamped pixels. The block must lie inside the band's buffer (its
+width and height rounded up to whole macroblocks).
+
+The reference picture is the last key or inter (type 1) frame. Type 3
+frames are predicted from it but do not replace it; type 2 frames, which
+use a second reference, belong to scalable streams and are not
+supported.
 
 ### Tables
 
@@ -221,7 +262,9 @@ The result is a signed value around 128: the pixel is
 
 ### Not supported yet
 
-Inter frames (motion compensation), scalable (multi-band) planes,
-transparency. Pure Mail does not use them; Imouto de Ikou's `OPEN.avi`
-has five inter frames (see *AVI* above), so its frame 1 stops the
-decoder.
+Scalable (multi-band) planes and their type 2 frames, transparency.
+Neither Pure Mail nor Imouto de Ikou uses them.
+
+Every frame of Pure Mail's two movies and of Imouto de Ikou's
+`OPEN.avi`, its five inter frames included, decodes identical to
+FFmpeg's `indeo5` decoder.

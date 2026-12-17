@@ -21,6 +21,7 @@ pub mod adpcm;
 pub mod avi;
 mod bits;
 pub mod indeo5;
+mod motion;
 mod tables;
 mod transform;
 

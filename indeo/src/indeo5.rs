@@ -7,12 +7,17 @@
 //! and put through an inverse slant transform. Pixels are kept as signed
 //! values around 128.
 //!
-//! Supported so far: key (intra) and repeated (null) frames of
-//! non-scalable streams, which is what the visual novel movies use. Inter
-//! frames and scalable (wavelet) streams return
+//! Inter frames predict each macroblock from the reference picture (the
+//! last key or inter frame) with a motion vector, then add the coded
+//! residual.
+//!
+//! Supported: key, inter and repeated (null) frames of non-scalable
+//! streams, which is what the visual novel movies use. Scalable (wavelet)
+//! streams and their frames with a second reference return
 //! [`DecodeError::Unsupported`].
 
 use crate::bits::Bits;
+use crate::motion;
 use crate::tables::{self, Quant};
 use crate::transform;
 
@@ -194,7 +199,13 @@ struct Mb {
     offs: usize,
     intra: bool,
     cbp: u32,
+    /// Quantizer delta, already limited so that the band quantizer plus
+    /// it stays in 0–23 (what the bands that inherit it see).
     q_delta: i32,
+    /// Motion vector of an inter macroblock, in half pixels when the band
+    /// has half-pixel motion, else in pixels.
+    mv_x: i32,
+    mv_y: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -209,6 +220,8 @@ struct Band {
     height: usize,
     pitch: usize,
     buf: Vec<i16>,
+    /// The picture that inter frames predict from.
+    reference: Vec<i16>,
     tiles: Vec<Tile>,
     quant: &'static Quant,
 }
@@ -245,6 +258,7 @@ impl Band {
             height,
             pitch,
             buf: vec![0; pitch * rows],
+            reference: vec![0; pitch * rows],
             tiles,
             quant,
         }
@@ -253,6 +267,12 @@ impl Band {
 
 /// Frame types of the picture header.
 const INTRA: u32 = 0;
+/// Predicted from the reference picture, then the new reference.
+const INTER: u32 = 1;
+/// Predicted from a second reference (scalable streams).
+const INTER_SCALABLE: u32 = 2;
+/// Predicted from the reference picture, which it leaves as it is.
+const INTER_NOREF: u32 = 3;
 const NULL: u32 = 4;
 
 /// Decodes the frames of one Indeo 5 stream, in order.
@@ -263,6 +283,8 @@ pub struct Decoder {
     planes: Vec<Vec<Band>>,
     frame: Frame,
     decoded: bool,
+    /// Whether the bands hold a reference picture for inter frames.
+    has_reference: bool,
 }
 
 impl Decoder {
@@ -280,7 +302,10 @@ impl Decoder {
             return Err(DecodeError::NotIndeo5);
         }
         let frame_type = b.read(3)?;
-        if frame_type > NULL {
+        if !matches!(
+            frame_type,
+            INTRA | INTER | INTER_SCALABLE | INTER_NOREF | NULL
+        ) {
             return Err(DecodeError::Invalid("unknown frame type"));
         }
         let _frame_num = b.read(8)?;
@@ -293,8 +318,12 @@ impl Decoder {
         if frame_type == NULL {
             return self.last();
         }
-        if frame_type != INTRA {
-            return Err(DecodeError::Unsupported("inter frames"));
+        if frame_type == INTER_SCALABLE {
+            return Err(DecodeError::Unsupported("frames with a second reference"));
+        }
+        let intra = frame_type == INTRA;
+        if !intra && !self.has_reference {
+            return Err(DecodeError::NoKeyFrame);
         }
 
         let flags = b.read(8)?;
@@ -313,9 +342,16 @@ impl Decoder {
 
         let frame = FrameInfo {
             flags,
-            intra: true,
+            intra,
             mb_huff,
+            first_mb_size: self.planes[0][0].conf.mb_size,
         };
+        if !intra {
+            // What a tile leaves out is the same as in the reference.
+            for band in self.planes.iter_mut().flatten() {
+                band.buf.copy_from_slice(&band.reference);
+            }
+        }
         let mut reference: Vec<Vec<Mb>> = Vec::new();
         for p in 0..self.planes.len() {
             for i in 0..self.planes[p].len() {
@@ -330,6 +366,13 @@ impl Decoder {
                         .collect();
                 }
             }
+        }
+        // Frames other than INTER_NOREF become the new reference.
+        if frame_type != INTER_NOREF {
+            for band in self.planes.iter_mut().flatten() {
+                band.reference.copy_from_slice(&band.buf);
+            }
+            self.has_reference = true;
         }
         self.output();
         self.decoded = true;
@@ -427,6 +470,7 @@ impl Decoder {
             self.setup(&config)?;
             self.config = Some(config);
             self.decoded = false;
+            self.has_reference = false;
         }
         Ok(())
     }
@@ -519,6 +563,9 @@ struct FrameInfo {
     flags: u32,
     intra: bool,
     mb_huff: Codebook,
+    /// Macroblock size of the first band, whose macroblocks the others
+    /// inherit from.
+    first_mb_size: usize,
 }
 
 fn skip_extension(b: &mut Bits) -> Result<()> {
@@ -669,7 +716,20 @@ fn read_mb_info(
     } else {
         1
     };
+    // Inherited motion vectors are scaled by the ratio of the macroblock
+    // sizes (the first band's are the largest).
+    let mv_shift = match reference {
+        Some(_) => frame
+            .first_mb_size
+            .trailing_zeros()
+            .saturating_sub(band.conf.mb_size.trailing_zeros()),
+        None => 0,
+    };
     let delta_always = ctx.first && frame.flags & 0x08 != 0;
+    let read_delta = ctx.qdelta_present && !ctx.inherit_qdelta;
+    // Motion vectors are coded as differences from the last one coded in
+    // the tile.
+    let (mut mv_x, mut mv_y) = (0, 0);
     for (k, mb) in band.tiles[t].mbs.iter_mut().enumerate() {
         let parent = reference.and_then(|r| r.get(k)).copied();
         if reference.is_some() && parent.is_none() {
@@ -677,41 +737,76 @@ fn read_mb_info(
                 "macroblocks not matching the first band",
             ));
         }
+        let inherit = parent.filter(|_| ctx.inherit_mv);
+        let mut q_delta = 0;
         if b.bit()? == 1 {
+            // Empty: no coefficients, predicted from the reference.
             if frame.intra {
                 return Err(DecodeError::Invalid("empty macroblock in a key frame"));
             }
-            return Err(DecodeError::Unsupported("inter macroblocks"));
-        }
-        mb.intra = match parent {
-            Some(p) if ctx.inherit_mv => p.intra,
-            _ if frame.intra => true,
-            _ => b.bit()? == 0,
-        };
-        mb.cbp = b.read(blocks)?;
-        mb.q_delta = 0;
-        if ctx.qdelta_present {
-            if ctx.inherit_qdelta {
-                if let Some(p) = parent {
-                    mb.q_delta = p.q_delta;
+            mb.cbp = 0;
+            mb.intra = false;
+            (mb.mv_x, mb.mv_y) = (0, 0);
+            if read_delta && delta_always {
+                q_delta = to_signed(frame.mb_huff.decode(b)?);
+            }
+            if let Some(p) = inherit {
+                mb.intra = p.intra;
+                (mb.mv_x, mb.mv_y) = (scale_mv(p.mv_x, mv_shift), scale_mv(p.mv_y, mv_shift));
+                if ctx.qdelta_present && ctx.inherit_qdelta {
+                    q_delta = p.q_delta;
                 }
-            } else if mb.cbp != 0 || delta_always {
-                mb.q_delta = to_signed(frame.mb_huff.decode(b)?);
+            }
+        } else {
+            mb.intra = match inherit {
+                Some(p) => p.intra,
+                None if frame.intra => true,
+                None => b.bit()? == 0,
+            };
+            mb.cbp = b.read(blocks)?;
+            if ctx.qdelta_present {
+                if ctx.inherit_qdelta {
+                    if let Some(p) = parent {
+                        q_delta = p.q_delta;
+                    }
+                } else if mb.cbp != 0 || delta_always {
+                    q_delta = to_signed(frame.mb_huff.decode(b)?);
+                }
+            }
+            (mb.mv_x, mb.mv_y) = (0, 0);
+            if !mb.intra {
+                if let Some(p) = inherit {
+                    (mb.mv_x, mb.mv_y) = (scale_mv(p.mv_x, mv_shift), scale_mv(p.mv_y, mv_shift));
+                } else {
+                    mv_y += to_signed(frame.mb_huff.decode(b)?);
+                    mv_x += to_signed(frame.mb_huff.decode(b)?);
+                    (mb.mv_x, mb.mv_y) = (mv_x, mv_y);
+                }
             }
         }
-        if !mb.intra {
-            return Err(DecodeError::Unsupported("inter macroblocks"));
-        }
+        mb.q_delta = (ctx.glob_quant + q_delta).clamp(0, 23) - ctx.glob_quant;
     }
     b.align();
     Ok(())
+}
+
+/// A motion vector of the first band for a band with macroblocks
+/// `1 << shift` times smaller, rounded away from zero.
+fn scale_mv(mv: i32, shift: u32) -> i32 {
+    if shift == 0 {
+        mv
+    } else {
+        (mv + i32::from(mv > 0) + shift as i32 - 1) >> shift
+    }
 }
 
 fn decode_blocks(b: &mut Bits, band: &mut Band, t: usize, ctx: &BandCtx) -> Result<()> {
     let blk = band.conf.blk_size;
     let blocks = if band.conf.mb_size != blk { 4 } else { 1 };
     let pitch = band.pitch;
+    let rows = band.buf.len() / pitch;
     let mut prev_dc = 0i32;
+    let mut residual = [0i16; 64];
     for k in 0..band.tiles[t].mbs.len() {
         let mb = band.tiles[t].mbs[k];
         let q = (ctx.glob_quant + mb.q_delta).clamp(0, 23) as usize;
@@ -721,6 +816,11 @@ fn decode_blocks(b: &mut Bits, band: &mut Band, t: usize, ctx: &BandCtx) -> Resu
             band.quant.inter_scale
         };
         let quant = u32::from(scale[q]);
+        let (dx, dy, half_x, half_y) = if band.conf.halfpel {
+            (mb.mv_x >> 1, mb.mv_y >> 1, mb.mv_x & 1, mb.mv_y & 1)
+        } else {
+            (mb.mv_x, mb.mv_y, 0, 0)
+        };
         let mut offs = mb.offs;
         let mut cbp = mb.cbp;
         for n in 0..blocks {
@@ -729,23 +829,60 @@ fn decode_blocks(b: &mut Bits, band: &mut Band, t: usize, ctx: &BandCtx) -> Resu
             } else if n == 2 {
                 offs = offs - blk + blk * pitch;
             }
-            let out = &mut band.buf[offs..];
-            if cbp & 1 == 1 {
+            let coded = cbp & 1 == 1;
+            cbp >>= 1;
+            if mb.intra {
+                let out = &mut band.buf[offs..];
+                if coded {
+                    decode_block(
+                        b,
+                        band.quant,
+                        blk,
+                        true,
+                        quant,
+                        &mut prev_dc,
+                        ctx,
+                        out,
+                        pitch,
+                    )?;
+                } else {
+                    transform::dc_only(prev_dc, out, pitch, blk);
+                }
+                continue;
+            }
+            if coded {
                 decode_block(
                     b,
                     band.quant,
                     blk,
-                    mb.intra,
+                    false,
                     quant,
                     &mut prev_dc,
                     ctx,
-                    out,
-                    pitch,
+                    &mut residual,
+                    blk,
                 )?;
-            } else if mb.intra {
-                transform::dc_only(prev_dc, out, pitch, blk);
+            } else {
+                residual = [0; 64];
             }
-            cbp >>= 1;
+            // Where the block comes from in the reference.
+            let x = (offs % pitch) as i32 + dx;
+            let y = (offs / pitch) as i32 + dy;
+            let fits = |at: i32, len: usize, extra: i32, end: usize| {
+                at >= 0 && at as usize + len + extra as usize <= end
+            };
+            if !fits(x, blk, half_x, pitch) || !fits(y, blk, half_y, rows) {
+                return Err(DecodeError::Invalid("motion vector out of the picture"));
+            }
+            let src = y as usize * pitch + x as usize;
+            motion::predict(
+                &band.reference[src..],
+                pitch,
+                (half_x == 1, half_y == 1),
+                &residual,
+                &mut band.buf[offs..],
+                blk,
+            );
         }
     }
     b.align();
@@ -855,6 +992,17 @@ mod tests {
             assert_eq!(book.decode(&mut b).unwrap(), *sym, "{bits:?}");
             assert_eq!(b.position(), bits.len());
         }
+    }
+
+    #[test]
+    fn scaled_motion_rounds_away_from_zero() {
+        // What ir50_32.dll's per-byte arithmetic gives for halves and
+        // quarters.
+        let half: Vec<i32> = (-4..=4).map(|v| scale_mv(v, 1)).collect();
+        assert_eq!(half, [-2, -2, -1, -1, 0, 1, 1, 2, 2]);
+        let quarter: Vec<i32> = (-6..=6).map(|v| scale_mv(v, 2)).collect();
+        assert_eq!(quarter, [-2, -1, -1, -1, -1, 0, 0, 0, 1, 1, 1, 1, 2]);
+        assert_eq!(scale_mv(-7, 0), -7);
     }
 
     #[test]
