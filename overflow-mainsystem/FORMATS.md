@@ -161,7 +161,8 @@ rest as `dst * (256 - 2a) / 256 + colour`, like `CHR`.
 
 The parts are mouths. When a voice starts, `scrth.dll` attaches it to the
 speaking character ("AttachVoiceAnimetion", `FUN_1001fda0`); each tick
-(`FUN_1001b070`) it reads the voice's level and shows frame 0 when the level
+(`FUN_1001b070`, called from `FUN_10009a70` once more than 0x7d ms have
+passed since the last) it reads the voice's level and shows frame 0 when the level
 is within ±0x40, otherwise the next step of the pattern at `DAT_10044a38`
 (`2 1 2 0 1 2 1 0 2 1 2 0 1 0 1 0`, 16 steps), through the interface
 `FUN_10001080` (character, variant, frame). In event pictures (239 parts in
@@ -337,7 +338,7 @@ right. A missing picture falls back to `BGDATA/NOBG.BGD`,
 | `Setrcflag` | n                             | flag 0x400 + n, as `Ldev` does: the scene counts as seen for the recollection screen |
 | `Change`    | script                        | saves the current script's `.BIT`, runs `SCRIPT/<script>.scr` from its start and loads its `.BIT`. Text after a comma is appended to the path; no script does that |
 | `Movie`     | file                          | plays the video (`FUN_10027280`; `OPEN.avi`) until it ends or is skipped (state 0xfa) |
-| `Ending`    | [1], heroine                  | 1 sets bit 0 of `SYSTEM.BIN`. Then it plays the ending of heroine 0..10: `SYSDAT/<heroine>ED07.CGD` and `ED08.CGD`, 18.25 s each, then the staff roll (state 0x212) |
+| `Ending`    | [1], heroine                  | 1 sets bit 0 of `SYSTEM.BIN`. Then it rolls the staff over heroine 0..10's ending pictures (state 0x212, see "Staff roll" below) |
 
 `chr_set`'s character number picks the voice volume setting (capped at
 19), the lip-synced sprite (the one loaded with the same number) and the
@@ -360,8 +361,9 @@ missing. This comes from reading the code and was not tried in the game.
 Bit 0 (given name still 久志) lets `Putmes` show the hero's name plate as
 a picture; otherwise it draws the typed name. A message plays no voice if
 that character's voice setting (`+0x12e0→+0xa0 + 4 × character`) is off.
-Name plates are pictures, picked by the speaker's place in a table of 64
-names at `0x10041788` (`【かづき】` … `【全員】`).
+Name plates are pictures, picked by the speaker's place in a table of 80
+names at `0x10041788` (`【かづき】` … `【電話の相手】`), eight to a row of
+`NAME.TEXB`; any other name is written as text.
 
 **Message window.** The name plate sits at (30, 392). The text is 672
 pixels wide at (63, 454), 28 pixels high, in the character's font. While a voice plays, the
@@ -414,8 +416,8 @@ Manpu name, mode, [slot], [seq], [x], [y]   load SYSDAT/<name>.MANP into slot, p
                                             mode 1 then plays seq and waits for its end,
                                             mode 2 also takes (n, m) pairs from the 7th argument on
 Manpu 3, slot, seq, x, y       start sequence seq at (x, -y)
-Manpu 4, slot, step            wait until the animation reaches step
-Manpu 5, slot                  wait for the end, then unload
+Manpu 4, slot, seq             at the next rest, change to sequence seq; waits for that rest
+Manpu 5, slot                  stop at the next rest and wait for it, then unload
 Manpu 0, slot                  stop and unload
 Manpu 2, slot, x, y, (n, m)…   move the slot and store (n, m) pairs
 ```
@@ -425,10 +427,75 @@ The scripts only use three, always on slot 0: `Manpu "mp03", 2` loads,
 136 and 135 times). Except for `Manpu 0`, nothing happens when the manga symbols
 setting (`+0x12dc→+8`) is off. The slots are saved with the game.
 
+A rest is a sequence's op 0x21: the animation holds there until it is
+told to go on, and an order waiting on the slot sees it as idle.
+
 **States.** Commands that take time set `CScrTh+0x44` (the old value is
 kept at `+0x48`), and the main loop (the state switch in `FUN_1000f4d0`) waits in
 that state until it ends: 0x78 `Wait`, 0xfa `Movie`, 0x122 `Scroll`,
 0x127 `EVScr`, 400 `Setsel`, 0x212 `Ending`.
+
+### Staff roll (state 0x212, `FUN_10002980`)
+
+`func_Ending` keeps the heroine at `+0x5d70`. The roll plays
+`BGMDATA/KOIYORI.ogg` and goes through two tables of `(wchar *file, u32
+ms)`: the heroine's pictures at `0x1003f3c8` (seven per heroine,
+`SYSDAT/<heroine>ED01.CGD` … `ED06.CGD` and a null) and the staff cards
+at `0x1003f6e0` (`SYSDAT/staff01.CHR` … `staff12.CHR`, then a null),
+all 18 250 ms. State 700 loads the next picture and card, 800 the next
+card alone, so a picture stays for two cards. Each step cross-fades over
+2000 ms (`+0x5d6c`, states 100 and 200) inside its 18 250 ms. After the
+last card, state 500 clears the sprites and shows `ED07` and `ED08` from
+the table at `0x1003f630` (`file, ms, file, ms` per heroine, 18 250 ms
+each), then holds the last for 4000 ms; state 0x5a fades to black in
+1000 ms, sets bit 1 of `SYSTEM.BIN` and goes to the logo (state 0x109).
+The player can end the roll at once (`FUN_10005f10`, `FUN_100256b0`: state 0x5a) only when bit 1 was
+already set as it started.
+
+### Title (states 0x109 on)
+
+The logo is `SYSDAT/overflow.BGD`, faded in from black over 1000 ms;
+`SYSDAT/0000.ogg` plays over it once bit 0 of `SYSTEM.BIN` (a heroine's
+ending seen) is set. It stays 3000 ms (a click ends the wait) and fades
+out. The cover, `maintitle.BGD`, fades in over 1000 ms and stays until a
+click, then cross-fades in 500 ms to `title.BGD` with the music `M01`.
+The menu's rows are cut from `menu.TEXB`, 372 × 39 each, plain from
+x = 372 and lit from x = 0, drawn at x = 214, y = 323 + 45 × row:
+はじめから, つづきから (always drawn, picked only when there is a save),
+おぷしょん, おたのしみ (only once bit 0 is set) and しゅうりょう, which
+moves up when おたのしみ is missing. おたのしみ opens a second menu: CG,
+sound, recollection and back.
+
+### Extras tables (`scrth.dll`)
+
+- **CG mode**, `0x1003c328`: eleven lists, one per heroine (秋帆, エナ,
+  冬乃, 春瑠, かづき, 麻由夏, 美織, リコ, 星夏, 郁子, ユマ), 215 pictures
+  in all. Each entry is the flag number n of the picture (seen when flag
+  0x400 + n is set), its `EVDATA` name and an optional variant (another
+  number and name).
+- **Sound mode**, `0x10041718`: 22 tracks (`M10` is there twice), titled
+  by the `SMMENU` pictures. They are all open once bit 0 is set.
+- **Recollection**, `0x1003fd90`: 16-byte records `(u32 flag, char
+  *script, u32 flag, char *script)`, 0x1e0 bytes per heroine in the order
+  麻由夏, 春瑠, 秋帆, 冬乃, 星夏, 美織, 郁子, リコ, かづき, エナ, ユマ,
+  ended by a null script: 29 scenes, opened by `Setrcflag n` (flag
+  0x400 + n). A scene's thumbnail is the k-th 160 × 120 cell of
+  `SYSDAT/LBSAMnn.TEXB` for heroine nn, k counting two cells for a record
+  with a second script (春瑠's first, which names the same scene twice).
+  冬乃 has four scenes and three cells. A scene plays as a game of its own
+  (`+0x5d44`), which ends at the scene's end.
+
+### Slips in the scripts
+
+The engine reads these as written:
+
+- `730mi`: the answer おやすみ on 7/30 sets `system[104]` (郁子's count)
+  to `system[103]` (美織's) plus one. `731mi` offers the choice that
+  leads to 郁子's ending only when `system[104]` is 5 or more.
+- `729ka` at 5704: `Ldchr` takes a variable `%かづき２部屋着１緊張[...]`
+  in place of a quoted name, so the call has no command name.
+- `801ena`: `Ldev "bg27"` names a background; `EVDATA/bg27.CGD` does not
+  exist, and `func_Ldev` falls back to `EVDATA/BLACK.CGD`.
 
 ## Saves (`SAVE\`, `scrth.dll`)
 
