@@ -55,6 +55,5 @@ when a step is done.
 
 ## Next
 
-- [ ] GrandCross games (ニャルプラス, マキフェス！, 俺妹プラス, 六花プラス): identify the engine, then follow the steps above
 - [ ] Port the remaining engines of the Python VNTools
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
