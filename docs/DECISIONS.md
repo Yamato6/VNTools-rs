@@ -1,0 +1,49 @@
+# Decisions
+
+Settled choices for VNTools-rs. New ones get the next number.
+
+**D1. No game data in the repository.** Packs, scripts, saves, movies, codec
+DLLs and anything else from a game stay out (`.gitignore`). Readers take the
+user's own copy; tests find it through an environment variable per engine
+(`ADV2_GAME_DIR`, `ADV3_GAME_DIR`, `LPP_GAME_DIR`, `TCD3_GAME_DIR`,
+`MAINSYSTEM_GAME_DIR`) and are skipped when it is not set.
+
+**D2. Fields come from the program, not from guesses.** A format is reversed
+from the game's own loaders (Ghidra), every member of every pack is decoded
+in tests, and `FORMATS.md` names the address each field was read from, or
+says that it is inferred. Fields guessed from the data alone were wrong in
+Pure Mail until the engine was read.
+
+**D3. Other tools are oracles only.** FFmpeg and other decoders are used to
+compare output (bit-exact where possible); their code is never copied.
+
+**D4. Writers round-trip.** Where a format can be written (packs, LZ, saves,
+history), the tests rebuild the original files byte for byte.
+
+**D5. Every reader is fuzzed** with `cargo fuzz` and returns errors instead
+of panicking. Corpora stay local (`fuzz/corpus`).
+
+**D6. Translations are gettext PO files**, exported per script by
+`vntools <engine> text export` and checked by `text check`. The key
+(`msgctxt`) is `<script stem>:<position>`, where the position is the
+engine's natural index (string pool index, hex offset or record offset);
+the `msgid` holds the original text so stale translations are detected.
+
+**D7. Translations are applied at load time by VNRevival**, never repacked
+into the game's own files, so they can use Unicode.
+
+**D8. VNRevival is the reference for what engine commands do.** When it
+learns more about a command, the names and notes here are updated to match.
+
+**D9. VNRevival depends on these crates by git commit.** A change it needs
+is pushed here first, then VNRevival's lock file is moved to that commit.
+
+**D10. One branch per engine** (`engine/<name>`), merged into `main` with a
+fast-forward when a step is done. CI (`fmt`, `clippy -D warnings`, tests on
+Linux, Windows and macOS) must pass before merging.
+
+**D11. Reverse-engineering helpers live in the repository**: Ghidra scripts
+in `re/ghidra/` (function names survive a lost Ghidra project) and census or
+mapping tools as `vntools` subcommands.
+
+**D12. Repository text is in English.**

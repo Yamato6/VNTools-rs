@@ -1,0 +1,60 @@
+# Roadmap
+
+Each engine goes through the same steps: packs, pictures, sound, scripts
+(parser and disassembler), text export for translation (PO), save files,
+fuzzing, and finally a backend in [VNRevival](https://github.com/Yamato6/VNRevival).
+The details of every format are in the crate's `FORMATS.md`.
+
+Engine work happens on a branch named `engine/<name>`, merged into `main`
+when a step is done.
+
+## Engines
+
+### Overflow's first engine — Large PonPon (`overflow-lpp`)
+- [x] Packs, pictures, sound, MIDI music, script VM and disassembler, command names
+- [x] Text export and check (PO), `MAINSYS.INI`, asset census, Ghidra name scripts
+- [x] Screens (title, gallery, map, staff roll, choices, log), save layout
+- [x] VNRevival backend (`vnr-lpp`, complete in 0.8.0)
+- [ ] Save file reader (layout is documented; VNRevival reads the global flags itself)
+- [ ] `.SMFD` filler routine
+- [ ] Which `ConfigNN` key each settings-dialog control writes
+- [ ] Window frame and text shadow; `b20` in save labels
+- [ ] Fuzz targets
+
+### OverflowADV2 — Pure Mail (`overflow-adv2`)
+- [x] Packs, LZSS, pictures, sound, animations, scripts, text export and translations
+- [x] VNRevival backend (`vnr-adv2`, complete in 0.7.0)
+- [ ] Fuzz targets
+
+### OverflowADV3 — Snow Radish Vacation (`overflow-adv3`)
+- [x] Packs, pictures, sprites, `.snw`, sound (22050 Hz), scripts, all 82 `sys` handlers
+- [x] Expressions, text export through library functions, translations, saves, fuzzing
+- [x] VNRevival backend (`vnr-adv3`, complete in 1.0.0)
+- [ ] Check expression values against the running game
+- [ ] Find the writer of flag slots 2, 7, 33 and 42–48 (needs a run)
+- [ ] Verify `PACK\SUB.DAT`, `SAVETM.SAV` and `savedata%02d.dat` on real files (not in this install)
+- [ ] Anchor rule for `.chd` `y`; the 6 `STHTK` and 1 `MAP_H` headers whose `x` is not the left edge
+
+### TOPCAT — 果てしなく青い、この空の下で…。[完全版] (`topcat-tcd3`)
+- [x] Packs (read and write), SPD pictures, Ogg, scripts, interpreter, UI set-up, text export
+- [x] Saves, opening movie (`mpeg1`), census, fuzzing
+- [x] VNRevival backend (`vnr-tcd3`, complete in 0.10.0)
+- [ ] Verify a real `SAVEnnn.DAT` slot (layout is from the program only)
+
+### Overflow MainSystem — 妹でいこう！ (`overflow-mainsystem`)
+- [x] `.CMP` packs (read and write), all picture formats, `.CMAP`, mouth animations, `.MANP`
+- [x] Scripts, disassembler, the 30 commands, text export, saves, flags, message history
+- [x] Opening movie (Indeo 5 inter frames, MS ADPCM), fuzzing, staff roll / title / extras tables
+- [x] VNRevival backend (`vnr-mainsystem`, complete in 1.1.0)
+- [ ] Setmes voice choice when the name reading changes (from the code; not tried in the game)
+
+### Movies
+- [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
+- [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet
+- [x] `mpeg1`: program streams, MPEG-1 video, Layer II sound
+
+## Next
+
+- [ ] GrandCross games (ニャルプラス, マキフェス！, 俺妹プラス, 六花プラス): identify the engine, then follow the steps above
+- [ ] Port the remaining engines of the Python VNTools
+- [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
