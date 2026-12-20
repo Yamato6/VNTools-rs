@@ -892,7 +892,8 @@ is `00 a8 cd 8c 0b 34 2e 09`, the start of `SCRIPT.DAT`.
 `InstallDIR` under `HKCU\Software\Overflow\PUREMAIL`, opens the 40
 `SAVE\SAVESY%02d.SAV` there (`ReadPmailSlotNames`, `0x419d20`) and copies
 the two 22-byte strings at `+0x04` and `+0x624` of the newest slot. It
-also writes `Software\Overflow\PMCHK`. `ReadLponSave` (`0x419780`) is
+also writes `Software\Overflow\PMCHK`, the key that unlocks the Pure
+Mail Checker's extra characters (see "Pleasure Box extras"). `ReadLponSave` (`0x419780`) is
 meant to do the same for Large PonPon, but its body is unreachable in
 this build.
 
@@ -905,3 +906,77 @@ all 66 read records name a script and a string entry that exist.
 `MOVIE\PM01L_I5.AVI` and `PM01S_I5.AVI` are AVI files with Indeo 5 video
 (FourCC `IV50`). The executable also knows `_I3` variants (Indeo 3). FFmpeg
 decodes both.
+
+Pleasure Box ships `movie\KN01L_I5.AVI` and `KN01S_I5.AVI` (Indeo 5) and
+`KN01S_I3.AVI` (Indeo 3, FourCC `IV32`), the same movie as `KN01S_I5.AVI`.
+`sys 35` plays the `L_I5` file. No Indeo 3 decoder is written: the Indeo 5
+copy covers it.
+
+## Pleasure Box extras ✅
+
+| Folder | Content |
+|---|---|
+| `OMAKE\bmp\*.LZ` | wallpapers, see "Extras: `OMAKE\bmp\*.LZ`" above |
+| `OMAKE\pmc\` | the Pure Mail Checker: `pmchk.exe` and 11 characters (`0001.pmc`–`0011.pmc`), below |
+| `OMAKE\SCR\マヨせーばー.scr` | a standalone screensaver (PE executable); not read |
+| `OMAKE\OMAKE.TXT` | the programmer's notes (Shift-JIS text) |
+| `nazenani\` | a web page (HTML and JPEG) about the game; nothing to decode |
+
+### Pure Mail Checker characters (`.pmc`) ✅
+
+`pmchk.exe` (version 1.1, April 2001) is a desktop mascot that checks a POP3
+mailbox, chimes the hour and runs an alarm clock and a timer. Each
+character is one `.pmc` file. Addresses are in `pmchk.exe`; the names are in
+`re/ghidra/PmchkNameFunctions.java`.
+
+**Loading.** `InitChecker` (`0x401a80`) loads character 0 from the resource
+`IDR_FILE1` (same format, built into the executable) and then lists the
+files `%04d.PMC` next to the executable, numbers 1 to 63. Numbers 1–10 are
+always offered. Number 11 and up are offered only if the value named after
+the number (`%04d`) under `HKCU\Software\Overflow\PMCHK` is not empty.
+`pleasure.exe` writes values with `%04d` names under that key, which is how
+the game unlocks `0011.pmc` (マヨ（地声）). `LoadCharacter` (`0x401f70`) loads
+the chosen character.
+
+**Packing.** A `u32` with the unpacked size, then a `DecodeLz` stream
+(`0x4052c0`, the same LZSS as the packs) that runs to the end of the file.
+
+**Unpacked layout:**
+
+| Offset | Size | Field |
+|---|---|---|
+| `0x000` | 16 | zero |
+| `0x010` | 256 | character name, Shift-JIS (`美紀`, `マヨ（地声）`) |
+| `0x110` | 8 | picture: `u32` offset, `u32` size |
+| `0x118` | 8 | mask: offset, size |
+| `0x120` | 80 × 264 | lines: text (256 bytes, Shift-JIS, may hold `\n` and `%d`), voice offset, voice size |
+| `0x53A0` | | picture, mask, then the voices in table order, up to the end |
+
+The picture is 360 × 460, uncompressed 24-bit `B, G, R`, bottom-up, drawn
+with `SetDIBitsToDevice` (`PaintCharacter`, `0x403620`). The mask is one
+byte per pixel, bottom-up. `BuildMaskRegion` (`0x402170`) makes the window
+shape from it, so any non-zero byte is opaque (the files use 0 and 255).
+
+`GetLine` (`0x4023b0`) copies the text of line *n*, and `PlayLineVoice`
+(`0x4053f0`) plays its voice, a complete RIFF WAVE file (PCM, 22050 Hz,
+16-bit mono), when the size is not 0. `GetLine` accepts *n* up to 80. That
+is one past the table, because slot 80 would overlap the picture. The lines:
+
+| Line | Use | Caller |
+|---|---|---|
+| 0 | quit prompt | `AskQuit` (`0x402400`) |
+| 1–17 | mail-check errors, shown after `ERROR` | `ShowErrorLine` (`0x403920`) |
+| 18 | check ended with an error | `ShowMailResult` (`0x402610`) |
+| 19 | no new mail | `ShowMailResult` |
+| 20 | new mail, `%d` = count | `ShowMailResult` |
+| 21–44 | hourly chime, `21 + hour` | window procedure (`0x402d86`) |
+| 45 | alarm clock, voice looped | window procedure |
+| 46 | timer, voice looped | window procedure (`0x402e92`) |
+| 47–79 | unused (zero) | |
+
+All 11 files use lines 0–46. Most characters voice 30 of them (lines 0 and
+18–46). リン voices 29, and both マヨ characters voice all 47. The blocks
+follow one another with no gaps. All 363 voices decode in FFmpeg, and
+`tests/pbox_game_data.rs` checks the layout. Implementation:
+`src/pmc.rs`. `vntools adv2 pmc *.pmc -o out` writes one folder per file
+with `picture.png` (the mask as alpha), `NN_<event>.wav` and `lines.txt`.

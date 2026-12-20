@@ -13,6 +13,7 @@ is covered by [`overflow-lpp`](../overflow-lpp/), which reuses this crate's
 | Scripts (`.obj`) | ✅ parse, disassemble, engine functions named (except the extras menu) |
 | Script text | ✅ export to PO for translation, check and apply translations |
 | Audio (`.adp4`, `.adps`) | ✅ decode, export to WAV |
+| Pleasure Box extras (`OMAKE\bmp\*.LZ`, Pure Mail Checker `.pmc`) | ✅ unpack, export to PNG and WAV |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -29,6 +30,7 @@ vntools adv2 disasm "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools adv2 disasm extracted/script/start.obj
 vntools adv2 text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools adv2 text check  "<game>/PACK/SCRIPT.DAT" po
+vntools adv2 pmc "<game>/OMAKE/pmc/"*.pmc --output pmc
 ```
 
 `extract` decompresses LZSS members; `--raw` writes them as stored.
@@ -41,6 +43,10 @@ listing per script (or writes `NAME.obj.txt` files with `--output`).
 Strings from the pool are shown inline, jump targets get `Lnnnn:`
 labels, and engine calls with a known purpose are named
 (`sys 0x01 message, 0`).
+
+`pmc` unpacks the Pure Mail Checker characters of Pleasure Box: one
+folder per file with `picture.png`, the voices (`NN_<event>.wav`) and
+`lines.txt`.
 
 `text export` writes the text shown to the player as PO files, one per
 script, for translation; `text check` checks a translated folder. See

@@ -57,7 +57,8 @@ when a step is done.
 - [x] Scripts: same bytecode, own engine function table (messages per window style, quiz, typing game)
 - [x] Text export (message variants, discarded lines, quiz and typing words)
 - [x] Save state: no slots; global flags, read and choice records, script stamp (`vntools adv2 save`)
-- [ ] Movies, minigames and extras
+- [x] Extras: Pure Mail Checker characters (`vntools adv2 pmc`); Indeo 3 movie skipped (same movie in Indeo 5)
+- [ ] Minigame screens (engine functions 54-58, 78, 93-9f)
 - [ ] Fuzz targets
 - [ ] VNRevival backend
 

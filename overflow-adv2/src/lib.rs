@@ -10,6 +10,7 @@ pub mod image;
 pub mod lzfile;
 pub mod lzss;
 pub mod pack;
+pub mod pmc;
 pub mod save;
 pub mod script;
 pub mod text;

@@ -8,7 +8,7 @@ use clap::Subcommand;
 use overflow_adv2::graphic::{self, Picture};
 use overflow_adv2::pack::Layout;
 use overflow_adv2::text::{self, Library, Translation};
-use overflow_adv2::{Entry, Image, Pack, PixelFormat, Script, audio, lzfile, script};
+use overflow_adv2::{Entry, Image, Pack, PixelFormat, Script, audio, lzfile, pmc, script};
 
 use crate::{safe_file_name, wav};
 
@@ -89,6 +89,17 @@ pub enum Command {
         #[arg(short, long)]
         pack: Option<PathBuf>,
     },
+    /// Unpack Pure Mail Checker characters (`OMAKE\pmc\*.pmc`, build 201
+    /// extras): a folder per file with the picture as PNG, the voices as WAV
+    /// and the lines in `lines.txt`.
+    Pmc {
+        /// `.pmc` files.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -155,6 +166,7 @@ pub fn run(command: Command) -> Result<(), String> {
         }) => text_export(&pack, &output, &lang, force),
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
         Command::Save { folder, pack } => save_info(&folder, pack.as_deref()),
+        Command::Pmc { files, output } => pmc_unpack(&files, &output),
     }
 }
 
@@ -471,6 +483,42 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
 
 pub(crate) fn percent(part: usize, whole: usize) -> usize {
     (part * 100).checked_div(whole).unwrap_or(0)
+}
+
+/// Unpacks each `.pmc` file into `output/<file stem>/`.
+fn pmc_unpack(files: &[PathBuf], output: &Path) -> Result<(), String> {
+    for path in files {
+        let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let character =
+            pmc::Character::read(&data).map_err(|e| format!("{}: {e}", path.display()))?;
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let dir = output.join(&stem);
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        write_png(&dir.join("picture.png"), &character.picture, None)
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        let mut listing = format!("name\t{}\n", character.name);
+        let mut voices = 0usize;
+        for line in &character.lines {
+            let label = format!("{:02}_{}", line.index, line.event().label());
+            if let Some(voice) = &line.voice {
+                let target = dir.join(format!("{label}.wav"));
+                fs::write(&target, voice).map_err(|e| format!("{}: {e}", target.display()))?;
+                voices += 1;
+            }
+            listing.push_str(&format!("{label}\t{}\n", line.text.replace('\n', "\\n")));
+        }
+        let target = dir.join("lines.txt");
+        fs::write(&target, listing).map_err(|e| format!("{}: {e}", target.display()))?;
+        println!(
+            "{stem}: {} ({} lines, {voices} voices)",
+            character.name,
+            character.lines.len()
+        );
+    }
+    Ok(())
 }
 
 /// Unpacks an `.LZ` file into `output`: converted when it holds an image or

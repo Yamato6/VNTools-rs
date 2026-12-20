@@ -150,6 +150,70 @@ fn pbox_omake_wallpapers_unpack() {
     }
 }
 
+/// The Pure Mail Checker characters in `OMAKE\pmc`: every file reads, its
+/// blocks follow the table back to back, and every line `pmchk.exe` uses
+/// (0–46) has a text.
+#[test]
+fn pbox_mail_checker_characters_read() {
+    use overflow_adv2::pmc::{self, Character, Event};
+
+    let Some(dir) = std::env::var_os("PBOX_GAME_DIR") else {
+        eprintln!("PBOX_GAME_DIR not set, skipping");
+        return;
+    };
+    let dir = PathBuf::from(dir).join("OMAKE").join("pmc");
+    let names = [
+        "美紀",
+        "綾華",
+        "藍",
+        "衣里",
+        "悠美",
+        "リン",
+        "碧（調教済み）",
+        "美紀(浴衣)",
+        "碧様",
+        "マヨ",
+        "マヨ（地声）",
+    ];
+    for (n, name) in names.iter().enumerate() {
+        let path = dir.join(format!("{:04}.pmc", n + 1));
+        let data = std::fs::read(&path).unwrap();
+        let unpacked = pmc::unpack(&data).unwrap();
+        let ch = Character::parse(&unpacked).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(ch.name, *name, "{}", path.display());
+        assert_eq!(ch.lines.len(), 47, "{}", path.display());
+        // Picture, mask, then each voice in table order, up to the end.
+        let pixels = (pmc::PICTURE_WIDTH * pmc::PICTURE_HEIGHT) as usize;
+        let mut end = pmc::HEADER_SIZE + pixels * 4;
+        for (index, line) in ch.lines.iter().enumerate() {
+            assert_eq!(line.index, index, "{}", path.display());
+            assert!(!line.text.is_empty(), "{}: line {index}", path.display());
+            assert!(
+                !matches!(line.event(), Event::Unused(_)),
+                "{}",
+                path.display()
+            );
+            if let Some(voice) = &line.voice {
+                assert_eq!(&voice[..4], b"RIFF", "{}: line {index}", path.display());
+                assert_eq!(&voice[8..12], b"WAVE", "{}: line {index}", path.display());
+                end += voice.len();
+            }
+        }
+        assert_eq!(end, unpacked.len(), "{}", path.display());
+        // The mask is 0 or 255 and leaves the corners out.
+        let alpha: Vec<u8> = ch
+            .picture
+            .pixels
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .copied()
+            .collect();
+        assert!(alpha.iter().all(|&a| a == 0 || a == 255));
+        assert_eq!(alpha[0], 0, "{}", path.display());
+    }
+}
+
 /// Every sound and voice member decodes: ADPCM (`.ADPS`, `.adp4`) with the
 /// Pure Mail decoders, MIDI music (`.midd`) as Standard MIDI Files.
 #[test]
