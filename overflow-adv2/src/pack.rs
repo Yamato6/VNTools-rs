@@ -39,10 +39,11 @@ const MAX_INDEX_SIZE: u32 = 64 << 20;
 const HEADER_COMPRESSED: usize = 2;
 
 /// The pack variant, which depends on the engine build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Layout {
     /// OverflowADV2 as shipped with Pure Mail: 12-byte trailer XORed with
     /// [`TRAILER_XOR`], 80-byte entries with 64-byte names.
+    #[default]
     Adv2,
     /// The older build 201 (Pleasure Box, `OF_ADV21.INI`): 8-byte trailer
     /// stored bitwise NOT, 32-byte entries with 16-byte names.

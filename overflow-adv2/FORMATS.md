@@ -686,6 +686,42 @@ In Pure Mail this gives 86 561 translatable strings in 382 scripts:
 40 001 dialogue, 519 choices, 8 392 chat lines, among others. The only
 non-ASCII strings left out are five `sys 15` notes.
 
+#### Build 201 (Pleasure Box)
+
+`text::Library::from_scripts_in` takes the pack's layout, and with
+`Layout::Adv201` the consumers change (`text::sys_argument_role_in`):
+
+| Consumer | Role |
+|---|---|
+| `text`, then `sys 01`, `e8`, `ea`, `ec`–`ef` (`b4`–`b6`) | dialogue |
+| `text`, then `sys 07` or `09` | choice |
+| `text`, then `sys 0a` | none: dropped, never shown |
+| `sys 50` | none (the quiz, not the clock) |
+| `sys 51` arguments 1–5 | quiz (question, then answers 1–4) |
+| `sys 91` argument 1 | typing (the word, with its `<漢字:かな>` ruby) |
+
+The others keep Pure Mail's roles. The engine limits a question to under
+80 bytes and an answer to under 24, and rejects a typing word without
+both kanji and ruby, so translations of those two roles must follow the
+same rules to work in the original engine.
+
+Shared functions (`pbox.obj`, `sub.obj`) found by the same trace:
+
+| `usr` | Parameters (0-based) | Role |
+|---|---|---|
+| 20 | 1 | history |
+| 54 | 1, 2, 3 | label |
+| 68 | 2, 3 | speaker |
+| 69 | 1 | label |
+| 85 | 1 | label (one of three rows on the screen) |
+| 88 | 0 | typing (a round with a single word; 1 is its voice) |
+
+Pleasure Box has 20 781 translatable strings in 73 scripts: 7 231
+dialogue, 6 692 speaker names, 4 580 quiz, 1 135 typing, 595 labels,
+258 history, 254 chapters, 21 dates, 15 choices
+(`tests/pbox_game_data.rs`). The 537 alternative lines dropped with
+`0a` are not exported.
+
 The voice of a message is the pool entry after its text (VNRevival reads
 it there). A translation keeps every index, so voices are unaffected.
 

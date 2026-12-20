@@ -382,7 +382,9 @@ fn disasm(inputs: &[PathBuf], output: Option<&Path>, loose: Layout) -> Result<()
 }
 
 /// Every script of a pack, as `(member name, script)`.
-fn read_scripts(path: &Path) -> Result<Vec<(String, Script)>, String> {
+/// The scripts of a pack, with the pack's layout (it decides the engine
+/// functions' text roles).
+fn read_scripts(path: &Path) -> Result<(Vec<(String, Script)>, Layout), String> {
     let mut pack = open(path)?;
     let entries = pack.entries().to_vec();
     let mut scripts = Vec::new();
@@ -399,12 +401,12 @@ fn read_scripts(path: &Path) -> Result<Vec<(String, Script)>, String> {
             path.display()
         ));
     }
-    Ok(scripts)
+    Ok((scripts, pack.layout()))
 }
 
 fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {
-    let scripts = read_scripts(pack)?;
-    let library = Library::from_scripts(scripts.iter().map(|(_, s)| s));
+    let (scripts, layout) = read_scripts(pack)?;
+    let library = Library::from_scripts_in(scripts.iter().map(|(_, s)| s), layout);
     let catalogs: Vec<(PathBuf, _)> = scripts
         .iter()
         .map(|(name, script)| {
@@ -416,8 +418,8 @@ fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<()
 }
 
 fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
-    let mut scripts = read_scripts(pack)?;
-    let library = Library::from_scripts(scripts.iter().map(|(_, s)| s));
+    let (mut scripts, layout) = read_scripts(pack)?;
+    let library = Library::from_scripts_in(scripts.iter().map(|(_, s)| s), layout);
     let (translation, mut issues) =
         Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     issues.extend(translation.unknown_scripts(scripts.iter().map(|(n, _)| n.as_str())));

@@ -21,6 +21,7 @@ use std::path::Path;
 
 use vntools_po::{Catalog, Message};
 
+use crate::pack::Layout;
 use crate::script::{Opcode, Operand, Script};
 
 /// How a string is shown to the player.
@@ -48,6 +49,11 @@ pub enum Role {
     Mail,
     /// A letter paragraph (`sys c2`).
     Letter,
+    /// A quiz question or one of its answers (build 201, `sys 51`).
+    Quiz,
+    /// A word of the typing game, with its reading as ruby `<漢字:かな>`
+    /// (build 201, `sys 91`).
+    Typing,
 }
 
 impl Role {
@@ -64,6 +70,8 @@ impl Role {
             Self::Chat => "chat",
             Self::Mail => "mail",
             Self::Letter => "letter",
+            Self::Quiz => "quiz",
+            Self::Typing => "typing",
         }
     }
 }
@@ -74,8 +82,8 @@ impl fmt::Display for Role {
     }
 }
 
-/// The text role of argument `arg` (0-based, oldest first) of engine
-/// function `number` (see `FORMATS.md`).
+/// The text role of argument `arg` (0-based, oldest first) of Pure Mail's
+/// engine function `number` (see `FORMATS.md`).
 pub fn sys_argument_role(number: u8, arg: usize) -> Option<Role> {
     Some(match (number, arg) {
         (0x04, 1) => Role::History,
@@ -91,10 +99,39 @@ pub fn sys_argument_role(number: u8, arg: usize) -> Option<Role> {
     })
 }
 
+/// [`sys_argument_role`] for the engine build that a pack [`Layout`]
+/// belongs to. Build 201 has no clock; it adds the quiz and typing tables.
+pub fn sys_argument_role_in(layout: Layout, number: u8, arg: usize) -> Option<Role> {
+    match (layout, number, arg) {
+        (Layout::Adv2, ..) => sys_argument_role(number, arg),
+        (Layout::Adv201, 0x50, _) => None,
+        // Question, then answers 1 to 4.
+        (Layout::Adv201, 0x51, 1..=5) => Some(Role::Quiz),
+        (Layout::Adv201, 0x91, 1) => Some(Role::Typing),
+        (Layout::Adv201, ..) => sys_argument_role(number, arg),
+    }
+}
+
+/// How the engine function `number` uses the text logged before it:
+/// shown with a role, dropped (`Some(None)`), or left alone (`None`).
+fn logged_text_role(layout: Layout, number: u8) -> Option<Option<Role>> {
+    Some(match (layout, number) {
+        (_, 0x01) => Some(Role::Dialogue),
+        (_, 0x07) => Some(Role::Choice),
+        (Layout::Adv201, 0xe8 | 0xea | 0xec..=0xef | 0xb4..=0xb6) => Some(Role::Dialogue),
+        (Layout::Adv201, 0x09) => Some(Role::Choice),
+        // Alternative spellings of the line just shown, never on screen.
+        (Layout::Adv201, 0x0a) => None,
+        _ => return None,
+    })
+}
+
 /// The functions scripts call with `usr`, and which of their parameters
 /// are shown as text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Library {
+    /// The engine build, which decides the engine functions' roles.
+    layout: Layout,
     /// Parameter count of each function.
     params: HashMap<u8, usize>,
     /// Text parameters of each function (0-based, oldest first).
@@ -105,11 +142,24 @@ impl Library {
     /// Builds the library from the scripts that export functions (in Pure
     /// Mail, only `pmail.obj`).
     pub fn from_scripts<'a>(scripts: impl IntoIterator<Item = &'a Script>) -> Self {
+        Self::from_scripts_in(scripts, Layout::Adv2)
+    }
+
+    /// [`Library::from_scripts`] for the engine build that a pack
+    /// [`Layout`] belongs to (in Pleasure Box, `pbox.obj` and `sub.obj`
+    /// export functions).
+    pub fn from_scripts_in<'a>(
+        scripts: impl IntoIterator<Item = &'a Script>,
+        layout: Layout,
+    ) -> Self {
         let scripts: Vec<&Script> = scripts
             .into_iter()
             .filter(|s| !s.functions.is_empty())
             .collect();
-        let mut library = Self::default();
+        let mut library = Self {
+            layout,
+            ..Self::default()
+        };
         for script in &scripts {
             for f in &script.functions {
                 library
@@ -133,6 +183,11 @@ impl Library {
                 return library;
             }
         }
+    }
+
+    /// The engine build the library was made for.
+    pub fn layout(&self) -> Layout {
+        self.layout
     }
 
     /// The text role of parameter `param` of function `function`.
@@ -262,7 +317,7 @@ fn trace(script: &Script, library: &Library) -> Trace {
                 // Arguments missing from the stack count from the left.
                 let first = argc - args.len();
                 for (i, &source) in args.iter().enumerate() {
-                    if let Some(role) = sys_argument_role(number, first + i) {
+                    if let Some(role) = sys_argument_role_in(library.layout, number, first + i) {
                         out.record(source, role, pc, speaker);
                     }
                 }
@@ -276,15 +331,14 @@ fn trace(script: &Script, library: &Library) -> Trace {
                         _ => None,
                     };
                 }
-                let shown = match number {
-                    0x01 => Some(Role::Dialogue),
-                    0x07 => Some(Role::Choice),
-                    _ => None,
-                };
-                if let Some(role) = shown {
-                    for source in log.drain(..) {
-                        out.record(source, role, pc, speaker);
+                match logged_text_role(library.layout, number) {
+                    Some(Some(role)) => {
+                        for source in log.drain(..) {
+                            out.record(source, role, pc, speaker);
+                        }
                     }
+                    Some(None) => log.clear(),
+                    None => {}
                 }
             }
             (Opcode::Usr, Operand::High(function)) => {
@@ -728,6 +782,67 @@ mod tests {
             ]
         );
         assert_eq!(entries[1].speaker, Some(0));
+    }
+
+    #[test]
+    fn uses_the_roles_of_build_201() {
+        let pool: [&[u8]; 9] = [
+            b"shown",    // 0 message_6
+            b"dropped",  // 1 discard_message
+            b"Q",        // 2 quiz question
+            b"A1",       // 3 answers
+            b"A2",       // 4
+            b"A3",       // 5
+            b"A4",       // 6
+            b"<k:kana>", // 7 typing word
+            b"12:00",    // 8 0x50: Pure Mail's clock
+        ];
+        let mut code = vec![
+            load_pool(0),
+            TEXT,
+            sys(0xef, 0),
+            load_pool(1),
+            TEXT,
+            sys(0x0a, 0),
+            load_number(1),
+            PUSH,
+        ];
+        for n in 2..=6 {
+            code.extend([load_pool(n), PUSH]);
+        }
+        code.extend([load_number(1), PUSH, sys(0x51, 7), pop(7)]);
+        code.extend([
+            load_number(1),
+            PUSH,
+            load_pool(7),
+            PUSH,
+            load_number(0),
+            PUSH,
+        ]);
+        code.extend([
+            sys(0x91, 3),
+            pop(3),
+            load_pool(8),
+            PUSH,
+            sys(0x50, 1),
+            pop(1),
+        ]);
+        let script = build(&pool, &[], &code);
+        let roles = |library: &Library| -> Vec<(u16, Role)> {
+            analyze(&script, library)
+                .iter()
+                .map(|e| (e.index, e.roles[0]))
+                .collect()
+        };
+
+        let library = Library::from_scripts_in([], Layout::Adv201);
+        let mut expected = vec![(0, Role::Dialogue)];
+        expected.extend((2..=6).map(|n| (n, Role::Quiz)));
+        expected.push((7, Role::Typing));
+        assert_eq!(roles(&library), expected);
+
+        // Pure Mail has none of these functions, only its clock.
+        assert_eq!(roles(&Library::default()), [(8, Role::Clock)]);
     }
 
     #[test]

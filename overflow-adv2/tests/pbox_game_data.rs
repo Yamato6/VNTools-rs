@@ -272,3 +272,92 @@ fn pbox_every_script_disassembles() {
     assert_eq!(total, 43, "{exporters:?}");
     assert_eq!(instructions, 179_142);
 }
+
+#[test]
+fn pbox_text_exports_and_applies() {
+    use std::collections::BTreeMap;
+
+    use overflow_adv2::script::Script;
+    use overflow_adv2::text::{self, Library, Role, Translation};
+
+    let Some(path) = pack_path("script.dat") else {
+        eprintln!("PBOX_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut scripts: Vec<(String, Script)> = entries
+        .iter()
+        .map(|e| {
+            (
+                e.name.clone(),
+                Script::parse(&pack.read(e).unwrap()).unwrap(),
+            )
+        })
+        .collect();
+    let library = Library::from_scripts_in(scripts.iter().map(|(_, s)| s), pack.layout());
+    assert_eq!(library.layout(), Layout::Adv201);
+    // The functions of pbox.obj and sub.obj that show a parameter as text.
+    // There is no clock: 0x50 is the quiz in this build.
+    use Role::*;
+    assert_eq!(
+        library.text_parameters(),
+        [
+            (20, 1, History),
+            (54, 1, Label),
+            (54, 2, Label),
+            (54, 3, Label),
+            (68, 2, Speaker),
+            (68, 3, Speaker),
+            (69, 1, Label),
+            (85, 1, Label),
+            (88, 0, Typing),
+        ]
+    );
+
+    // Export, write and read back every catalog, and "translate" every
+    // text by wrapping it, keeping its placeholders.
+    let mut translation = Translation::new();
+    let mut exported = 0usize;
+    let mut roles = BTreeMap::<Role, usize>::new();
+    for (name, script) in &scripts {
+        for entry in text::analyze(script, &library) {
+            for role in entry.roles {
+                *roles.entry(role).or_default() += 1;
+            }
+        }
+        let catalog = text::export(name, script, &library, "xx");
+        let mut catalog = vntools_po::Catalog::parse(&catalog.write()).unwrap();
+        for m in &mut catalog.messages {
+            assert!(!m.id.is_empty(), "{name}");
+            m.string = format!("<{}>", m.id);
+        }
+        exported += catalog.messages.len();
+        assert!(translation.add_catalog(name, &catalog).is_empty(), "{name}");
+    }
+    // The 537 lines dropped with 0x0a are not among them.
+    assert_eq!(exported, 20_781);
+    assert_eq!(
+        roles.into_iter().collect::<Vec<_>>(),
+        [
+            (Dialogue, 7_231),
+            (Choice, 15),
+            (Speaker, 6_692),
+            (History, 258),
+            (Date, 21),
+            (Chapter, 254),
+            (Label, 595),
+            (Quiz, 4_580),
+            (Typing, 1_135),
+        ]
+    );
+
+    let mut applied = 0usize;
+    for (name, script) in &mut scripts {
+        let (progress, issues) = translation.apply(name, script, &library);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(progress.translated, progress.total, "{name}");
+        applied += progress.translated;
+    }
+    assert_eq!(applied, exported);
+}
