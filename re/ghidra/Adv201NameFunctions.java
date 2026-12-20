@@ -1,7 +1,8 @@
 // Names the functions of Pleasure Box's pleasure.exe (OverflowADV2 build
 // 201, 2001) that overflow-adv2/FORMATS.md refers to in "Build 201 packs",
 // the graphics section "Build 201 (Pleasure Box)" and the script section
-// "Engine functions of build 201".
+// "Engine functions of build 201", and the save state section "Build 201
+// save state".
 // Keeping the names here means a lost Ghidra project can be named again in
 // one run.
 //
@@ -38,13 +39,33 @@ public class Adv201NameFunctions extends GhidraScript {
         {0x401850L, "SanmSceneCommand"},
         {0x401950L, "LoadSanmScene"},
         {0x402240L, "UpdateSanmScene"},
+        {0x4037f0L, "SetFlagReader"},
+        {0x403800L, "SetFlagWriter"},
         {0x403bf0L, "RegisterSysFunction"},
+        {0x4044b0L, "GetVariable"},
+        {0x404500L, "SetVariable"},
+        {0x404d90L, "SaveReadRecords"},
+        {0x404db0L, "SaveSwitchRecords"},
+        {0x404e10L, "LoadReadRecords"},
+        {0x404eb0L, "LoadSwitchRecords"},
+        {0x404ff0L, "AddSwitchRecord"},
+        {0x405140L, "HasSwitchRecord"},
+        {0x4051a0L, "PushTraceRecord"},
+        {0x4061d0L, "AddReadRecord"},
+        {0x406250L, "HasReadRecord"},
         {0x4067e0L, "PlayBgm"},
         {0x40af10L, "AddTypingWord"},
         {0x40b060L, "ClearTypingWords"},
         {0x40b070L, "ResetTypingWords"},
         {0x40b0a0L, "TypingRound"},
         {0x4139d0L, "BlitBgr800"},
+        {0x417080L, "LoadFlags"},
+        {0x4170e0L, "SaveFlags"},
+        {0x417180L, "SetFlag"},
+        {0x4171a0L, "GetFlag"},
+        {0x419780L, "ReadLponSave"},
+        {0x419be0L, "ReadPmailSave"},
+        {0x419d20L, "ReadPmailSlotNames"},
         {0x41a590L, "LoadPackIndex"},
         {0x41a730L, "LoadGameFile"},
         {0x41a910L, "GameFileExists"},
@@ -60,6 +81,7 @@ public class Adv201NameFunctions extends GhidraScript {
         {0x4207c0L, "DecodeChrLevels"},
         {0x420990L, "DecodeChrMmx"},
         {0x4243d0L, "SetMessageWindowStyle"},
+        {0x424d80L, "CheckReadMessage"},
         {0x4281a0L, "PlayMidiBgm"},
         {0x42a730L, "StartMenu"},
         {0x42b640L, "PlayWaveBgm"},
@@ -93,6 +115,7 @@ public class Adv201NameFunctions extends GhidraScript {
         {0x431de0L, "SysDiscardMessage"},
         {0x431e00L, "ShowMessage"},
         {0x432430L, "SysChoice1"},
+        {0x432560L, "RunChoiceMenu"},
         {0x433100L, "SysLabel"},
         {0x433900L, "SysClearScene"},
         {0x434200L, "SysWaitMusic"},
@@ -100,6 +123,7 @@ public class Adv201NameFunctions extends GhidraScript {
         {0x435e00L, "ClearQuizQuestions"},
         {0x435e10L, "ResetQuizQuestions"},
         {0x436310L, "QuizRound"},
+        {0x438050L, "DataSaveDialog"},
         {0x43db10L, "CategoryMenu"},
     };
 

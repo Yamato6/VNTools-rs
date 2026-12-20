@@ -361,3 +361,70 @@ fn pbox_text_exports_and_applies() {
     }
     assert_eq!(applied, exported);
 }
+
+/// The global save state in `SAVE\` (written by the game when it runs; an
+/// install that was never started has none). Every file must read and write
+/// back byte for byte, every record must name a script and a string entry
+/// of `SCRIPT.DAT`, and the stamp must match the script pack.
+#[test]
+fn pbox_save_state_reads_and_round_trips() {
+    use std::collections::HashMap;
+
+    use overflow_adv2::save::{self, Flags};
+    use overflow_adv2::script::Script;
+
+    let Some(path) = pack_path("script.dat") else {
+        eprintln!("PBOX_GAME_DIR not set, skipping");
+        return;
+    };
+    let folder = PathBuf::from(std::env::var_os("PBOX_GAME_DIR").unwrap()).join("SAVE");
+    let read = |name: &str| std::fs::read(folder.join(name)).ok();
+
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let pools: HashMap<u16, usize> = entries
+        .iter()
+        .map(|e| {
+            let s = Script::parse(&pack.read(e).unwrap()).unwrap();
+            (s.id, s.pool.len())
+        })
+        .collect();
+    let known = |script: u16, string: u16| {
+        pools
+            .get(&script)
+            .is_some_and(|&len| usize::from(string) < len)
+    };
+
+    if let Some(stamp) = read("SAVETM99.SAV") {
+        assert_eq!(stamp.len(), save::STAMP_LEN);
+        let head = std::fs::read(&path).unwrap();
+        assert_eq!(stamp, head[..save::STAMP_LEN], "stamp is the pack's start");
+        assert!(save::stamp_matches(&stamp, &head));
+        assert_eq!(save::patch_level(&stamp), None);
+    }
+    if let Some(data) = read("SAVEFL99.SAV") {
+        assert_eq!(data.len(), save::FLAG_BLOCK);
+        let flags = Flags::parse(&data).unwrap();
+        assert_eq!(flags.to_bytes(), data);
+        // `InitGamePaths` sets this slot at every startup.
+        assert_eq!(flags.get(save::SCENE_BASE), Some(1));
+    }
+    if let Some(data) = read("SAVERD99.SAV") {
+        let records = save::parse_read(&data).unwrap();
+        assert_eq!(save::write_read(&records), data);
+        for r in &records {
+            assert!(known(r.script, r.string), "{r:?}");
+        }
+        let mut keys: Vec<_> = records.iter().map(|r| (r.script, r.string)).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), records.len(), "records are unique");
+    }
+    if let Some(data) = read("SAVESW99.SAV") {
+        let records = save::parse_switch(&data).unwrap();
+        assert_eq!(save::write_switch(&records), data);
+        for r in &records {
+            assert!(known(r.script, r.string), "{r:?}");
+        }
+    }
+}

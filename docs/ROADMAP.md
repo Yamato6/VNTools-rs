@@ -56,7 +56,8 @@ when a step is done.
 - [x] Sound (22050 Hz; Pure Mail ADPCM decoders) and MIDI music (`.midd` = Standard MIDI Files)
 - [x] Scripts: same bytecode, own engine function table (messages per window style, quiz, typing game)
 - [x] Text export (message variants, discarded lines, quiz and typing words)
-- [ ] Saves, movies, minigames and extras
+- [x] Save state: no slots; global flags, read and choice records, script stamp (`vntools adv2 save`)
+- [ ] Movies, minigames and extras
 - [ ] Fuzz targets
 - [ ] VNRevival backend
 

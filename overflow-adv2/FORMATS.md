@@ -832,6 +832,74 @@ longer. `check_midd` checks the chunk structure; `vntools adv2 extract
 rate. `vntools adv2 convert` takes the rate with `--rate` (default
 44 100).
 
+## Build 201 save state ✅ (Pleasure Box)
+
+Pleasure Box has no save slots. The engine keeps one global state in
+`SAVE\` and writes it back at the start of the engine functions `54`,
+`96` and `d5` (`title_menu`; all three then store a result in a variable)
+and after the `IDD_DATASAVE` dialog (`DataSaveDialog`, `0x438050`;
+`0x438100` also saves). `InitGamePaths`
+(`0x41b3c0`) builds the paths. `overflow_adv2::save` reads and writes all
+four files, and `vntools adv2 save <SAVE folder> --pack SCRIPT.DAT` shows
+them.
+
+| File | Engine buffer | Load / save | Content |
+|---|---|---|---|
+| `SAVEFL99.SAV` | `0x9d7158`, 0x4000 bytes | `LoadFlags` `0x417080` / `SaveFlags` `0x4170e0` | 4096 `u32` slots |
+| `SAVERD99.SAV` | heap, count `0x4e0d14` | `LoadReadRecords` `0x404e10` / `SaveReadRecords` `0x404d90` | 5-byte records, count × 5 |
+| `SAVESW99.SAV` | `0x4e0d1c`, count `0x4e2874` | `LoadSwitchRecords` `0x404eb0` / `SaveSwitchRecords` `0x404db0` | 7-byte records, count × 7 |
+| `SAVETM99.SAV` | — | `InitGamePaths` | 8-byte script stamp |
+
+**Flags.** `SetFlag` (`0x417180`) and `GetFlag` (`0x4171a0`) hold slots
+0–0xFFF. The script reaches them as variables of class 5: `GetVariable`
+(`0x4044b0`) and `SetVariable` (`0x404500`) send `0x5nnn` to slot `nnn`,
+and `SetVariable` keeps the low 16 bits. `GetFlag` answers slots
+0x00–0x23 and 0x25 from the engine's own state (settings, the time of day,
+installed games), so those stored values are never read. Slot 0x24 is
+stored; `LoadFlags` resets it to 0. `InitGamePaths` sets slot 0xC00 to 1
+at every startup (Pure Mail's `unlock_scene` uses `0xC00 + n`; no build
+201 script calls it). The other slots belong to the scripts: `start.obj`
+uses 0x24 and 0x191 to show two introductions only once.
+
+**Read records.** `AddReadRecord` (`0x4061d0`) appends `u16` script id,
+`u16` string table entry, for every message shown (`ShowMessage`, the
+mail and chat functions `a0`, `a2`, `b0`, `c0`), every label passed
+(`sys 04`) and every choice picked. It skips a pair already present
+(`HasReadRecord`, `0x406250`); the fifth byte is never written. When the
+table is full the count starts again from 0. `CheckReadMessage`
+(`0x424d80`) stops skipping at a message that has no record. The script id
+is bytes 0–1 of the script's header: `0x0652` is `pm0831g.obj`, `0x0672`
+is `start.obj`.
+
+**Switch records.** `AddSwitchRecord` (`0x404ff0`), called by the choice
+menu (`RunChoiceMenu`, `0x432560`) with flag 1, appends `u16` script id,
+`u16` string entry of the option, `u8` flag, and `u16` length of the trace
+list at that moment (`PushTraceRecord`, `0x4051a0`; 5-byte records, not
+saved). Duplicates are skipped (`HasSwitchRecord`, `0x405140`) and the
+list holds 1000 records. The choice menu marks options that already have
+one.
+
+**Stamp.** At startup the engine reads the first 8 bytes of
+`PACK\SCRIPT.DAT`, then of `PACK\SUB.DAT` if that exists, and compares
+the first byte with the first byte of `SAVETM99.SAV`. When they differ it
+deletes `SAVESW99`, `SAVERD99`, `SAVETM99` and every
+`SAVE<kind><nn>.SAV` (kinds `DB SY SC FM ML CT PS BK IF`, nn 00–99),
+keeps `SAVEFL99`, and writes the new stamp. A first byte other than 0 is
+a patch level (`'0' + n`), shown in the title as `[n]`. The shipped stamp
+is `00 a8 cd 8c 0b 34 2e 09`, the start of `SCRIPT.DAT`.
+
+**Other games' saves.** At startup `ReadPmailSave` (`0x419be0`) reads
+`InstallDIR` under `HKCU\Software\Overflow\PUREMAIL`, opens the 40
+`SAVE\SAVESY%02d.SAV` there (`ReadPmailSlotNames`, `0x419d20`) and copies
+the two 22-byte strings at `+0x04` and `+0x624` of the newest slot. It
+also writes `Software\Overflow\PMCHK`. `ReadLponSave` (`0x419780`) is
+meant to do the same for Large PonPon, but its body is unreachable in
+this build.
+
+Checked against a real `SAVE\` (`tests/pbox_game_data.rs`): every file
+reads and writes back byte for byte, the stamp matches `SCRIPT.DAT`, and
+all 66 read records name a script and a string entry that exist.
+
 ## Video ✅ (identified)
 
 `MOVIE\PM01L_I5.AVI` and `PM01S_I5.AVI` are AVI files with Indeo 5 video

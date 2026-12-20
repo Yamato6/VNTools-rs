@@ -79,6 +79,16 @@ pub enum Command {
         #[arg(long, default_value_t = audio::SAMPLE_RATE)]
         rate: u32,
     },
+    /// Show the global save state of build 201 (Pleasure Box): the flags,
+    /// read and switch records, and the script stamp in `SAVE\*99.SAV`.
+    Save {
+        /// The game's SAVE folder.
+        folder: PathBuf,
+        /// SCRIPT.DAT, to name the scripts of the records and check the
+        /// stamp in SAVETM99.SAV.
+        #[arg(short, long)]
+        pack: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -144,6 +154,7 @@ pub fn run(command: Command) -> Result<(), String> {
             force,
         }) => text_export(&pack, &output, &lang, force),
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
+        Command::Save { folder, pack } => save_info(&folder, pack.as_deref()),
     }
 }
 
@@ -563,4 +574,107 @@ pub(crate) fn write_png(
         .write_image_data(&image.pixels)
         .map_err(|e| e.to_string())?;
     writer.finish().map_err(|e| e.to_string())
+}
+
+/// Reads a file of the SAVE folder; `None` if it is not there.
+fn read_save_file(folder: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+    let path = folder.join(name);
+    if !path.exists() {
+        return Ok(None);
+    }
+    fs::read(&path)
+        .map(Some)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn save_info(folder: &Path, pack: Option<&Path>) -> Result<(), String> {
+    use overflow_adv2::save::{self, Flags};
+    fn fail(name: &'static str) -> impl Fn(save::SaveError) -> String {
+        move |e| format!("{name}: {e}")
+    }
+    let scripts: BTreeMap<u16, (String, Script)> = match pack {
+        Some(p) => read_scripts(p)?
+            .0
+            .into_iter()
+            .map(|(name, s)| (s.id, (name, s)))
+            .collect(),
+        None => BTreeMap::new(),
+    };
+    let script_name = |id: u16| {
+        scripts.get(&id).map_or_else(
+            || format!("script {id:04x}"),
+            |(n, _)| format!("{n} ({id:04x})"),
+        )
+    };
+
+    if let Some(stamp) = read_save_file(folder, "SAVETM99.SAV")? {
+        let hex: String = stamp.iter().map(|b| format!("{b:02x}")).collect();
+        print!("SAVETM99.SAV: stamp {hex}");
+        if let Some(level) = save::patch_level(&stamp) {
+            print!(", patch [{level}]");
+        }
+        if let Some(p) = pack {
+            // The engine takes the stamp from SUB.DAT when it is installed.
+            let sub = p.with_file_name("SUB.DAT");
+            let head_of = if sub.exists() { sub } else { p.to_path_buf() };
+            let head = fs::read(&head_of).map_err(|e| format!("{}: {e}", head_of.display()))?;
+            let head = &head[..head.len().min(save::STAMP_LEN)];
+            if save::stamp_matches(&stamp, head) {
+                print!(", matches {}", head_of.display());
+            } else {
+                print!(
+                    ", does not match {} (the game resets the read state)",
+                    head_of.display()
+                );
+            }
+        }
+        println!();
+    }
+
+    if let Some(data) = read_save_file(folder, "SAVEFL99.SAV")? {
+        let flags = Flags::parse(&data).map_err(fail("SAVEFL99.SAV"))?;
+        let set: Vec<_> = flags.nonzero().collect();
+        println!("SAVEFL99.SAV: {} slots set", set.len());
+        for (slot, value) in set {
+            let note = if save::engine_slot(slot) {
+                " (engine value, not read from the file)"
+            } else if slot == save::SCENE_BASE {
+                " (set at every startup)"
+            } else {
+                ""
+            };
+            println!("  {slot:#05x} = {value}{note}");
+        }
+    }
+
+    if let Some(data) = read_save_file(folder, "SAVERD99.SAV")? {
+        let records = save::parse_read(&data).map_err(fail("SAVERD99.SAV"))?;
+        println!("SAVERD99.SAV: {} read records", records.len());
+        let mut by_script: BTreeMap<u16, Vec<u16>> = BTreeMap::new();
+        for r in &records {
+            by_script.entry(r.script).or_default().push(r.string);
+        }
+        for (id, mut strings) in by_script {
+            strings.sort_unstable();
+            println!("  {}: {} strings", script_name(id), strings.len());
+        }
+    }
+
+    if let Some(data) = read_save_file(folder, "SAVESW99.SAV")? {
+        let records = save::parse_switch(&data).map_err(fail("SAVESW99.SAV"))?;
+        println!("SAVESW99.SAV: {} choices picked", records.len());
+        for r in &records {
+            let text = scripts
+                .get(&r.script)
+                .and_then(|(_, s)| s.text(r.string))
+                .unwrap_or_default();
+            println!(
+                "  #{:<5} {} string {}: {text}",
+                r.stamp,
+                script_name(r.script),
+                r.string
+            );
+        }
+    }
+    Ok(())
 }
