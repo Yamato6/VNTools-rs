@@ -636,10 +636,41 @@ Typing game (`pbox.obj`, `pc_tut.obj`): a table of up to 700 words.
 | `92` | `reset_typing` | — | mark every word unused | `0x40b070` |
 | `90` | `typing_round` | value, category, value, result variable, 2 variables, value | play a random unused word of the category with its voice and run the round | `0x40b0a0` |
 
-Not reversed: `54`–`58` (quiz menus and screens), `78` (a menu of the
-in-game PC), `7d`, `93`–`96`, `98`, `9a`–`9f` (the typing game and the
-PC's screens). They are called 1 to 19 times each, take numbers and
-variables only, and print as numbers.
+Minigame screens. Most are full-screen menus with the same input loop:
+mouse or arrow keys, Enter to pick, a highlighted `.CHAR` over a `.crgb`
+background, `SE025` on a move and `SE023` on a pick (`SE024` on the back
+entry). A first value of 0 fades the screen in. The result goes into the
+variable; it is 0 when the screen is left without a pick (end of the
+game).
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `54` | `quiz_title_menu` | value, variable | クイズDE PonPon title (`QTITL.crgb`, `QMEN1`–`QMEN3`): 1 start, 2 options, 3 exit. Saves the global state first, like `96` | `0x431160`, `0x435360` |
+| `55` | `quiz_opponent_menu` | value, mask, variable | opponent list (`QIDO.crgb`, `QI01A`–`QI10A`): 1–9, 10 = exit. Bit *n* of the mask greys out entry *n* + 1 (`QInnB`) | `0x4311d0`, `0x434e50` |
+| `56` | `quiz_continue` | value, variable | コンティニュー (`QKON`, countdown `QKON9`…`QKON0`): 1 yes, 2 no or after 10 seconds | `0x431240`, `0x435e40` |
+| `57` | `quiz_options` | value | options screen (`qopb.crgb`): level monkey / human / new type, continues 0 / 2 / 5 / 9 / free, PONPON mode on / off. Kept in engine globals (`0x153cb56`, `0x153cb5a`, `0x153cb5e`) | `0x430fa0`, `0x434390` |
+| `58` | `reset_quiz_count` | — | zero the question counter that `50` increments | `0x436300` |
+| `96` | `pc_menu` | value, screen, variable | a menu of the in-game PC, screen 0–10 (0 is the title, `pctitle2.crgb`; 1–5 the tutorial screens `tut*.crgb`; 6–10 `pctitle3.crgb` with the `ti2sel*` entries); up to 4 entries, the pick (1-based) into the variable. Screen 0 with value 0 first shows `pctitle1.crgb` until a click. Saves the global state first | `0x431530`, `0x42f0b0`, images `0x42f740` |
+| `9f` | `pc_submenu` | value, screen, value, variable | the same screens with up to 11 entries and no title (`pc_tut.obj`) | `0x4315c0`, `0x42fe40` |
+| `78` | `typing_continue` | value, variable | the typing game's continue prompt: 1 yes, 2 no or after 9 seconds. A value of 10 leaves two pictures out | `0x4312a0`, `0x40fb30` |
+| `9a` | `typing_options` | value | the typing game's options (`option0.crgb`, `opchk*`, `pcochk*`): three rows kept in engine globals (`0x153cb62`, `0x153cb66`, `0x153cb6a`) | `0x430f50`, `0x42e400`, images `0x42ece0` |
+
+The typing battle (`pbox.obj`):
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `94` | `typing_versus` | player 1, player 2 | VS screen: `1pNN` and `2pNN` slide in, then the names `1nNN` and `2nNN`, one second each | `0x4313a0`, `0x40b450` |
+| `95` | `typing_versus_still` | player 1, player 2 | the same pictures drawn at once, no animation | `0x4313f0`, `0x40b450` |
+| `93` | `typing_gauge` | flags, picture | draw gauge picture 0–51 at the top: bit 0 on the right (x 727) instead of the left (x 24), bit 1 on both sides, bit 2 refresh the screen | `0x431350`, `0x40b820` |
+| `98` | `map_square` | square | 0 restores the map background; 1–99 marks square *n* (a 60 × 60 tile); 100 and up clears square *n* − 100 | `0x431440`, `0x40aad0` |
+| `9b` | `clear_typing_results` | — | forget the per-word records of the round | `0x40ce80` |
+| `9c` | `typing_round_score` | 6 values | the round's score sheet (`%svs%s`, input rate, average time per key, miss counts, no-miss and no-damage bonuses); adds the total to the score list. Does nothing when the first value is 3 | `0x430e20`, `0x40cfa0` |
+| `9e` | `clear_typing_scores` | — | empty the score list | `0x40ce90` |
+| `7d` | `typing_total_score` | 6 values | the sum of the score list (総合スコア). Does nothing when the first value is 3 | `0x430e80`, `0x40cea0` |
+| `9d` | `auto_advance` | value | provisional: when not 0, the quiz and typing screens move on by themselves after a delay (2.5 s and 0.2 s). Only `start.obj` calls it, with 0 | `0x4314e0` |
+
+`99` is registered (`0x431490`, `0x40ac70`, a variant of `98`) but never
+called.
 
 ### Translatable text ✅
 

@@ -451,15 +451,33 @@ pub fn sys_name_201(number: u8) -> Option<&'static str> {
         0x51 => "quiz_question",
         0x52 => "reset_quiz",
         0x53 => "clear_quiz",
+        0x54 => "quiz_title_menu",
+        0x55 => "quiz_opponent_menu",
+        0x56 => "quiz_continue",
+        0x57 => "quiz_options",
+        0x58 => "reset_quiz_count",
         0x75 => "wait_music",
+        0x78 => "typing_continue",
         0x79 => "sanm_scene",
         0x7a => "category_menu",
         0x7b => "start_menu",
         0x7c => "toggle_menu",
+        0x7d => "typing_total_score",
         0x90 => "typing_round",
         0x91 => "typing_word",
         0x92 => "reset_typing",
+        0x93 => "typing_gauge",
+        0x94 => "typing_versus",
+        0x95 => "typing_versus_still",
+        0x96 => "pc_menu",
         0x97 => "clear_typing",
+        0x98 => "map_square",
+        0x9a => "typing_options",
+        0x9b => "clear_typing_results",
+        0x9c => "typing_round_score",
+        0x9d => "auto_advance",
+        0x9e => "clear_typing_scores",
+        0x9f => "pc_submenu",
         0xe8 => "message_1",
         0xea => "message_2",
         0xec => "message_3",
@@ -666,7 +684,12 @@ mod tests {
         assert_eq!(sys_name_in(Layout::Adv201, 0xef), Some("message_6"));
         // Numbers build 201 shares with Pure Mail keep their names.
         assert_eq!(sys_name_in(Layout::Adv201, 0x05), Some("speaker"));
-        assert_eq!(sys_name_in(Layout::Adv201, 0x9b), None);
+        assert_eq!(
+            sys_name_in(Layout::Adv201, 0x9b),
+            Some("clear_typing_results")
+        );
+        // Registered but never called, not reversed.
+        assert_eq!(sys_name_in(Layout::Adv201, 0x99), None);
 
         let script = Script::parse(&build(&[], &[], &[0x0504_ef00], 1)).unwrap();
         assert!(disassemble_in(&script, Layout::Adv201).contains("sys       0xef message_6, 0"));
