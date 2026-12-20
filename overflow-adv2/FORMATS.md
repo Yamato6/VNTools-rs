@@ -308,6 +308,29 @@ skips marked rows and subtracts each pixel's value from the picture
 behind, inside a 200 × 460 window at (556, 70), scrolling one pixel
 every 13 ms.
 
+### Build 201 (Pleasure Box)
+
+`pleasure.exe` has no CPU helper DLLs: the graphics routines are inside the
+EXE. They read the same formats as `LOCPU.DLL`, so every rule above holds.
+Of the 1 604 members of `graphic.dat`, the 1 562 with a Pure Mail extension
+decode with the decoders above (the 284 animations hold 1 143 frames);
+`tests/pbox_game_data.rs` checks it. The other 42 (`.sanm` 41, `.bmp` 1)
+are formats that Pure Mail does not have.
+
+| Function | Address | Matches |
+|---|---|---|
+| `InitGraphicTables` | `0x4203a0` | builds the `.crgb` `delta` table at `0xbac538` (same as `LOCPU.DLL` `0x10001140`) and the alpha weight tables |
+| `LoadRgb` | `0x4204e0` | `LoadRgb` (same commands) |
+| `SkipLineChr` | `0x420560` | `SkipLineChr` |
+| `DrawChr800` | `0x420590` | calls `LoadChr` with an 800-pixel screen (row stride `0x960`, 600 rows) |
+| `LoadChr` | `0x4205c0` | `LoadChr`: clips, then picks a `.char` routine from its mode argument |
+| `DecodeChrThreshold` | `0x420680` | mode 0: alpha below `0x40` is skipped, the rest drawn opaque |
+| `DecodeChrLevels` | `0x4207c0` | mode 1: the five levels of `LOCPU.DLL` (thresholds `0x1A`, `0x34`, `0x4D`, `0x67`) |
+| `DecodeChrMmx` | `0x420990` | modes 2 and 3: the `MMX.DLL` blend, `out = (dst · (256 − 2(a+1)) + src · 2(a+1)) >> 8` with saturation; weights at `0xbce540` (dst) and `0xbd2948` (src) |
+
+Callers pass the mode from a global quality setting (`0x156e7fa`); some
+force mode 0. The exporter keeps the `MMX.DLL` alpha.
+
 ## Scripts (`.obj`) ✅ (bytecode, engine functions)
 
 Compiled bytecode for a stack machine in `PMAIL.EXE`: the loader is at

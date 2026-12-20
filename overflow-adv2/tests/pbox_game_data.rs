@@ -57,3 +57,43 @@ fn pbox_packs_open_and_every_member_reads() {
         assert_eq!(expected_offset, pack.data_end(), "{name}: data end");
     }
 }
+
+#[test]
+fn pbox_every_known_graphic_decodes() {
+    use overflow_adv2::graphic;
+
+    let Some(path) = pack_path("graphic.dat") else {
+        eprintln!("PBOX_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut pictures = 0usize;
+    let mut animations = 0usize;
+    let mut new_formats = 0usize;
+    for entry in &entries {
+        if !graphic::is_graphic(&entry.name) {
+            // `.sanm` and `.bmp` are not in Pure Mail.
+            let lower = entry.name.to_ascii_lowercase();
+            assert!(
+                lower.ends_with(".sanm") || lower.ends_with(".bmp"),
+                "{}",
+                entry.name
+            );
+            new_formats += 1;
+            continue;
+        }
+        let data = pack.read(entry).unwrap();
+        let decoded =
+            graphic::decode(&entry.name, &data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+        assert!(!decoded.is_empty(), "{}", entry.name);
+        if entry.name.to_ascii_lowercase().ends_with(".anim") {
+            animations += 1;
+        }
+        pictures += decoded.len();
+    }
+    assert_eq!(new_formats, 41 + 1);
+    // The 284 animations hold 1143 frames between them.
+    assert_eq!(animations, 284);
+    assert_eq!(pictures, 1604 - 42 - 284 + 1143);
+}

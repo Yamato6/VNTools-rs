@@ -1,5 +1,6 @@
 // Names the functions of Pleasure Box's pleasure.exe (OverflowADV2 build
-// 201, 2001) that overflow-adv2/FORMATS.md refers to in "Build 201 packs".
+// 201, 2001) that overflow-adv2/FORMATS.md refers to in "Build 201 packs"
+// and the graphics section "Build 201 (Pleasure Box)".
 // Keeping the names here means a lost Ghidra project can be named again in
 // one run.
 //
@@ -27,6 +28,14 @@ public class Adv201NameFunctions extends GhidraScript {
         {0x41aba0L, "ReadPackMember"},
         {0x41aef0L, "DecodeLz"},
         {0x41b3c0L, "InitGamePaths"},
+        {0x4203a0L, "InitGraphicTables"},
+        {0x4204e0L, "LoadRgb"},
+        {0x420560L, "SkipLineChr"},
+        {0x420590L, "DrawChr800"},
+        {0x4205c0L, "LoadChr"},
+        {0x420680L, "DecodeChrThreshold"},
+        {0x4207c0L, "DecodeChrLevels"},
+        {0x420990L, "DecodeChrMmx"},
     };
 
     @Override
