@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use overflow_adv2::graphic::{self, Picture};
+use overflow_adv2::pack::Layout;
 use overflow_adv2::text::{self, Library, Translation};
 use overflow_adv2::{Entry, Image, Pack, PixelFormat, Script, audio, lzfile, script};
 
@@ -56,6 +57,10 @@ pub enum Command {
         /// printing to the terminal.
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Name engine functions as build 201 (Pleasure Box) does, for loose
+        /// .obj files; a pack's own build is detected.
+        #[arg(long)]
+        build_201: bool,
     },
     /// Export the scripts' text for translation, or check a translation.
     #[command(subcommand)]
@@ -120,7 +125,18 @@ pub fn run(command: Command) -> Result<(), String> {
             output,
             rate,
         } => convert(&files, &output, rate),
-        Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
+        Command::Disasm {
+            inputs,
+            output,
+            build_201,
+        } => {
+            let layout = if build_201 {
+                Layout::Adv201
+            } else {
+                Layout::Adv2
+            };
+            disasm(&inputs, output.as_deref(), layout)
+        }
         Command::Text(TextCommand::Export {
             pack,
             output,
@@ -319,14 +335,14 @@ fn convert(files: &[PathBuf], output: &Path, rate: u32) -> Result<(), String> {
     Ok(())
 }
 
-fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
+fn disasm(inputs: &[PathBuf], output: Option<&Path>, loose: Layout) -> Result<(), String> {
     if let Some(dir) = output {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let mut count = 0usize;
-    let mut emit = |name: &str, data: &[u8]| -> Result<(), String> {
+    let mut emit = |name: &str, data: &[u8], layout: Layout| -> Result<(), String> {
         let parsed = Script::parse(data).map_err(|e| format!("{name}: {e}"))?;
-        let listing = script::disassemble(&parsed);
+        let listing = script::disassemble_in(&parsed, layout);
         match output {
             Some(dir) => {
                 let target = dir.join(format!("{name}.txt"));
@@ -340,6 +356,7 @@ fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
     for input in inputs {
         if extension(&input.to_string_lossy()) == "dat" {
             let mut pack = open(input)?;
+            let layout = pack.layout();
             let entries = pack.entries().to_vec();
             for entry in entries.iter().filter(|e| extension(&e.name) == "obj") {
                 let Some(name) = safe_file_name(&entry.name) else {
@@ -347,7 +364,7 @@ fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
                     continue;
                 };
                 let data = pack.read(entry).map_err(|e| e.to_string())?;
-                emit(name, &data)?;
+                emit(name, &data, layout)?;
             }
         } else {
             let data = fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
@@ -355,7 +372,7 @@ fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            emit(&name, &data)?;
+            emit(&name, &data, loose)?;
         }
     }
     if let Some(dir) = output {

@@ -563,6 +563,84 @@ Extras and endings:
 | `d7` | `unlock_scene` | script name | unlock a scene of the replay list (flag `0xC00 + n`) | `0x421f50` |
 | `d0`–`d2`, `d4` | — | none (`d0`, `d1`), one value (`d2`, `d4`) | the original's extras menu (`extra.obj`), called once each | ❓ not reversed |
 
+### Engine functions of build 201 (Pleasure Box) ✅
+
+Pleasure Box's 81 scripts (179 142 instructions) use the same file layout,
+opcodes and operand modes; all of them parse and disassemble
+(`tests/pbox_game_data.rs`). Script ids are again bytes 0–1 of the pack
+entry header. Two scripts export functions: `pbox.obj` and `sub.obj`
+(43 between them).
+
+The function table is different. `pleasure.exe` registers 125 functions in
+`RegisterSysFunctions` (`0x430260`, calls to `0x403bf0(n, handler)`); the
+handlers are only pointers, so Ghidra finds most of them only through
+`re/ghidra/Adv201NameFunctions.java`, which creates them. Numbers shared
+with Pure Mail keep their meaning and argument count, with two
+exceptions: `34` (`label`) takes one more argument at the end, and `50`
+is the quiz, not the clock. `script::sys_name_201` names them;
+`script::disassemble_in` and `vntools adv2 disasm` pick the table from
+the pack's layout (`--build-201` for loose `.obj` files).
+
+Messages. Every message function shows the logged text through
+`ShowMessage` (`0x431e00`) after `SetMessageWindowStyle(n)` (`0x4243d0`)
+picks the window: style 0 is the usual bottom window, 1 and 6 bottom
+windows with other margins, 2 to 5 fixed boxes (3 and 4 also change a
+drawing parameter). Style 6 waits for the voice differently.
+
+| `sys` | Name | Style | Used in |
+|---|---|---|---|
+| `01` | `message` | 0 | the story scripts |
+| `e8` | `message_1` | 1 | the heroines' quiz battles (`qp_*.obj`) |
+| `ea` | `message_2` | 2 | `start.obj` |
+| `ec`, `ed`, `ee` | `message_3` … `message_5` | 3, 4, 5 | the typing tutorial (`pc_tut.obj`) |
+| `ef` | `message_6` | 6 | the after-story (`afterpm1.obj`, `afterpm2.obj`) |
+| `b4`, `b5`, `b6` | `message_7` … `message_9` | 7, 8, 9 (as 0) | registered, never called |
+| `09` | `choice_1` | 1 | a choice between the logged strings, 1-based answer into the variable (`qp_main.obj`) |
+| `0a` | `discard_message` | — | forget the logged text without showing it |
+
+`0a` follows the alternative spellings of a line the compiler emits
+after the one shown, e.g. a line with `$M0くん` shown with `ef`, then the
+same line with `キミ` and with `緒方くん`, each dropped with `0a`. Text
+logged before the 537 calls of `0a` never reaches the screen.
+
+Other new functions:
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `1a` | `quit_game` | — | close the main window | `0x430ae0` |
+| `1b` | `stop_skip` | — | turn message skipping off (provisional: the flag `ShowMessage` checks) | `0x430bd0` |
+| `1c` | `install_wallpaper` | — | after an ending: copy `PB17_800.BMP` into the Windows folder if bit 3 of `HKCU\Software\Overflow\PBOX\InstallTYPE` is set | `0x430af0` |
+| `f4` | `display_settings` | — | open the display control panel (`Rundll32 Shell32.dll,Control_RunDLL desk.cpl`) | `0x431300` |
+| `42` | `clear_scene` | — | clear the staged scene to black | `0x433900` |
+| `75` | `wait_music` | — | wait until the music ends | `0x434200` |
+| `79` | `sanm_scene` | command, value | the oden-stall scene (`SanmSceneCommand`, see `.sanm`) | `0x430ee0` |
+| `7a` | `category_menu` | variable | menu of 7 categories with numbered items; `category × 100 + item` into the variable (`staff.obj`) | `0x43db10` |
+| `7b` | `start_menu` | variable | 8-entry menu after the opening, one entry optional (`start.obj`) | `0x42a730` |
+| `7c` | `toggle_menu` | variable | 7 switches; their bit mask into the variable (`afterpm1.obj`) | `0x401110` |
+
+Quiz (`quiz*.obj`, `qp_*.obj`): a table of up to 1000 questions.
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `51` | `quiz_question` | category, question, answers 1–4, correct answer (1-based) | add a question (question under 80 bytes, answers under 24) | `0x435c80` |
+| `53` | `clear_quiz` | — | empty the table | `0x435e00` |
+| `52` | `reset_quiz` | — | mark every question unasked | `0x435e10` |
+| `50` | `quiz_round` | value, category, value, result variable, 4 values | ask a random unasked question of the category; the outcome (0 or 1, sounds `SE021` and `SE022`) into the variable | `0x436310` |
+
+Typing game (`pbox.obj`, `pc_tut.obj`): a table of up to 700 words.
+
+| `sys` | Name | Arguments | Purpose | Basis |
+|---|---|---|---|---|
+| `91` | `typing_word` | category, word, voice | add a word; the word carries its reading as ruby, `<漢字:かな>` (the engine rejects a word without kanji or without ruby) | `0x40af10` |
+| `97` | `clear_typing` | — | empty the table | `0x40b060` |
+| `92` | `reset_typing` | — | mark every word unused | `0x40b070` |
+| `90` | `typing_round` | value, category, value, result variable, 2 variables, value | play a random unused word of the category with its voice and run the round | `0x40b0a0` |
+
+Not reversed: `54`–`58` (quiz menus and screens), `78` (a menu of the
+in-game PC), `7d`, `93`–`96`, `98`, `9a`–`9f` (the typing game and the
+PC's screens). They are called 1 to 19 times each, take numbers and
+variables only, and print as numbers.
+
 ### Translatable text ✅
 
 Implementation: `src/text.rs` (`vntools adv2 text`). Scripts refer to

@@ -1,12 +1,18 @@
 // Names the functions of Pleasure Box's pleasure.exe (OverflowADV2 build
-// 201, 2001) that overflow-adv2/FORMATS.md refers to in "Build 201 packs"
-// and the graphics section "Build 201 (Pleasure Box)".
+// 201, 2001) that overflow-adv2/FORMATS.md refers to in "Build 201 packs",
+// the graphics section "Build 201 (Pleasure Box)" and the script section
+// "Engine functions of build 201".
 // Keeping the names here means a lost Ghidra project can be named again in
 // one run.
 //
 // Functions that do not exist yet are created. A function that already has
 // a non-default name keeps it, unless "overwrite" is answered yes. Library
 // symbols (imports and the C runtime) are left out on purpose.
+//
+// The script engine function handlers are only stored as pointers
+// (RegisterSysFunctions: PUSH handler; PUSH n; CALL RegisterSysFunction), so
+// Ghidra does not find most of them. Every handler not in the list below is
+// created as SysXX, XX being its number in hex.
 //
 // Run from Ghidra's Script Manager (add this folder with "Manage Script
 // Directories"), with pleasure.exe open.
@@ -17,15 +23,27 @@ import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.address.AddressSet;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.scalar.Scalar;
 import ghidra.program.model.symbol.SourceType;
 
 public class Adv201NameFunctions extends GhidraScript {
 
+    private static final long REGISTER_ALL = 0x430260L;
+    private static final long REGISTER_ALL_END = 0x430a16L;
+    private static final long REGISTER_ONE = 0x403bf0L;
+
     private static final Object[][] FUNCTIONS = {
+        {0x401110L, "ToggleMenu"},
         {0x401850L, "SanmSceneCommand"},
         {0x401950L, "LoadSanmScene"},
         {0x402240L, "UpdateSanmScene"},
+        {0x403bf0L, "RegisterSysFunction"},
         {0x4067e0L, "PlayBgm"},
+        {0x40af10L, "AddTypingWord"},
+        {0x40b060L, "ClearTypingWords"},
+        {0x40b070L, "ResetTypingWords"},
+        {0x40b0a0L, "TypingRound"},
         {0x4139d0L, "BlitBgr800"},
         {0x41a590L, "LoadPackIndex"},
         {0x41a730L, "LoadGameFile"},
@@ -41,42 +59,112 @@ public class Adv201NameFunctions extends GhidraScript {
         {0x420680L, "DecodeChrThreshold"},
         {0x4207c0L, "DecodeChrLevels"},
         {0x420990L, "DecodeChrMmx"},
+        {0x4243d0L, "SetMessageWindowStyle"},
         {0x4281a0L, "PlayMidiBgm"},
+        {0x42a730L, "StartMenu"},
         {0x42b640L, "PlayWaveBgm"},
+        {0x430260L, "RegisterSysFunctions"},
+        {0x430ae0L, "SysQuitGame"},
+        {0x430af0L, "SysInstallWallpaper"},
+        {0x430bd0L, "SysStopSkip"},
+        {0x430c30L, "SysCategoryMenu"},
+        {0x430c80L, "SysToggleMenu"},
+        {0x430cd0L, "SysStartMenu"},
+        {0x430d70L, "SysTypingRound"},
+        {0x430ee0L, "SysSanmScene"},
+        {0x430ff0L, "SysQuizRound"},
+        {0x431070L, "SysResetQuiz"},
+        {0x431080L, "SysClearQuiz"},
+        {0x4310a0L, "SysQuizQuestion"},
+        {0x431300L, "SysDisplaySettings"},
+        {0x431640L, "SysResetTyping"},
+        {0x431650L, "SysClearTyping"},
+        {0x431660L, "SysTypingWord"},
+        {0x431d40L, "SysMessage"},
+        {0x431d50L, "SysMessage1"},
+        {0x431d60L, "SysMessage2"},
+        {0x431d70L, "SysMessage3"},
+        {0x431d80L, "SysMessage4"},
+        {0x431d90L, "SysMessage5"},
+        {0x431da0L, "SysMessage6"},
+        {0x431db0L, "SysMessage7"},
+        {0x431dc0L, "SysMessage8"},
+        {0x431dd0L, "SysMessage9"},
+        {0x431de0L, "SysDiscardMessage"},
+        {0x431e00L, "ShowMessage"},
+        {0x432430L, "SysChoice1"},
+        {0x433100L, "SysLabel"},
+        {0x433900L, "SysClearScene"},
+        {0x434200L, "SysWaitMusic"},
+        {0x435c80L, "AddQuizQuestion"},
+        {0x435e00L, "ClearQuizQuestions"},
+        {0x435e10L, "ResetQuizQuestions"},
+        {0x436310L, "QuizRound"},
+        {0x43db10L, "CategoryMenu"},
     };
+
+    private boolean overwrite;
+    private int created, renamed, kept, missing;
 
     @Override
     protected void run() throws Exception {
-        boolean overwrite = askYesNo("Adv201NameFunctions",
+        overwrite = askYesNo("Adv201NameFunctions",
             "Overwrite names that are not FUN_ defaults?");
-        int created = 0, renamed = 0, kept = 0, missing = 0;
         for (Object[] entry : FUNCTIONS) {
-            Address addr = toAddr((Long) entry[0]);
-            String name = (String) entry[1];
-            Function f = getFunctionAt(addr);
-            if (f == null) {
-                if (getInstructionAt(addr) == null) {
-                    clearListing(addr);
-                    new DisassembleCommand(new AddressSet(addr), null, true)
-                        .applyTo(currentProgram, monitor);
-                }
-                f = createFunction(addr, name);
-                if (f == null) {
-                    printerr("could not create a function at " + addr);
-                    missing++;
-                    continue;
-                }
-                created++;
-            } else if (f.getName().equals(name)) {
-                continue;
-            } else if (overwrite || f.getName().startsWith("FUN_")) {
-                f.setName(name, SourceType.USER_DEFINED);
-                renamed++;
-            } else {
-                kept++;
-            }
+            name(toAddr((Long) entry[0]), (String) entry[1], overwrite);
         }
+        nameSysHandlers();
         println("created " + created + ", renamed " + renamed + ", kept " + kept
             + ", failed " + missing);
+    }
+
+    // Creates SysXX at every registered handler that has no name of its own.
+    private void nameSysHandlers() throws Exception {
+        Address register = toAddr(REGISTER_ONE);
+        Address end = toAddr(REGISTER_ALL_END);
+        long handler = -1, number = -1;
+        for (Instruction ins = getInstructionAt(toAddr(REGISTER_ALL));
+                ins != null && ins.getAddress().compareTo(end) <= 0;
+                ins = ins.getNext()) {
+            String mnemonic = ins.getMnemonicString();
+            if (mnemonic.equals("PUSH")) {
+                Scalar s = ins.getScalar(0);
+                handler = number;
+                number = s == null ? -1 : s.getUnsignedValue();
+                continue;
+            }
+            if (mnemonic.equals("CALL") && ins.getFlows().length == 1
+                    && ins.getFlows()[0].equals(register) && handler > 0 && number >= 0) {
+                name(toAddr(handler), String.format("Sys%02X", number), false);
+            }
+            handler = -1;
+            number = -1;
+        }
+    }
+
+    private void name(Address addr, String name, boolean replace) throws Exception {
+        Function f = getFunctionAt(addr);
+        if (f == null) {
+            if (getInstructionAt(addr) == null) {
+                clearListing(addr);
+                new DisassembleCommand(new AddressSet(addr), null, true)
+                    .applyTo(currentProgram, monitor);
+            }
+            f = createFunction(addr, name);
+            if (f == null) {
+                printerr("could not create a function at " + addr);
+                missing++;
+                return;
+            }
+            created++;
+        } else if (f.getName().equals(name)) {
+            return;
+        } else if (replace || f.getName().startsWith("FUN_")
+                || f.getName().startsWith("thunk_FUN_")) {
+            f.setName(name, SourceType.USER_DEFINED);
+            renamed++;
+        } else {
+            kept++;
+        }
     }
 }

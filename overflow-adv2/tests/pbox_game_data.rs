@@ -200,3 +200,75 @@ fn pbox_every_sound_decodes() {
     // Voices shipped as 4-byte stubs (Pure Mail has 135 such stubs too).
     assert_eq!(empty, 143);
 }
+
+#[test]
+fn pbox_every_script_disassembles() {
+    use overflow_adv2::script::{self, Opcode, Operand};
+
+    // Engine functions registered by pleasure.exe (calls to 0x403bf0 in
+    // 0x430260).
+    const SYS: &[u8] = &[
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x07, 0x08, 0x09, 0x0A, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15,
+        0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x20, 0x21, 0x22, 0x23, 0x30, 0x31, 0x32, 0x33,
+        0x34, 0x35, 0x36, 0x40, 0x41, 0x42, 0x45, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,
+        0x58, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x70, 0x73, 0x74, 0x75, 0x78, 0x79, 0x7A, 0x7B,
+        0x7C, 0x7D, 0x80, 0x83, 0x84, 0x85, 0x88, 0x89, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96,
+        0x97, 0x98, 0x99, 0x9A, 0x9B, 0x9C, 0x9D, 0x9E, 0x9F, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xB0,
+        0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xC0, 0xC1, 0xC2, 0xC3, 0xD0, 0xD1, 0xD2, 0xD3, 0xD4,
+        0xD5, 0xD6, 0xD7, 0xD8, 0xE0, 0xE1, 0xE2, 0xE8, 0xE9, 0xEA, 0xEB, 0xEC, 0xED, 0xEE, 0xEF,
+        0xF0, 0xF1, 0xF2, 0xF3, 0xF4,
+    ];
+
+    let Some(path) = pack_path("script.dat") else {
+        eprintln!("PBOX_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    let mut instructions = 0usize;
+    let mut exporters = Vec::new();
+    for entry in &entries {
+        let name = &entry.name;
+        let data = pack.read(entry).unwrap();
+        let s = script::Script::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(s.id.to_le_bytes(), entry.header[..2], "{name}: id");
+        assert_eq!(s.version, 3, "{name}");
+        for (pc, ins) in s.code.iter().enumerate() {
+            let op = ins
+                .op()
+                .unwrap_or_else(|| panic!("{name}:{pc}: opcode {ins:?}"));
+            match ins.operand() {
+                Operand::Unknown { .. } => panic!("{name}:{pc}: mode {ins:?}"),
+                Operand::Pool(n) | Operand::Expression(n) => {
+                    assert!(usize::from(n) < s.pool.len(), "{name}:{pc}: pool {n}")
+                }
+                Operand::Pair(n, _) if op == Opcode::Sys => {
+                    assert!(SYS.contains(&n), "{name}:{pc}: sys {n:#x}")
+                }
+                _ => {}
+            }
+            if let Some(target) = ins.jump_target(pc) {
+                assert!(target <= s.code.len(), "{name}:{pc}: jump to {target}");
+            }
+        }
+        for f in &s.functions {
+            let begin = s.code[usize::from(f.start) - 1];
+            assert_eq!(begin.op(), Some(Opcode::Begin), "{name}");
+            assert_eq!(begin.operand(), Operand::High(f.index), "{name}");
+            let end = s.code[usize::from(f.end) - 1];
+            assert_eq!(end.op(), Some(Opcode::End), "{name}");
+        }
+        if !s.functions.is_empty() {
+            exporters.push((name.to_ascii_lowercase(), s.functions.len()));
+        }
+        let listing = script::disassemble_in(&s, Layout::Adv201);
+        // The message variants are named by the build 201 table, and its
+        // 0x50 is the quiz, not Pure Mail's clock.
+        assert!(!listing.contains(" clock, "), "{name}");
+        instructions += s.code.len();
+    }
+    exporters.sort();
+    let total: usize = exporters.iter().map(|e| e.1).sum();
+    assert_eq!(total, 43, "{exporters:?}");
+    assert_eq!(instructions, 179_142);
+}

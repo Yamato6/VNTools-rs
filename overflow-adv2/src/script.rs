@@ -24,6 +24,8 @@ use std::fmt::Write as _;
 
 use thiserror::Error;
 
+use crate::pack::Layout;
+
 /// Errors produced while parsing a script.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ScriptError {
@@ -433,6 +435,53 @@ pub fn sys_name(number: u8) -> Option<&'static str> {
     })
 }
 
+/// Names of the engine functions build 201 (Pleasure Box, `pleasure.exe`)
+/// registers in `0x430260` where they differ from Pure Mail's (see
+/// `FORMATS.md`, "Engine functions of build 201"); every other number
+/// keeps its [`sys_name`]. Numbers not reversed print as a number.
+pub fn sys_name_201(number: u8) -> Option<&'static str> {
+    Some(match number {
+        0x09 => "choice_1",
+        0x0a => "discard_message",
+        0x1a => "quit_game",
+        0x1b => "stop_skip",
+        0x1c => "install_wallpaper",
+        0x42 => "clear_scene",
+        0x50 => "quiz_round",
+        0x51 => "quiz_question",
+        0x52 => "reset_quiz",
+        0x53 => "clear_quiz",
+        0x75 => "wait_music",
+        0x79 => "sanm_scene",
+        0x7a => "category_menu",
+        0x7b => "start_menu",
+        0x7c => "toggle_menu",
+        0x90 => "typing_round",
+        0x91 => "typing_word",
+        0x92 => "reset_typing",
+        0x97 => "clear_typing",
+        0xe8 => "message_1",
+        0xea => "message_2",
+        0xec => "message_3",
+        0xed => "message_4",
+        0xee => "message_5",
+        0xef => "message_6",
+        0xb4 => "message_7",
+        0xb5 => "message_8",
+        0xb6 => "message_9",
+        0xf4 => "display_settings",
+        _ => return sys_name(number),
+    })
+}
+
+/// [`sys_name`] for the engine build that a pack [`Layout`] belongs to.
+pub fn sys_name_in(layout: Layout, number: u8) -> Option<&'static str> {
+    match layout {
+        Layout::Adv2 => sys_name(number),
+        Layout::Adv201 => sys_name_201(number),
+    }
+}
+
 fn quote(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
@@ -449,8 +498,14 @@ fn quote(text: &str) -> String {
     out
 }
 
-/// Produces a readable listing of a script.
+/// Produces a readable listing of a Pure Mail script.
 pub fn disassemble(script: &Script) -> String {
+    disassemble_in(script, Layout::Adv2)
+}
+
+/// Produces a readable listing of a script of the engine build that a pack
+/// [`Layout`] belongs to (it decides the names of engine functions).
+pub fn disassemble_in(script: &Script, layout: Layout) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -494,7 +549,7 @@ pub fn disassemble(script: &Script) -> String {
             (Some(Opcode::Push), Operand::One) => String::new(),
             (Some(Opcode::Text | Opcode::Halt | Opcode::Return), Operand::Zero) => String::new(),
             (Some(Opcode::Begin | Opcode::End), Operand::Zero) => String::new(),
-            (Some(Opcode::Sys), Operand::Pair(n, argc)) => match sys_name(n) {
+            (Some(Opcode::Sys), Operand::Pair(n, argc)) => match sys_name_in(layout, n) {
                 Some(name) => format!("{n:#04x} {name}, {argc}"),
                 None => format!("{n:#04x}, {argc}"),
             },
@@ -601,6 +656,21 @@ mod tests {
         );
         assert!(listing.contains("L0002:"), "{listing}");
         assert!(listing.contains("0004  jf        L0006"), "{listing}");
+    }
+
+    #[test]
+    fn names_engine_functions_per_build() {
+        assert_eq!(sys_name(0x50), Some("clock"));
+        assert_eq!(sys_name_in(Layout::Adv2, 0xef), None);
+        assert_eq!(sys_name_in(Layout::Adv201, 0x50), Some("quiz_round"));
+        assert_eq!(sys_name_in(Layout::Adv201, 0xef), Some("message_6"));
+        // Numbers build 201 shares with Pure Mail keep their names.
+        assert_eq!(sys_name_in(Layout::Adv201, 0x05), Some("speaker"));
+        assert_eq!(sys_name_in(Layout::Adv201, 0x9b), None);
+
+        let script = Script::parse(&build(&[], &[], &[0x0504_ef00], 1)).unwrap();
+        assert!(disassemble_in(&script, Layout::Adv201).contains("sys       0xef message_6, 0"));
+        assert!(disassemble(&script).contains("sys       0xef, 0"));
     }
 
     #[test]

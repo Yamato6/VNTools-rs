@@ -54,7 +54,8 @@ when a step is done.
 - [x] Pictures in Pure Mail formats (1562 of 1604; the decoders inside the program match LOCPU)
 - [x] New pictures: `.sanm` scene patches, `.bmp`, `OMAKE` `.LZ` wallpapers (all 1604 members decode)
 - [x] Sound (22050 Hz; Pure Mail ADPCM decoders) and MIDI music (`.midd` = Standard MIDI Files)
-- [ ] Scripts, text export
+- [x] Scripts: same bytecode, own engine function table (messages per window style, quiz, typing game)
+- [ ] Text export (message variants, discarded lines, quiz and typing words)
 - [ ] Saves, movies, minigames and extras
 - [ ] Fuzz targets
 - [ ] VNRevival backend
