@@ -139,3 +139,19 @@ ADV2_GAME_DIR="/path/to/PMAILDVD" cargo test --release -p overflow-adv2
 ```
 
 Without it, those tests are skipped.
+
+## Fuzzing
+
+`fuzz/` has one target per reader: `pack` (both layouts), `lzss`, `lzfile`,
+`image` (every graphics format, picked by the first byte), `audio`, `script`
+(listing and text export in both builds), `save` and `pmc`. It needs nightly
+and `cargo-fuzz`, and it is not part of the workspace:
+
+```sh
+cd overflow-adv2/fuzz
+cargo +nightly fuzz run pack -- -max_total_time=300
+```
+
+On Windows MSVC, the AddressSanitizer runtime (`clang_rt.asan_dynamic-x86_64.dll`,
+shipped with Visual Studio) must be on `PATH`, or the target exits with
+`STATUS_DLL_NOT_FOUND`.

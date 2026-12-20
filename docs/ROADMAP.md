@@ -24,7 +24,7 @@ when a step is done.
 ### OverflowADV2 — Pure Mail (`overflow-adv2`)
 - [x] Packs, LZSS, pictures, sound, animations, scripts, text export and translations
 - [x] VNRevival backend (`vnr-adv2`, complete in 0.7.0)
-- [ ] Fuzz targets
+- [x] Fuzz targets (shared with build 201)
 
 ### OverflowADV3 — Snow Radish Vacation (`overflow-adv3`)
 - [x] Packs, pictures, sprites, `.snw`, sound (22050 Hz), scripts, all 82 `sys` handlers
@@ -59,7 +59,7 @@ when a step is done.
 - [x] Save state: no slots; global flags, read and choice records, script stamp (`vntools adv2 save`)
 - [x] Extras: Pure Mail Checker characters (`vntools adv2 pmc`); Indeo 3 movie skipped (same movie in Indeo 5)
 - [x] Minigame screens: quiz and typing-game menus, options, continue, VS and score screens named (engine functions 54-58, 78, 7d, 93-9f)
-- [ ] Fuzz targets
+- [x] Fuzz targets: pack (both layouts), lzss, lzfile, image, audio, script, save, pmc (5 min each clean)
 - [ ] VNRevival backend
 
 ### Movies

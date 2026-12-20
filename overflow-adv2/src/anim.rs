@@ -145,9 +145,8 @@ impl Anim {
                 *field = word(data, base + 0x48 + i * 4)?;
             }
             let [left, top, right, bottom, width, height] = fields;
-            if right.checked_sub(left).map(|w| w + 1) != Some(width)
-                || bottom.checked_sub(top).map(|h| h + 1) != Some(height)
-            {
+            let span = |lo: u32, hi: u32| hi.checked_sub(lo).and_then(|d| d.checked_add(1));
+            if span(left, right) != Some(width) || span(top, bottom) != Some(height) {
                 return Err(ImageError::BadAnim(format!(
                     "track {track}: rectangle ({left},{top})-({right},{bottom}) is not {width}x{height}"
                 )));
@@ -162,7 +161,9 @@ impl Anim {
                 unknown: word(data, base)?,
                 rect,
             });
-            let raw_size = width as usize * height as usize * 3;
+            let raw_size = (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|n| n.checked_mul(3));
             for slot in 0..SLOTS {
                 let offset = word(data, base + 4 + slot * 4)?;
                 let size = word(data, base + 0x24 + slot * 4)?;
@@ -176,7 +177,7 @@ impl Anim {
                     slot,
                     offset: offset as usize,
                     size,
-                    encoding: if size == raw_size {
+                    encoding: if Some(size) == raw_size {
                         FrameEncoding::Bgr
                     } else {
                         FrameEncoding::Char
@@ -258,6 +259,25 @@ mod tests {
         assert_eq!(anim.frames[1].encoding, FrameEncoding::Bgr);
         let img = anim.decode_frame(&data, &anim.frames[1]).unwrap();
         assert_eq!(img.pixels, [9, 8, 7, 12, 11, 10]);
+    }
+
+    #[test]
+    fn overlay_rectangle_at_u32_limits() {
+        // A rectangle reaching u32::MAX must be rejected or accepted, never
+        // overflow while it is checked or sized.
+        let track = |fields: [u32; 6]| {
+            let mut data = vec![0u8; OVERLAY_HEADER_SIZE];
+            put(&mut data, 0, 1);
+            for (i, v) in fields.into_iter().enumerate() {
+                put(&mut data, 4 + 0x48 + i * 4, v);
+            }
+            Anim::parse(&data)
+        };
+        assert!(track([0, 0, u32::MAX, 0, 0, 1]).is_err());
+        let max = u32::MAX;
+        let anim = track([0, 0, max - 1, max - 1, max, max]).unwrap();
+        assert_eq!(anim.tracks[0].rect.width, max);
+        assert!(anim.frames.is_empty());
     }
 
     #[test]

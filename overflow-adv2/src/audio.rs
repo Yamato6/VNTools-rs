@@ -176,7 +176,9 @@ pub fn decode_adp4(data: &[u8]) -> Result<Vec<i16>, AudioError> {
     // The mono decoder clamps to -32767, not -32768.
     const MIN: i32 = -i16::MAX as i32;
     let total = u32_at(data, 0, "header")? as usize;
-    let mut out = Vec::with_capacity(total * 2);
+    // `total` comes from the header and may be huge; ADPCM runs need one
+    // input byte per two samples, so only the input bounds the allocation.
+    let mut out = Vec::with_capacity(total.min(data.len()).saturating_mul(2));
     let mut pos = 4usize;
     let mut next = |what| {
         let byte = *data.get(pos).ok_or(AudioError::Truncated(what))?;
@@ -308,6 +310,13 @@ pub fn check_midd(data: &[u8]) -> Result<(), AudioError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adp4_header_size_does_not_size_the_buffer() {
+        // The header claims 4G samples; the input runs out first.
+        let data = [0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x80];
+        assert!(matches!(decode_adp4(&data), Err(AudioError::Truncated(_))));
+    }
 
     #[test]
     fn deltas_grow_with_state_and_nibble() {
