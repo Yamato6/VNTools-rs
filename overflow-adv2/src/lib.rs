@@ -7,6 +7,7 @@ pub mod anim;
 pub mod audio;
 pub mod graphic;
 pub mod image;
+pub mod lzfile;
 pub mod lzss;
 pub mod pack;
 pub mod script;

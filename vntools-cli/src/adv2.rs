@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::Subcommand;
 use overflow_adv2::graphic::{self, Picture};
 use overflow_adv2::text::{self, Library, Translation};
-use overflow_adv2::{Entry, Image, Pack, PixelFormat, Script, audio, script};
+use overflow_adv2::{Entry, Image, Pack, PixelFormat, Script, audio, lzfile, script};
 
 use crate::{safe_file_name, wav};
 
@@ -59,9 +59,10 @@ pub enum Command {
     /// Export the scripts' text for translation, or check a translation.
     #[command(subcommand)]
     Text(TextCommand),
-    /// Convert extracted files: images to PNG, audio to WAV.
+    /// Convert extracted files: images to PNG, audio to WAV. `.LZ` files
+    /// (the build 201 extras) are unpacked first.
     Convert {
-        /// Image or audio files, as extracted from the packs.
+        /// Image or audio files, as extracted from the packs, or `.LZ` files.
         #[arg(required = true)]
         files: Vec<PathBuf>,
         /// Output folder (created if missing).
@@ -276,7 +277,9 @@ fn convert(files: &[PathBuf], output: &Path) -> Result<(), String> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let result = if Targets::ALL.wants(&name) {
+        let result = if extension(&name) == "lz" {
+            convert_lz(output, &data)
+        } else if Targets::ALL.wants(&name) {
             convert_one(output, &name, &data)
         } else {
             Err("not an image or audio format this tool converts".to_owned())
@@ -423,6 +426,20 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
 
 pub(crate) fn percent(part: usize, whole: usize) -> usize {
     (part * 100).checked_div(whole).unwrap_or(0)
+}
+
+/// Unpacks an `.LZ` file into `output`: converted when it holds an image or
+/// audio file, written as is otherwise.
+fn convert_lz(output: &Path, data: &[u8]) -> Result<(), String> {
+    let (header, file) = lzfile::read(data).map_err(|e| e.to_string())?;
+    let name = safe_file_name(&header.name)
+        .ok_or_else(|| format!("unsafe file name {:?}", header.name))?;
+    if Targets::ALL.wants(name) {
+        convert_one(output, name, &file)
+    } else {
+        let target = output.join(name);
+        fs::write(&target, file).map_err(|e| format!("{}: {e}", target.display()))
+    }
 }
 
 /// Converts one image or audio file into `output`.

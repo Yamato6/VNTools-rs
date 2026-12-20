@@ -313,9 +313,10 @@ every 13 ms.
 `pleasure.exe` has no CPU helper DLLs: the graphics routines are inside the
 EXE. They read the same formats as `LOCPU.DLL`, so every rule above holds.
 Of the 1 604 members of `graphic.dat`, the 1 562 with a Pure Mail extension
-decode with the decoders above (the 284 animations hold 1 143 frames);
-`tests/pbox_game_data.rs` checks it. The other 42 (`.sanm` 41, `.bmp` 1)
-are formats that Pure Mail does not have.
+decode with the decoders above (the 284 animations hold 1 143 frames).
+The other 42 (`.sanm` 41, `.bmp` 1) are formats that Pure Mail does not
+have; they are described below. `tests/pbox_game_data.rs` decodes all
+1 604.
 
 | Function | Address | Matches |
 |---|---|---|
@@ -330,6 +331,58 @@ are formats that Pure Mail does not have.
 
 Callers pass the mode from a global quality setting (`0x156e7fa`); some
 force mode 0. The exporter keeps the `MMX.DLL` alpha.
+
+#### `.sanm`: animated patches ✅
+
+Frames of the animated night scene at the oden stall (the dog, the smoke,
+the people at the counter). The names are hard-coded in the EXE, not taken
+from scripts.
+
+| Function | Address | Role |
+|---|---|---|
+| `SanmSceneCommand` | `0x401850` | engine function called from the script `sys` dispatcher (`0x430f1c`): `0` loads and starts the scene; `1..=10` store the argument in a per-track field; `0x14..=0x21` and `0x28..=0x35` switch a track on or off; `0xff` stops the scene |
+| `LoadSanmScene` | `0x401950` | loads `bg0001.crgb`, `bg0002.crgb`, the 41 `.sanm`, then 28 `.CHAR` into a (pointer, size) table at `0x48570c`; builds the frame sequences (frame, duration, next) |
+| `UpdateSanmScene` | `0x402240` | per tick: when a track's frame is due, blits it with `BlitBgr800` |
+| `BlitBgr800` | `0x4139d0` | copies `w × h` `B, G, R` pixels opaquely into the 800 × 600 bottom-up back buffer, destination row `600 − y − h` |
+
+Layout:
+
+| Offset | Size | Field |
+|---|---|---|
+| `0x00` | 16 | four `u32`: inclusive screen rectangle `x0, y0, x1, y1` |
+| `0x10` | `w · h · 3` | raw bottom-up `B, G, R`, `w = x1 − x0 + 1`, `h = y1 − y0 + 1` |
+
+No key colour and no alpha: the patch replaces the background. All 41 files
+fit (widths are multiples of 8, the largest is 200 × 197). The decoder
+returns the picture with its position `(x0, y0)`; pasted on `bg0001.crgb`
+the patches line up with the background.
+
+#### `.bmp` ✅
+
+`PB17_800.BMP` is a plain Windows bitmap (`BITMAPINFOHEADER`, 800 × 600,
+24-bit, uncompressed, bottom-up). The EXE does not reference it: it is
+wallpaper 17, the one missing from `OMAKE\bmp` (below). `decode_bmp` reads
+24-bit uncompressed bitmaps only.
+
+#### Extras: `OMAKE\bmp\*.LZ` ✅
+
+33 desktop wallpapers (800 × 600, 1024 × 768, 1280 × 960), each in a
+single-file LZSS container. No program in the install reads them; every
+field below is checked against all 33 files (`tests/pbox_game_data.rs`).
+
+| Offset | Size | Field |
+|---|---|---|
+| `0x00` | 4 | header bytes as in a pack entry: byte 2 is the compression flag (`00 00 01 00` in every file) |
+| `0x04` | 52 | original file name, Shift-JIS, NUL-padded (`PB01_800.BMP`) |
+| `0x38` | 4 | stored size |
+| `0x3C` | 4 | original size |
+| `0x40` | 4 | wrapping `u32` sum of the original bytes |
+| `0x44` | 4 | wrapping `u32` sum of the stored bytes |
+| `0x48` | 24 | three `FILETIME`s of the original file (creation, last access, last write; April 2001) |
+| `0x60` | stored size | `DecodeLz` stream, ends exactly at the end of the file |
+
+The unpacked files are 24-bit BMPs. Implementation: `src/lzfile.rs`;
+`vntools adv2 convert *.LZ -o out` writes `<name>.BMP.png`.
 
 ## Scripts (`.obj`) ✅ (bytecode, engine functions)
 

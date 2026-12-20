@@ -23,7 +23,14 @@ pub enum GraphicKind {
     Bgr { width: u32, height: u32 },
     /// Uncompressed bottom-up 8-bit values.
     Gray { width: u32, height: u32 },
+    /// `.sanm` (build 201): a screen rectangle, then its `B, G, R` pixels.
+    Sanm,
+    /// `.bmp` (build 201): a Windows bitmap.
+    Bmp,
 }
+
+/// Size of the rectangle in front of the pixels of a `.sanm` file.
+pub const SANM_HEADER_SIZE: usize = 16;
 
 /// `.img` files are raw `B, G, R` of many sizes; the engine hard-codes
 /// each one. Keyed by file size.
@@ -83,6 +90,8 @@ pub fn is_graphic(name: &str) -> bool {
             | "msk"
             | "map"
             | "rol"
+            | "sanm"
+            | "bmp"
     )
 }
 
@@ -129,6 +138,8 @@ pub fn kind(name: &str, size: usize) -> Result<GraphicKind, ImageError> {
         "alpm" | "msk" | "map" => screen_gray,
         // Staff roll: 608 pixels wide, as tall as needed.
         "rol" => rows(name, size, 608, 1)?,
+        "sanm" => GraphicKind::Sanm,
+        "bmp" => GraphicKind::Bmp,
         _ => return Err(ImageError::UnknownFormat(name.to_owned())),
     })
 }
@@ -159,6 +170,8 @@ pub fn decode(name: &str, data: &[u8]) -> Result<Vec<Picture>, ImageError> {
         GraphicKind::Char => single(image::decode_char(data, SCREEN_WIDTH, SCREEN_HEIGHT)?),
         GraphicKind::Bgr { width, height } => single(image::decode_bgr(data, width, height)?),
         GraphicKind::Gray { width, height } => single(image::decode_gray(data, width, height)?),
+        GraphicKind::Sanm => Ok(vec![decode_sanm(data)?]),
+        GraphicKind::Bmp => single(image::decode_bmp(data)?),
         GraphicKind::Anim => {
             let anim = Anim::parse(data)?;
             anim.frames
@@ -181,6 +194,37 @@ pub fn decode(name: &str, data: &[u8]) -> Result<Vec<Picture>, ImageError> {
                 .collect()
         }
     }
+}
+
+/// Decodes a `.sanm` file: one frame of the animated patches of the build
+/// 201 mini game (`pleasure.exe` `0x401950` loads them, `0x4139d0` copies
+/// them opaquely into the 800x600 back buffer).
+///
+/// The file starts with four little-endian `u32`: the inclusive screen
+/// rectangle `x0, y0, x1, y1`. Then come `(x1 - x0 + 1) * (y1 - y0 + 1)`
+/// uncompressed bottom-up `B, G, R` pixels.
+pub fn decode_sanm(data: &[u8]) -> Result<Picture, ImageError> {
+    let header = data
+        .get(..SANM_HEADER_SIZE)
+        .ok_or(ImageError::Truncated(".sanm rectangle"))?;
+    let field = |i: usize| {
+        let at = i * 4;
+        u32::from_le_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+    };
+    let (x0, y0, x1, y1) = (field(0), field(1), field(2), field(3));
+    let span = |lo: u32, hi: u32| {
+        hi.checked_sub(lo)
+            .and_then(|d| d.checked_add(1))
+            .ok_or(ImageError::BadHeader(
+                ".sanm rectangle ends before it starts",
+            ))
+    };
+    let (width, height) = (span(x0, x1)?, span(y0, y1)?);
+    Ok(Picture {
+        label: String::new(),
+        position: Some((x0, y0)),
+        image: image::decode_bgr(&data[SANM_HEADER_SIZE..], width, height)?,
+    })
 }
 
 #[cfg(test)]
@@ -221,6 +265,40 @@ mod tests {
         ));
         assert!(is_graphic("a.Crgb"));
         assert!(!is_graphic("a.adp4"));
+        assert_eq!(kind("dog0001.SANM", 1).unwrap(), GraphicKind::Sanm);
+        assert_eq!(kind("PB17_800.BMP", 1).unwrap(), GraphicKind::Bmp);
+    }
+
+    #[test]
+    fn decodes_a_sanm_patch() {
+        // A 2x2 patch at (10, 20): bottom row first.
+        let mut data = Vec::new();
+        for v in [10u32, 20, 11, 21] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        data.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        let pictures = decode("x.sanm", &data).unwrap();
+        assert_eq!(pictures.len(), 1);
+        let picture = &pictures[0];
+        assert_eq!(picture.position, Some((10, 20)));
+        assert_eq!((picture.image.width, picture.image.height), (2, 2));
+        assert_eq!(picture.image.row(0), &[9, 8, 7, 12, 11, 10]);
+        assert_eq!(picture.image.row(1), &[3, 2, 1, 6, 5, 4]);
+
+        assert!(matches!(
+            decode_sanm(&data[..8]),
+            Err(ImageError::Truncated(_))
+        ));
+        assert!(matches!(
+            decode_sanm(&data[..data.len() - 1]),
+            Err(ImageError::BadSize { .. })
+        ));
+        let mut reversed = data.clone();
+        reversed[8..12].copy_from_slice(&9u32.to_le_bytes());
+        assert!(matches!(
+            decode_sanm(&reversed),
+            Err(ImageError::BadHeader(_))
+        ));
     }
 
     #[test]

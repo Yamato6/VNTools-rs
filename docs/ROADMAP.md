@@ -52,7 +52,8 @@ when a step is done.
 - [x] Identified: older pack layout (8-byte trailer, 32-byte entries), decoders inside the program, Indeo 3 and 5 movies
 - [x] Packs (build 201 layout, detected from the trailer)
 - [x] Pictures in Pure Mail formats (1562 of 1604; the decoders inside the program match LOCPU)
-- [ ] New pictures (`.sanm`, `.bmp`, `OMAKE` wallpapers) and sound (`.ADPS`, `.adp4`, `.midd`)
+- [x] New pictures: `.sanm` scene patches, `.bmp`, `OMAKE` `.LZ` wallpapers (all 1604 members decode)
+- [ ] Sound (`.ADPS`, `.adp4`, `.midd`)
 - [ ] Scripts, text export
 - [ ] Saves, movies, minigames and extras
 - [ ] Fuzz targets

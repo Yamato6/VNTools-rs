@@ -1,15 +1,17 @@
 //! Pixel codecs used by the graphics in `GRAPHIC.DAT`.
 //!
-//! None of the formats carries a header: the engine knows every size up
-//! front. All of them store rows **bottom-up** (like a BMP without its
-//! headers) and pixels as `B, G, R`. Decoded [`Image`]s are always top-down
-//! and in `R, G, B(, A)` order.
+//! Apart from `.bmp` (and the 16-byte rectangle of build 201 `.sanm`,
+//! handled in [`crate::graphic`]), none of the formats carries a header:
+//! the engine knows every size up front. All of them store rows
+//! **bottom-up** (like a BMP without its headers) and pixels as `B, G, R`.
+//! Decoded [`Image`]s are always top-down and in `R, G, B(, A)` order.
 //!
 //! * [`decode_crgb`]: opaque 24-bit image, RLE plus delta coding
 //!   (`LoadRgb` in the CPU DLLs).
 //! * [`decode_char`]: 24-bit sprite with alpha, run-length coded per row
 //!   (`DecodeChr`).
 //! * [`decode_bgr`] / [`decode_gray`]: uncompressed 24-bit and 8-bit pixels.
+//! * [`decode_bmp`]: a plain 24-bit Windows bitmap.
 
 use thiserror::Error;
 
@@ -44,6 +46,10 @@ pub enum ImageError {
     /// An `.anim` file is malformed.
     #[error("bad animation: {0}")]
     BadAnim(String),
+    /// The header of a format that has one (`.sanm`, `.bmp`) is malformed
+    /// or uses a variant this crate does not read.
+    #[error("bad header: {0}")]
+    BadHeader(&'static str),
 }
 
 /// Layout of the pixels of an [`Image`].
@@ -162,6 +168,67 @@ pub fn decode_gray(data: &[u8], width: u32, height: u32) -> Result<Image, ImageE
         width,
         height,
         format: PixelFormat::Gray8,
+        pixels,
+    })
+}
+
+/// Size of the `BITMAPFILEHEADER` of a `.bmp` file.
+const BMP_FILE_HEADER: usize = 14;
+/// Size of a `BITMAPINFOHEADER`, the smallest info header read here.
+const BMP_INFO_HEADER: usize = 40;
+
+/// Decodes a Windows bitmap as the build 201 data ships them
+/// (`PB17_800.BMP` and the `OMAKE\bmp\*.LZ` wallpapers): 24 bits per pixel,
+/// uncompressed (`BI_RGB`), rows bottom-up (or top-down when the height is
+/// negative) and padded to four bytes. Other bit depths and compressions
+/// are rejected.
+pub fn decode_bmp(data: &[u8]) -> Result<Image, ImageError> {
+    let u16_at = |at: usize| u16::from_le_bytes([data[at], data[at + 1]]);
+    let u32_at =
+        |at: usize| u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
+    if data.len() < BMP_FILE_HEADER + BMP_INFO_HEADER || !data.starts_with(b"BM") {
+        return Err(ImageError::BadHeader("not a BMP file"));
+    }
+    let pixel_offset = u32_at(10) as usize;
+    if (u32_at(14) as usize) < BMP_INFO_HEADER {
+        return Err(ImageError::BadHeader("BMP info header is too small"));
+    }
+    let width = u32_at(18);
+    let raw_height = u32_at(22) as i32;
+    if u16_at(26) != 1 || u16_at(28) != 24 || u32_at(30) != 0 {
+        return Err(ImageError::BadHeader(
+            "only uncompressed 24-bit BMP files are supported",
+        ));
+    }
+    let height = raw_height.unsigned_abs();
+    if width == 0 || height == 0 {
+        return Err(ImageError::BadHeader("BMP has no pixels"));
+    }
+    let row = byte_count(width, 1, 3)?;
+    let stride = row
+        .checked_next_multiple_of(4)
+        .ok_or(ImageError::Overflow { width, height })?;
+    // The last row needs no padding.
+    let needed = stride
+        .checked_mul(height as usize - 1)
+        .and_then(|n| n.checked_add(row))
+        .ok_or(ImageError::Overflow { width, height })?;
+    let rows = data
+        .get(pixel_offset..)
+        .filter(|rows| rows.len() >= needed)
+        .ok_or(ImageError::Truncated("BMP pixel rows"))?;
+    let mut pixels = Vec::with_capacity(byte_count(width, height, 3)?);
+    for y in 0..height as usize {
+        pixels.extend_from_slice(&rows[y * stride..y * stride + row]);
+    }
+    bgr_to_rgb(&mut pixels, 3);
+    if raw_height > 0 {
+        flip_rows(&mut pixels, row);
+    }
+    Ok(Image {
+        width,
+        height,
+        format: PixelFormat::Rgb8,
         pixels,
     })
 }
@@ -335,6 +402,59 @@ pub fn decode_char(data: &[u8], width: u32, height: u32) -> Result<Image, ImageE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 24-bit BMP of `width` x `height` with the given rows as stored.
+    fn bmp(width: u32, height: i32, stored_rows: &[&[u8]]) -> Vec<u8> {
+        let pixels: Vec<u8> = stored_rows.concat();
+        let mut data = Vec::new();
+        data.extend_from_slice(b"BM");
+        data.extend_from_slice(&(54 + pixels.len() as u32).to_le_bytes());
+        data.extend_from_slice(&[0; 4]);
+        data.extend_from_slice(&54u32.to_le_bytes());
+        data.extend_from_slice(&40u32.to_le_bytes());
+        data.extend_from_slice(&width.to_le_bytes());
+        data.extend_from_slice(&height.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&24u16.to_le_bytes());
+        data.extend_from_slice(&[0; 24]);
+        data.extend_from_slice(&pixels);
+        data
+    }
+
+    #[test]
+    fn bmp_rows_are_padded_and_flipped() {
+        // 1 pixel wide: 3 bytes of pixel and 1 of padding per row.
+        let data = bmp(1, 2, &[&[1, 2, 3, 0], &[4, 5, 6, 0]]);
+        let image = decode_bmp(&data).unwrap();
+        assert_eq!((image.width, image.height), (1, 2));
+        assert_eq!(image.pixels, [6, 5, 4, 3, 2, 1]);
+        // A negative height means top-down rows; the last row may omit
+        // its padding.
+        let data = bmp(1, -2, &[&[1, 2, 3, 0], &[4, 5, 6]]);
+        assert_eq!(decode_bmp(&data).unwrap().pixels, [3, 2, 1, 6, 5, 4]);
+    }
+
+    #[test]
+    fn bmp_rejects_what_it_cannot_read() {
+        let good = bmp(1, 1, &[&[1, 2, 3, 0]]);
+        assert!(matches!(
+            decode_bmp(&good[..40]),
+            Err(ImageError::BadHeader(_))
+        ));
+        let mut eight_bit = good.clone();
+        eight_bit[28] = 8;
+        assert!(matches!(
+            decode_bmp(&eight_bit),
+            Err(ImageError::BadHeader(_))
+        ));
+        assert!(matches!(
+            decode_bmp(&good[..56]),
+            Err(ImageError::Truncated(_))
+        ));
+        let mut far = good.clone();
+        far[10..14].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(matches!(decode_bmp(&far), Err(ImageError::Truncated(_))));
+    }
 
     #[test]
     fn crgb_delta_components() {

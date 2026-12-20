@@ -22,6 +22,10 @@ import ghidra.program.model.symbol.SourceType;
 public class Adv201NameFunctions extends GhidraScript {
 
     private static final Object[][] FUNCTIONS = {
+        {0x401850L, "SanmSceneCommand"},
+        {0x401950L, "LoadSanmScene"},
+        {0x402240L, "UpdateSanmScene"},
+        {0x4139d0L, "BlitBgr800"},
         {0x41a590L, "LoadPackIndex"},
         {0x41a730L, "LoadGameFile"},
         {0x41a910L, "GameFileExists"},
