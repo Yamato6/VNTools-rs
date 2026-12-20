@@ -4,14 +4,17 @@
 //! Layout, from the start of the file:
 //!
 //! ```text
-//! [member data ........................][index (LZSS)][trailer, 12 bytes]
+//! [member data ........................][index (LZSS)][trailer]
 //! ```
 //!
-//! * The trailer is three little-endian `u32` values, every byte XORed with
-//!   `0xF0`: packed index size, unpacked index size, and an unknown value
+//! Two builds of the engine write two variants (see [`Layout`]); the reader
+//! tells them apart from the trailer.
+//!
+//! * The trailer holds little-endian `u32` values: packed index size,
+//!   unpacked index size and, in the newer layout only, an unknown value
 //!   (possibly a checksum).
 //! * The index sits right before the trailer. Once decompressed it is an
-//!   array of 80-byte entries (see [`Entry`]).
+//!   array of fixed-size entries (see [`Entry`]).
 //! * Member data starts at offset 0 and members are stored back to back.
 
 use std::fs::File;
@@ -22,19 +25,51 @@ use thiserror::Error;
 
 use crate::lzss::{self, LzssError};
 
-/// Size of the encrypted trailer at the end of a pack.
+/// Size of the encrypted trailer at the end of a Pure Mail pack.
 pub const TRAILER_SIZE: u64 = 12;
-/// Key every trailer byte is XORed with.
+/// Key every Pure Mail trailer byte is XORed with.
 pub const TRAILER_XOR: u8 = 0xF0;
-/// Size of one decompressed index entry.
+/// Size of one decompressed Pure Mail index entry.
 pub const ENTRY_SIZE: usize = 80;
 const HEADER_SIZE: usize = 4;
-const NAME_SIZE: usize = 64;
 /// Upper bound for the unpacked index, far above any shipped pack
 /// (VOICE.DAT has 15 429 entries, about 1.2 MiB).
 const MAX_INDEX_SIZE: u32 = 64 << 20;
 /// Header byte that marks an LZSS-compressed member.
 const HEADER_COMPRESSED: usize = 2;
+
+/// The pack variant, which depends on the engine build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// OverflowADV2 as shipped with Pure Mail: 12-byte trailer XORed with
+    /// [`TRAILER_XOR`], 80-byte entries with 64-byte names.
+    Adv2,
+    /// The older build 201 (Pleasure Box, `OF_ADV21.INI`): 8-byte trailer
+    /// stored bitwise NOT, 32-byte entries with 16-byte names.
+    Adv201,
+}
+
+impl Layout {
+    /// Size of the trailer at the end of the file.
+    pub fn trailer_size(self) -> u64 {
+        match self {
+            Self::Adv2 => TRAILER_SIZE,
+            Self::Adv201 => 8,
+        }
+    }
+
+    /// Size of one decompressed index entry.
+    pub fn entry_size(self) -> usize {
+        match self {
+            Self::Adv2 => ENTRY_SIZE,
+            Self::Adv201 => 32,
+        }
+    }
+
+    fn name_size(self) -> usize {
+        self.entry_size() - HEADER_SIZE - 12
+    }
+}
 
 /// Errors produced while reading a pack.
 #[derive(Debug, Error)]
@@ -45,7 +80,7 @@ pub enum PackError {
     TooSmall(u64),
     #[error("index size {packed} (packed) does not fit in a {file_size}-byte file")]
     IndexOutOfBounds { packed: u32, file_size: u64 },
-    #[error("unpacked index size {0} is not a multiple of {ENTRY_SIZE} or is too large")]
+    #[error("unpacked index size {0} is not a multiple of the entry size or is too large")]
     BadIndexSize(u32),
     #[error("index could not be decompressed: {0}")]
     Index(#[source] LzssError),
@@ -61,29 +96,42 @@ pub enum PackError {
     },
 }
 
-/// The decoded 12-byte trailer.
+/// The decoded trailer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Trailer {
     /// Size of the LZSS-compressed index.
     pub index_packed_size: u32,
     /// Size of the index once decompressed.
     pub index_size: u32,
-    /// Meaning not known yet; differs for every pack.
-    pub unknown: u32,
+    /// Third word of the [`Layout::Adv2`] trailer. Meaning not known yet;
+    /// differs for every pack. `None` in [`Layout::Adv201`], which has no
+    /// third word.
+    pub unknown: Option<u32>,
 }
 
 impl Trailer {
-    /// Decodes a raw (still XORed) trailer.
+    /// Decodes a raw (still XORed) [`Layout::Adv2`] trailer.
     pub fn decode(raw: [u8; TRAILER_SIZE as usize]) -> Self {
         let plain = raw.map(|b| b ^ TRAILER_XOR);
-        let word =
-            |i: usize| u32::from_le_bytes([plain[i], plain[i + 1], plain[i + 2], plain[i + 3]]);
         Self {
-            index_packed_size: word(0),
-            index_size: word(4),
-            unknown: word(8),
+            index_packed_size: le32(&plain, 0),
+            index_size: le32(&plain, 4),
+            unknown: Some(le32(&plain, 8)),
         }
     }
+
+    /// Decodes a raw (still inverted) [`Layout::Adv201`] trailer.
+    pub fn decode_201(raw: [u8; 8]) -> Self {
+        Self {
+            index_packed_size: !le32(&raw, 0),
+            index_size: !le32(&raw, 4),
+            unknown: None,
+        }
+    }
+}
+
+fn le32(raw: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes([raw[i], raw[i + 1], raw[i + 2], raw[i + 3]])
 }
 
 /// One member of a pack.
@@ -109,18 +157,18 @@ impl Entry {
         self.header[HEADER_COMPRESSED] != 0
     }
 
-    fn parse(raw: &[u8]) -> Self {
-        let word = |i: usize| u32::from_le_bytes([raw[i], raw[i + 1], raw[i + 2], raw[i + 3]]);
-        let name_field = &raw[HEADER_SIZE..HEADER_SIZE + NAME_SIZE];
-        let name_len = name_field.iter().position(|&b| b == 0).unwrap_or(NAME_SIZE);
+    fn parse(raw: &[u8], layout: Layout) -> Self {
+        let name_size = layout.name_size();
+        let name_field = &raw[HEADER_SIZE..HEADER_SIZE + name_size];
+        let name_len = name_field.iter().position(|&b| b == 0).unwrap_or(name_size);
         let (name, _, _) = encoding_rs::SHIFT_JIS.decode(&name_field[..name_len]);
-        let fields = HEADER_SIZE + NAME_SIZE;
+        let fields = HEADER_SIZE + name_size;
         Self {
             name: name.into_owned(),
             header: [raw[0], raw[1], raw[2], raw[3]],
-            offset: word(fields),
-            packed_size: word(fields + 4),
-            size: word(fields + 8),
+            offset: le32(raw, fields),
+            packed_size: le32(raw, fields + 4),
+            size: le32(raw, fields + 8),
         }
     }
 }
@@ -129,6 +177,7 @@ impl Entry {
 #[derive(Debug)]
 pub struct Pack<R> {
     reader: R,
+    layout: Layout,
     trailer: Trailer,
     data_end: u64,
     entries: Vec<Entry>,
@@ -142,62 +191,33 @@ impl Pack<BufReader<File>> {
 }
 
 impl<R: Read + Seek> Pack<R> {
-    /// Reads the trailer and index from `reader`.
+    /// Reads the trailer and index from `reader`, detecting the [`Layout`]:
+    /// the Pure Mail layout is tried first, then build 201. When neither
+    /// fits, the Pure Mail error is returned.
     pub fn from_reader(mut reader: R) -> Result<Self, PackError> {
-        let file_size = reader.seek(SeekFrom::End(0))?;
-        if file_size < TRAILER_SIZE {
-            return Err(PackError::TooSmall(file_size));
+        let adv2 = match read_index(&mut reader, Layout::Adv2) {
+            Ok(parts) => return Ok(Self::assemble(reader, Layout::Adv2, parts)),
+            Err(e) => e,
+        };
+        match read_index(&mut reader, Layout::Adv201) {
+            Ok(parts) => Ok(Self::assemble(reader, Layout::Adv201, parts)),
+            Err(_) => Err(adv2),
         }
+    }
 
-        let mut raw = [0u8; TRAILER_SIZE as usize];
-        reader.seek(SeekFrom::Start(file_size - TRAILER_SIZE))?;
-        reader.read_exact(&mut raw)?;
-        let trailer = Trailer::decode(raw);
-
-        let packed = u64::from(trailer.index_packed_size);
-        let data_end =
-            (file_size - TRAILER_SIZE)
-                .checked_sub(packed)
-                .ok_or(PackError::IndexOutOfBounds {
-                    packed: trailer.index_packed_size,
-                    file_size,
-                })?;
-        if trailer.index_size > MAX_INDEX_SIZE || trailer.index_size as usize % ENTRY_SIZE != 0 {
-            return Err(PackError::BadIndexSize(trailer.index_size));
-        }
-
-        let mut packed_index = vec![0u8; trailer.index_packed_size as usize];
-        reader.seek(SeekFrom::Start(data_end))?;
-        reader.read_exact(&mut packed_index)?;
-        let index = lzss::decompress(&packed_index, trailer.index_size as usize)
-            .map_err(PackError::Index)?;
-
-        let entries = index
-            .chunks_exact(ENTRY_SIZE)
-            .map(Entry::parse)
-            .collect::<Vec<_>>();
-        for (index, entry) in entries.iter().enumerate() {
-            let end = u64::from(entry.offset) + u64::from(entry.packed_size);
-            if end > data_end {
-                return Err(PackError::EntryOutOfBounds {
-                    index,
-                    name: entry.name.clone(),
-                });
-            }
-            if !entry.is_compressed() && entry.packed_size != entry.size {
-                return Err(PackError::InconsistentEntry {
-                    index,
-                    name: entry.name.clone(),
-                });
-            }
-        }
-
-        Ok(Self {
+    fn assemble(reader: R, layout: Layout, (trailer, data_end, entries): IndexParts) -> Self {
+        Self {
             reader,
+            layout,
             trailer,
             data_end,
             entries,
-        })
+        }
+    }
+
+    /// The pack variant this file uses.
+    pub fn layout(&self) -> Layout {
+        self.layout
     }
 
     /// The decoded trailer.
@@ -244,27 +264,98 @@ impl<R: Read + Seek> Pack<R> {
     }
 }
 
+type IndexParts = (Trailer, u64, Vec<Entry>);
+
+/// Reads and checks the trailer and index of `reader` as `layout`.
+fn read_index<R: Read + Seek>(reader: &mut R, layout: Layout) -> Result<IndexParts, PackError> {
+    let trailer_size = layout.trailer_size();
+    let file_size = reader.seek(SeekFrom::End(0))?;
+    if file_size < trailer_size {
+        return Err(PackError::TooSmall(file_size));
+    }
+
+    reader.seek(SeekFrom::Start(file_size - trailer_size))?;
+    let trailer = match layout {
+        Layout::Adv2 => {
+            let mut raw = [0u8; TRAILER_SIZE as usize];
+            reader.read_exact(&mut raw)?;
+            Trailer::decode(raw)
+        }
+        Layout::Adv201 => {
+            let mut raw = [0u8; 8];
+            reader.read_exact(&mut raw)?;
+            Trailer::decode_201(raw)
+        }
+    };
+
+    let packed = u64::from(trailer.index_packed_size);
+    let data_end =
+        (file_size - trailer_size)
+            .checked_sub(packed)
+            .ok_or(PackError::IndexOutOfBounds {
+                packed: trailer.index_packed_size,
+                file_size,
+            })?;
+    let entry_size = layout.entry_size();
+    if trailer.index_size > MAX_INDEX_SIZE || trailer.index_size as usize % entry_size != 0 {
+        return Err(PackError::BadIndexSize(trailer.index_size));
+    }
+
+    let mut packed_index = vec![0u8; trailer.index_packed_size as usize];
+    reader.seek(SeekFrom::Start(data_end))?;
+    reader.read_exact(&mut packed_index)?;
+    let index =
+        lzss::decompress(&packed_index, trailer.index_size as usize).map_err(PackError::Index)?;
+
+    let entries = index
+        .chunks_exact(entry_size)
+        .map(|raw| Entry::parse(raw, layout))
+        .collect::<Vec<_>>();
+    for (index, entry) in entries.iter().enumerate() {
+        let end = u64::from(entry.offset) + u64::from(entry.packed_size);
+        if end > data_end {
+            return Err(PackError::EntryOutOfBounds {
+                index,
+                name: entry.name.clone(),
+            });
+        }
+        if !entry.is_compressed() && entry.packed_size != entry.size {
+            return Err(PackError::InconsistentEntry {
+                index,
+                name: entry.name.clone(),
+            });
+        }
+    }
+    Ok((trailer, data_end, entries))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Cursor;
 
-    /// Builds one raw 80-byte index entry.
-    fn entry(
+    /// Builds one raw index entry for `layout`.
+    fn entry_in(
+        layout: Layout,
         name: &str,
         compressed: bool,
         offset: u32,
         packed: u32,
         size: u32,
-    ) -> [u8; ENTRY_SIZE] {
-        let mut raw = [0u8; ENTRY_SIZE];
+    ) -> Vec<u8> {
+        let mut raw = vec![0u8; layout.entry_size()];
         raw[HEADER_COMPRESSED] = u8::from(compressed);
         raw[HEADER_SIZE..HEADER_SIZE + name.len()].copy_from_slice(name.as_bytes());
-        let fields = HEADER_SIZE + NAME_SIZE;
+        let fields = HEADER_SIZE + layout.name_size();
         raw[fields..fields + 4].copy_from_slice(&offset.to_le_bytes());
         raw[fields + 4..fields + 8].copy_from_slice(&packed.to_le_bytes());
         raw[fields + 8..fields + 12].copy_from_slice(&size.to_le_bytes());
         raw
+    }
+
+    /// Builds one raw 80-byte Pure Mail index entry.
+    fn entry(name: &str, compressed: bool, offset: u32, packed: u32, size: u32) -> Vec<u8> {
+        entry_in(Layout::Adv2, name, compressed, offset, packed, size)
     }
 
     /// Appends a literal-encoded index and an XORed trailer to `data`.
@@ -282,34 +373,49 @@ mod tests {
         file
     }
 
-    fn sample() -> Vec<u8> {
+    /// Appends a literal-encoded index and an inverted build 201 trailer.
+    fn assemble_201(data: &[u8], index: &[u8]) -> Vec<u8> {
+        let packed_index = lzss::encode_literals(index);
+        let mut file = data.to_vec();
+        file.extend_from_slice(&packed_index);
+        for word in [packed_index.len() as u32, index.len() as u32] {
+            file.extend_from_slice(&(!word).to_le_bytes());
+        }
+        file
+    }
+
+    /// Two members, one compressed and one stored, as `(data, index)`.
+    fn members(layout: Layout) -> (Vec<u8>, Vec<u8>) {
         let first = b"compressed member payload";
         let first_stored = lzss::encode_literals(first);
         let second = b"stored member";
         let mut data = first_stored.clone();
         data.extend_from_slice(second);
-        let mut index = Vec::new();
-        index.extend_from_slice(&entry(
+        let mut index = entry_in(
+            layout,
             "start.obj",
             true,
             0,
             first_stored.len() as u32,
             first.len() as u32,
-        ));
-        index.extend_from_slice(&entry(
+        );
+        index.extend(entry_in(
+            layout,
             "se18.ADP4",
             false,
             first_stored.len() as u32,
             second.len() as u32,
             second.len() as u32,
         ));
+        (data, index)
+    }
+
+    fn sample() -> Vec<u8> {
+        let (data, index) = members(Layout::Adv2);
         assemble(&data, &index, 0x1234_5678)
     }
 
-    #[test]
-    fn reads_index_and_members() {
-        let mut pack = Pack::from_reader(Cursor::new(sample())).unwrap();
-        assert_eq!(pack.trailer().unknown, 0x1234_5678);
+    fn check_members<R: Read + Seek>(pack: &mut Pack<R>) {
         let names: Vec<_> = pack.entries().iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["start.obj", "se18.ADP4"]);
 
@@ -320,6 +426,33 @@ mod tests {
         let second = pack.find("SE18.adp4").unwrap().clone();
         assert!(!second.is_compressed());
         assert_eq!(pack.read(&second).unwrap(), b"stored member");
+    }
+
+    #[test]
+    fn reads_index_and_members() {
+        let mut pack = Pack::from_reader(Cursor::new(sample())).unwrap();
+        assert_eq!(pack.layout(), Layout::Adv2);
+        assert_eq!(pack.trailer().unknown, Some(0x1234_5678));
+        check_members(&mut pack);
+    }
+
+    #[test]
+    fn reads_build_201_layout() {
+        let (data, index) = members(Layout::Adv201);
+        let mut pack = Pack::from_reader(Cursor::new(assemble_201(&data, &index))).unwrap();
+        assert_eq!(pack.layout(), Layout::Adv201);
+        assert_eq!(pack.trailer().unknown, None);
+        assert_eq!(pack.trailer().index_size, 64);
+        assert_eq!(pack.data_end(), data.len() as u64);
+        check_members(&mut pack);
+    }
+
+    #[test]
+    fn build_201_name_fills_its_field() {
+        let name = "0123456789abcdef";
+        let index = entry_in(Layout::Adv201, name, false, 0, 0, 0);
+        let pack = Pack::from_reader(Cursor::new(assemble_201(&[], &index))).unwrap();
+        assert_eq!(pack.entries()[0].name, name);
     }
 
     #[test]

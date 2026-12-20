@@ -146,7 +146,10 @@ pub(crate) fn info(path: &Path) -> Result<(), String> {
         "index:         {} bytes packed, {} unpacked",
         trailer.index_packed_size, trailer.index_size
     );
-    println!("trailer word3: {:#010x} (unknown)", trailer.unknown);
+    println!("layout:        {:?}", pack.layout());
+    if let Some(word) = trailer.unknown {
+        println!("trailer word3: {word:#010x} (unknown)");
+    }
 
     let mut by_ext: BTreeMap<String, (usize, u64)> = BTreeMap::new();
     for entry in pack.entries() {

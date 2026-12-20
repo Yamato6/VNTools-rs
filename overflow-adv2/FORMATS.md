@@ -109,6 +109,60 @@ size *n*, and the last one ends exactly where the index starts.
 | SOUND.DAT | 544 | `.adp4` 515, `.adps` 29 (all stored) |
 | VOICE.DAT | 15429 | `.adp4` (all stored) |
 
+### Build 201 packs ✅
+
+Pleasure Box (`pleasure.exe`, April 2001, window classes `OverFlowADV_201_*`,
+`OF_ADV21.INI`) runs an older build of the engine with a smaller pack layout.
+The reader tries the Pure Mail layout first and falls back to this one
+(`Layout::Adv201`).
+
+```
+offset 0                                          file end
+| member data, back to back | index (LZSS) | trailer (8) |
+```
+
+- **Trailer**: the last 8 bytes, two little-endian `u32` values stored
+  **bitwise NOT** (`~x`, not XOR `0xF0`): packed index size, unpacked index
+  size (multiple of 32). There is no third word. `LoadPackIndex` (`0x41a590`)
+  seeks to `-8` from the end, inverts both words, seeks to `-8 - packed` and
+  decodes the index with `DecodeLz` (`0x41aef0`, the same LZSS as above:
+  4 KiB ring, zero-filled, write position `0xFEE`). The entry count is
+  `unpacked >> 5`.
+- **Index entry (32 bytes)**: the same fields as Pure Mail's 80-byte entry
+  with a 16-byte name.
+
+  | Offset | Size | Field |
+  |---|---|---|
+  | 0 | 4 | header bytes (same meaning as above) |
+  | 4 | 16 | file name, Shift-JIS, NUL-padded (may fill all 16 bytes) |
+  | 20 | 4 | data offset from the start of the file |
+  | 24 | 4 | stored (packed) size |
+  | 28 | 4 | unpacked size |
+
+- **Header byte 3, bit 1**: when `ReadPackMember` (`0x41aba0`) finds
+  `header[3] & 2` set on a compressed member, the stored data starts with a
+  big-endian `u32` that replaces the unpacked size. No member of the four
+  shipped packs sets the bit (scripts have `header[3] = 1`, everything else 0),
+  so the reader ignores it.
+- **Lookup order** in `LoadGameFile` (`0x41a730`):
+  1. a loose file `<game dir>\PACK\<name>`;
+  2. the `PACK\SUB.DAT` index: a match without bit 1 is returned as is;
+  3. the pack's own index (`lstrcmpiA`, case-insensitive). When step 2
+     matched an entry with bit 1, the `SUB.DAT` copy is applied to the pack
+     copy as a patch (`0x41ad90`, not studied).
+
+  The game ships no `SUB.DAT`. `InitGamePaths` (`0x41b3c0`) builds the pack
+  paths and calls `LoadPackIndex` for each of the four packs.
+
+Pleasure Box contents (folder `pack\`, lower-case names):
+
+| Pack | Entries | Members |
+|---|---|---|
+| script.dat | 81 | `.obj` (all compressed) |
+| graphic.dat | 1604 | `.char` 971, `.anim` 284, `.crgb` 215, `.alpf` 50, `.sanm` 41, `.img` 31, `.rol` 5, `.alpm` 3, `.alpa` 1, `.msk` 1, `.map` 1, `.bmp` 1 (14 stored) |
+| sound.dat | 134 | `.ADPS` 100 (stored), `.midd` 34 (compressed) |
+| voice.dat | 5926 | `.adp4` (all stored) |
+
 Implementation: `src/pack.rs`.
 
 ## Graphics ✅
