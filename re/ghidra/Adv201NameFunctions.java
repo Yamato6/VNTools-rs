@@ -25,6 +25,7 @@ public class Adv201NameFunctions extends GhidraScript {
         {0x401850L, "SanmSceneCommand"},
         {0x401950L, "LoadSanmScene"},
         {0x402240L, "UpdateSanmScene"},
+        {0x4067e0L, "PlayBgm"},
         {0x4139d0L, "BlitBgr800"},
         {0x41a590L, "LoadPackIndex"},
         {0x41a730L, "LoadGameFile"},
@@ -40,6 +41,8 @@ public class Adv201NameFunctions extends GhidraScript {
         {0x420680L, "DecodeChrThreshold"},
         {0x4207c0L, "DecodeChrLevels"},
         {0x420990L, "DecodeChrMmx"},
+        {0x4281a0L, "PlayMidiBgm"},
+        {0x42b640L, "PlayWaveBgm"},
     };
 
     @Override

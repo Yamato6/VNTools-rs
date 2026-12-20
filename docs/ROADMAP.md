@@ -53,7 +53,7 @@ when a step is done.
 - [x] Packs (build 201 layout, detected from the trailer)
 - [x] Pictures in Pure Mail formats (1562 of 1604; the decoders inside the program match LOCPU)
 - [x] New pictures: `.sanm` scene patches, `.bmp`, `OMAKE` `.LZ` wallpapers (all 1604 members decode)
-- [ ] Sound (`.ADPS`, `.adp4`, `.midd`)
+- [x] Sound (22050 Hz; Pure Mail ADPCM decoders) and MIDI music (`.midd` = Standard MIDI Files)
 - [ ] Scripts, text export
 - [ ] Saves, movies, minigames and extras
 - [ ] Fuzz targets

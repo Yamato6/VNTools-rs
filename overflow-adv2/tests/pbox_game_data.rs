@@ -149,3 +149,54 @@ fn pbox_omake_wallpapers_unpack() {
         );
     }
 }
+
+/// Every sound and voice member decodes: ADPCM (`.ADPS`, `.adp4`) with the
+/// Pure Mail decoders, MIDI music (`.midd`) as Standard MIDI Files.
+#[test]
+fn pbox_every_sound_decodes() {
+    use overflow_adv2::audio;
+
+    let (Some(sound), Some(voice)) = (pack_path("sound.dat"), pack_path("voice.dat")) else {
+        eprintln!("PBOX_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut music = 0usize;
+    let mut midi = 0usize;
+    let mut mono = 0usize;
+    let mut empty = 0usize;
+    for path in [sound, voice] {
+        let mut pack = Pack::open(&path).unwrap();
+        assert_eq!(pack.layout().sample_rate(), audio::SAMPLE_RATE_201);
+        let entries = pack.entries().to_vec();
+        for entry in &entries {
+            let data = pack.read(entry).unwrap();
+            let name = entry.name.to_ascii_lowercase();
+            if name.ends_with(".adps") {
+                let decoded =
+                    audio::decode_adps(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                assert!(
+                    !decoded.intro.is_empty() || !decoded.looped.is_empty(),
+                    "{}",
+                    entry.name
+                );
+                music += 1;
+            } else if name.ends_with(".midd") {
+                audio::check_midd(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                // Format 0, one track, 480 ticks per quarter note.
+                assert_eq!(data[8..14], [0, 0, 0, 1, 1, 0xE0], "{}", entry.name);
+                midi += 1;
+            } else {
+                assert!(name.ends_with(".adp4"), "{}", entry.name);
+                let samples =
+                    audio::decode_adp4(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                // Silent stubs: just a length of 0.
+                assert_eq!(samples.is_empty(), data.len() == 4, "{}", entry.name);
+                empty += usize::from(samples.is_empty());
+                mono += 1;
+            }
+        }
+    }
+    assert_eq!((music, midi, mono), (100, 34, 5926));
+    // Voices shipped as 4-byte stubs (Pure Mail has 135 such stubs too).
+    assert_eq!(empty, 143);
+}

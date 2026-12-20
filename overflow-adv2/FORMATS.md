@@ -615,7 +615,7 @@ Text placeholders, expanded when the text is shown: `$M0` and `$N0`, the
 hero's family and given names, and `$H0`, his chat handle. `\n` (a
 backslash and `n`) is a line break.
 
-## Audio (`.adp4`, `.adps`) ✅
+## Audio (`.adp4`, `.adps`, `.midd`) ✅
 
 Both formats are a 4-bit ADPCM decoded by `PMAIL.EXE` itself (no codec
 DLL). Output goes through `waveOut` as **44 100 Hz, 16-bit stereo**; one
@@ -682,6 +682,41 @@ block 2: u32 n = b − 4, then n bytes
 byte pairs `(left, right)`, low nibbles first, so each pair gives two
 stereo frames. The engine plays block 1 once and then repeats block 2
 (`0x41fb80`); 19 of the 29 tracks have an empty intro.
+
+### Build 201 (Pleasure Box) ✅
+
+`sound.dat` holds 100 `.ADPS` (stored) and 34 `.midd` (compressed);
+`voice.dat` holds 5 926 `.adp4` (stored). Unlike Pure Mail, sound effects
+(`se*`) are `.adps` too. The ADPCM files use the layouts above and decode
+with the same code, but the output is opened at **22 050 Hz**: the
+`waveOutOpen` call at `0x42bc8e` fills its `WAVEFORMATEX` with PCM, 2
+channels, 22 050 Hz, 88 200 bytes/s, block align 4, 16 bits, and there is
+no other format in the EXE. The files carry no rate, so the reader takes it
+from the pack layout (`Layout::sample_rate`). The music confirms it: the
+18 `mm*` tracks Pleasure Box shares with Pure Mail are half the size (to a
+few bytes), and at 22 050 Hz `mm009` lasts as long as its MIDI version
+(90 s).
+
+143 voices are 4-byte stubs (length 0, no data); Pure Mail has 135.
+
+| Function | Address | Role |
+|---|---|---|
+| `PlayBgm` | `0x4067e0` | starts track `n` of the table at `0x449968` (24-byte entries: name `mm000`…, flags at `+0x14`). With MIDI selected (global `0x153ca76` = 1) and flag bit 1 set it plays `%s.MIDD`; otherwise it tries `%s.P16S`, then `%s.ADPS` |
+| `PlayMidiBgm` | `0x4281a0` | writes the member unchanged to `PURECHAT%02d.MID` in a folder made with `GetTempFileNameA` (prefix `OFA21`) and plays it with the MCI `sequencer` |
+| `PlayWaveBgm` | `0x42b640` | plays a `.P16S` (third argument 0) or `.ADPS` (1) through `waveOut` |
+
+The install ships no `.P16S`.
+
+#### `.midd`: MIDI music ✅
+
+After LZSS decompression, a plain Standard MIDI File: format 0, one track,
+480 ticks per quarter note, with a `composed by ZEL` track name. Each of
+the 34 has an `.ADPS` recording of the same piece (`MM001.MIDD` and
+`mm001.ADPS`); the MIDI versions of the long tracks run several loops
+longer. `check_midd` checks the chunk structure; `vntools adv2 extract
+--wav` writes them as `<name>.mid` and the ADPCM files as WAV at the pack's
+rate. `vntools adv2 convert` takes the rate with `--rate` (default
+44 100).
 
 ## Video ✅ (identified)
 

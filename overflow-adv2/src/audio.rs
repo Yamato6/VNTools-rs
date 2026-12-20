@@ -8,13 +8,21 @@
 //! bits 0..=2 pick one of eight deltas for the current state, and the
 //! state then moves by `-1, -1, -1, -1, +2, +4, +6, +8`.
 //!
-//! The engine plays everything at 44 100 Hz, 16-bit; one nibble is one
-//! sample.
+//! The engine plays everything as 16-bit stereo; one nibble is one sample.
+//! Pure Mail opens the output at 44 100 Hz ([`SAMPLE_RATE`]), build 201
+//! (Pleasure Box) at 22 050 Hz ([`SAMPLE_RATE_201`]); the files carry no
+//! rate, so it comes from the build ([`crate::pack::Layout::sample_rate`]).
+//!
+//! Build 201 can also play music as MIDI: `.midd` members are plain
+//! Standard MIDI Files ([`check_midd`]).
 
 use thiserror::Error;
 
-/// Playback rate of all audio.
+/// Playback rate of all audio in Pure Mail.
 pub const SAMPLE_RATE: u32 = 44_100;
+
+/// Playback rate of all audio in build 201 (Pleasure Box).
+pub const SAMPLE_RATE_201: u32 = 22_050;
 
 const STATES: usize = 88;
 const STATE_STEP: [i8; 8] = [-1, -1, -1, -1, 2, 4, 6, 8];
@@ -120,6 +128,8 @@ pub enum AudioError {
     Truncated(&'static str),
     #[error("block sizes do not match the file ({0})")]
     BadLayout(&'static str),
+    #[error("not a Standard MIDI File ({0})")]
+    BadMidi(&'static str),
 }
 
 /// Decoder state for one channel.
@@ -149,7 +159,7 @@ fn u32_at(data: &[u8], at: usize, what: &'static str) -> Result<u32, AudioError>
         .ok_or(AudioError::Truncated(what))
 }
 
-/// Decodes an `.adp4` file into mono 16-bit samples at [`SAMPLE_RATE`].
+/// Decodes an `.adp4` file into mono 16-bit samples, one per nibble.
 ///
 /// Layout: a `u32` with the length of the sound in bytes of ADPCM (two
 /// samples each), then runs:
@@ -205,8 +215,7 @@ pub fn decode_adp4(data: &[u8]) -> Result<Vec<i16>, AudioError> {
     Ok(out)
 }
 
-/// Decoded `.adps` music: interleaved stereo 16-bit samples at
-/// [`SAMPLE_RATE`].
+/// Decoded `.adps` music: interleaved stereo 16-bit samples.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Music {
     /// Played once (often empty).
@@ -258,6 +267,42 @@ pub fn decode_adps(data: &[u8]) -> Result<Music, AudioError> {
         intro: block(8, intro_size)?,
         looped: block(8 + intro_size, loop_size)?,
     })
+}
+
+/// Checks that a `.midd` member (build 201 MIDI music, after LZSS
+/// decompression) is a Standard MIDI File: an `MThd` chunk, then chunks
+/// that end exactly at the end of the data, with at least one `MTrk`.
+///
+/// The engine writes the member unchanged to a temporary `.MID` file and
+/// plays it with the MCI sequencer, so it needs no conversion. All shipped
+/// files are format 0 with one track and 480 ticks per quarter note.
+pub fn check_midd(data: &[u8]) -> Result<(), AudioError> {
+    let chunk = |at: usize| {
+        let tag = data.get(at..at + 4)?;
+        let len = data.get(at + 4..at + 8)?;
+        Some((
+            tag,
+            u32::from_be_bytes([len[0], len[1], len[2], len[3]]) as usize,
+        ))
+    };
+    match chunk(0) {
+        Some((b"MThd", len)) if len >= 6 => {}
+        _ => return Err(AudioError::BadMidi("header chunk")),
+    }
+    let mut at = 0usize;
+    let mut tracks = 0usize;
+    while at < data.len() {
+        let (tag, len) = chunk(at).ok_or(AudioError::BadMidi("chunk header"))?;
+        tracks += usize::from(tag == b"MTrk");
+        at = at
+            .checked_add(8 + len)
+            .filter(|&end| end <= data.len())
+            .ok_or(AudioError::BadMidi("chunk length"))?;
+    }
+    if tracks == 0 {
+        return Err(AudioError::BadMidi("no track"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -339,5 +384,19 @@ mod tests {
         assert!(music.looped.is_empty());
         data.push(0);
         assert!(matches!(decode_adps(&data), Err(AudioError::BadLayout(_))));
+    }
+
+    #[test]
+    fn midd_chunks() {
+        let mut data = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk\0\0\0\x04".to_vec();
+        data.extend_from_slice(&[0x00, 0xFF, 0x2F, 0x00]);
+        check_midd(&data).unwrap();
+        // A track that runs past the end, trailing bytes, no track, no header.
+        assert!(check_midd(&data[..data.len() - 1]).is_err());
+        let mut longer = data.clone();
+        longer.push(0);
+        assert!(check_midd(&longer).is_err());
+        assert!(check_midd(&data[..14]).is_err());
+        assert!(check_midd(b"RIFF\0\0\0\0").is_err());
     }
 }

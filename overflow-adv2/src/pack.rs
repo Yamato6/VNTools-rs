@@ -66,6 +66,14 @@ impl Layout {
         }
     }
 
+    /// Playback rate of the build's audio (the files do not store one).
+    pub fn sample_rate(self) -> u32 {
+        match self {
+            Self::Adv2 => crate::audio::SAMPLE_RATE,
+            Self::Adv201 => crate::audio::SAMPLE_RATE_201,
+        }
+    }
+
     fn name_size(self) -> usize {
         self.entry_size() - HEADER_SIZE - 12
     }

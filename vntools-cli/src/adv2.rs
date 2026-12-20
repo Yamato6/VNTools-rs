@@ -42,7 +42,8 @@ pub enum Command {
         /// Convert images to PNG.
         #[arg(long)]
         png: bool,
-        /// Convert audio (.adp4, .adps) to WAV.
+        /// Convert audio (.adp4, .adps) to WAV, at the pack's build rate,
+        /// and write MIDI music (.midd) as .mid.
         #[arg(long)]
         wav: bool,
     },
@@ -59,8 +60,8 @@ pub enum Command {
     /// Export the scripts' text for translation, or check a translation.
     #[command(subcommand)]
     Text(TextCommand),
-    /// Convert extracted files: images to PNG, audio to WAV. `.LZ` files
-    /// (the build 201 extras) are unpacked first.
+    /// Convert extracted files: images to PNG, audio to WAV, MIDI music
+    /// (.midd) to .mid. `.LZ` files (the build 201 extras) are unpacked first.
     Convert {
         /// Image or audio files, as extracted from the packs, or `.LZ` files.
         #[arg(required = true)]
@@ -68,6 +69,10 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
+        /// Sample rate of the audio: 44100 for Pure Mail, 22050 for build
+        /// 201 (Pleasure Box). The files do not store it.
+        #[arg(long, default_value_t = audio::SAMPLE_RATE)]
+        rate: u32,
     },
 }
 
@@ -110,7 +115,11 @@ pub fn run(command: Command) -> Result<(), String> {
             png,
             wav,
         } => extract(&pack, &output, filter.as_deref(), raw, Targets { png, wav }),
-        Command::Convert { files, output } => convert(&files, &output),
+        Command::Convert {
+            files,
+            output,
+            rate,
+        } => convert(&files, &output, rate),
         Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
         Command::Text(TextCommand::Export {
             pack,
@@ -195,12 +204,17 @@ impl Targets {
     };
 
     fn wants(self, name: &str) -> bool {
-        (self.png && graphic::is_graphic(name)) || (self.wav && is_audio(name))
+        (self.png && graphic::is_graphic(name)) || (self.wav && (is_audio(name) || is_midi(name)))
     }
 }
 
 pub(crate) fn is_audio(name: &str) -> bool {
     matches!(extension(name).as_str(), "adp4" | "adps")
+}
+
+/// Build 201 MIDI music, written out as `.mid`.
+fn is_midi(name: &str) -> bool {
+    extension(name) == "midd"
 }
 
 fn extract(
@@ -211,6 +225,7 @@ fn extract(
     targets: Targets,
 ) -> Result<(), String> {
     let mut pack = open(path)?;
+    let rate = pack.layout().sample_rate();
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
 
     let selected: Vec<Entry> = pack
@@ -237,7 +252,7 @@ fn extract(
         .map_err(|e| e.to_string())?;
         written += 1;
         if targets.wants(name) {
-            match convert_one(output, name, &data) {
+            match convert_one(output, name, &data, rate) {
                 Ok(()) => {
                     converted += 1;
                     continue;
@@ -268,7 +283,7 @@ fn extract(
     Ok(())
 }
 
-fn convert(files: &[PathBuf], output: &Path) -> Result<(), String> {
+fn convert(files: &[PathBuf], output: &Path, rate: u32) -> Result<(), String> {
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
     let mut failed = 0usize;
     for path in files {
@@ -278,9 +293,9 @@ fn convert(files: &[PathBuf], output: &Path) -> Result<(), String> {
             .unwrap_or_default();
         let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let result = if extension(&name) == "lz" {
-            convert_lz(output, &data)
+            convert_lz(output, &data, rate)
         } else if Targets::ALL.wants(&name) {
-            convert_one(output, &name, &data)
+            convert_one(output, &name, &data, rate)
         } else {
             Err("not an image or audio format this tool converts".to_owned())
         };
@@ -430,22 +445,26 @@ pub(crate) fn percent(part: usize, whole: usize) -> usize {
 
 /// Unpacks an `.LZ` file into `output`: converted when it holds an image or
 /// audio file, written as is otherwise.
-fn convert_lz(output: &Path, data: &[u8]) -> Result<(), String> {
+fn convert_lz(output: &Path, data: &[u8], rate: u32) -> Result<(), String> {
     let (header, file) = lzfile::read(data).map_err(|e| e.to_string())?;
     let name = safe_file_name(&header.name)
         .ok_or_else(|| format!("unsafe file name {:?}", header.name))?;
     if Targets::ALL.wants(name) {
-        convert_one(output, name, &file)
+        convert_one(output, name, &file, rate)
     } else {
         let target = output.join(name);
         fs::write(&target, file).map_err(|e| format!("{}: {e}", target.display()))
     }
 }
 
-/// Converts one image or audio file into `output`.
-fn convert_one(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
-    if is_audio(name) {
-        write_audio(output, name, data, audio::SAMPLE_RATE)
+/// Converts one image or audio file into `output`; audio plays at `rate` Hz.
+fn convert_one(output: &Path, name: &str, data: &[u8], rate: u32) -> Result<(), String> {
+    if is_midi(name) {
+        audio::check_midd(data).map_err(|e| e.to_string())?;
+        let target = output.join(format!("{name}.mid"));
+        fs::write(&target, data).map_err(|e| format!("{}: {e}", target.display()))
+    } else if is_audio(name) {
+        write_audio(output, name, data, rate)
     } else {
         let pictures = graphic::decode(name, data).map_err(|e| e.to_string())?;
         write_pictures(output, name, &pictures)
