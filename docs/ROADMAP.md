@@ -48,6 +48,15 @@ when a step is done.
 - [x] VNRevival backend (`vnr-mainsystem`, complete in 1.1.0)
 - [ ] Setmes voice choice when the name reading changes (from the code; not tried in the game)
 
+### OverflowADV2 build 201 — ぷれじゃ〜ボックス (`overflow-adv2`)
+- [x] Identified: older pack layout (8-byte trailer, 32-byte entries), decoders inside the program, Indeo 3 and 5 movies
+- [ ] Packs (build 201 layout)
+- [ ] Pictures and sound (`.sanm`, `.midd`, `.bmp` are new)
+- [ ] Scripts, text export
+- [ ] Saves, movies, minigames and extras
+- [ ] Fuzz targets
+- [ ] VNRevival backend
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet

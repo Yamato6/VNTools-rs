@@ -47,3 +47,8 @@ in `re/ghidra/` (function names survive a lost Ghidra project) and census or
 mapping tools as `vntools` subcommands.
 
 **D12. Repository text is in English.**
+
+**D13. Builds of one engine share a crate.** Pleasure Box runs an earlier
+OverflowADV2 build (201) whose packs differ from Pure Mail's. Its formats go
+into `overflow-adv2` as variants detected from the data, with their own test
+variable (`PBOX_GAME_DIR`), instead of a new crate.
