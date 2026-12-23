@@ -16,7 +16,7 @@ when a step is done.
 - [x] Screens (title, gallery, map, staff roll, choices, log), save layout
 - [x] VNRevival backend (`vnr-lpp`, complete in 0.8.0)
 - [x] Save file reader (`save` module, `vntools lpp save`, fuzz target)
-- [ ] `.SMFD` filler routine
+- [x] `.SMFD` filler routine (`GCMidi` playback in FORMATS.md)
 - [ ] Which `ConfigNN` key each settings-dialog control writes
 - [ ] Window frame and text shadow; `b20` in save labels
 - [x] Fuzz targets: pack, graphic, script, markup, smfd, ini (5 min each clean)

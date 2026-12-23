@@ -3,9 +3,9 @@
 // Game_RegisterCommands (0x408850) stores the handlers only as pointers, so
 // auto-analysis leaves most of them undefined. This script disassembles
 // each one, creates the function and names it Cmd_<name> (names from
-// overflow-lpp/src/script.rs COMMANDS), plus the GCMidi functions reached
-// only through the midiStreamOpen callback. Functions that already have a
-// non-default name keep it.
+// overflow-lpp/src/script.rs COMMANDS), plus the GCMidi music player
+// (two of its functions are reached only through the midiStreamOpen
+// callback). Functions that already have a non-default name keep it.
 //
 // Run from Ghidra's Script Manager (add this folder with "Manage Script
 // Directories"), with MAIN.EXE open.
@@ -64,8 +64,21 @@ public class LppDefineCommands extends GhidraScript {
         {0x40b3f0L, "Cmd_CgMode"},
         {0x40b410L, "Cmd_TitleMenu"},
         {0x40b430L, "Cmd_StaffRoll"},
+        {0x4157d0L, "GCMidi_RequestGmReset"},
+        {0x4157e0L, "GCMidi_ApplyVolume"},
+        {0x415850L, "GCMidi_Open"},
+        {0x415950L, "GCMidi_StopStream"},
+        {0x4159f0L, "GCMidi_Play"},
+        {0x415b60L, "GCMidi_Stop"},
+        {0x415bf0L, "GCMidi_Pause"},
+        {0x415c40L, "GCMidi_Resume"},
+        {0x415c90L, "GCMidi_SetVolume"},
+        {0x415cf0L, "GCMidi_StartFade"},
+        {0x415da0L, "GCMidi_StepFade"},
         {0x415e50L, "GCMidi_OnBufferDone"},
         {0x415ed0L, "GCMidi_FillBuffer"},
+        {0x416150L, "GCMidi_QueueBuffer"},
+        {0x40c7f0L, "Game_SetFullScreen"},
     };
 
     @Override

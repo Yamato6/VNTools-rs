@@ -280,13 +280,12 @@ lip-sync (`0x418060`).
 ### `.SMFD` ✅
 
 MIDI music for `GCMidi` (`GCMidi_Play`, `0x4159f0`; `Cmd_PlaySmfd`,
-`0x40ac10`). `GCMidi_Play` sets the time division from the first `u16`
-(`MIDIPROP_TIMEDIV`) and the tempo to 500 000 µs, then queues two
-0x2000-byte stream buffers; `GCMidi_FillBuffer` (`0x415ed0`) refills one
-each time the `MOM_DONE` callback `GCMidi_OnBufferDone` (`0x415e50`)
-returns it. Both are reached only through the callback pointer, so
-Ghidra's auto-analysis misses them (`re/ghidra/LppDefineCommands.java`
-defines them).
+`0x40ac10`). `GCMidi_FillBuffer` (`0x415ed0`) converts the file into
+`MIDIEVENT` records for `midiStreamOut`; the `MOM_DONE` callback
+`GCMidi_OnBufferDone` (`0x415e50`) calls it. Both are reached only through
+the callback pointer, so Ghidra's auto-analysis misses them
+(`re/ghidra/LppDefineCommands.java` defines them and names the rest of
+`GCMidi`).
 
 ```text
 u16 division                 480 in every file
@@ -305,13 +304,68 @@ The tempo byte order gives round values in every file (135, 90, 152 BPM
 …); reading it big-endian, as this crate did before, gave 150.8, 90.6,
 133.9.
 
-Playback details from the same functions:
+#### Playback (`GCMidi`, object at `0x8c9d00`)
 
-* On each start the filler first sends GM System On (`F0 7E 7F 09 01 F7`,
-  a 6-byte `MEVT_LONGMSG`).
-* At the end marker, with the loop flag set (`play_music`'s second
-  argument), reading restarts at the first event and the end's delta is
-  dropped; otherwise the stream stops.
+`GCMidi_Open` (`0x415850`) opens the `MIDI Mapper` stream
+(`midiStreamOpen`, `CALLBACK_FUNCTION`). Fields used below: `+0x38` the
+stream handle, `+0x40`/`+0x41` playing, `+0x42` paused, `+0x43` loop,
+`+0x44` events left to read, `+0x45` GM reset pending, `+0x5c` read
+pointer, `+0x60` first event, `+0x74` the two 0x2000-byte buffers, `+0x7c`
+their `MIDIHDR`s (0x40 bytes each).
+
+`GCMidi_Play(data, loop)` (`0x4159f0`, called from the script state
+machine at `0x409511` after `GCMidi_SetVolume`, `0x415c90`):
+
+1. Prepares both headers (`dwBufferLength` 0x2000), pauses the stream,
+   sets `MIDIPROP_TIMEDIV` from the first `u16` and `MIDIPROP_TEMPO` to
+   500 000 µs.
+2. Points `+0x5c` and `+0x60` at the first event, stores `loop`, sets the
+   playing and "events left" flags and requests a GM reset
+   (`GCMidi_RequestGmReset`, `0x4157d0`).
+3. Queues header 0 **empty** (`dwBytesRecorded` 0) with
+   `GCMidi_QueueBuffer` (`0x416150`), applies the volume
+   (`GCMidi_ApplyVolume`, `0x4157e0`) and restarts the stream.
+
+The empty buffer comes back at once; from then on `GCMidi_OnBufferDone`
+refills the header that came back and queues it again, under the critical
+section at `+0x100`. Header 1 is prepared but never queued, so only one
+buffer circulates. If the object is no longer playing, the callback
+unprepares the header instead.
+
+`GCMidi_FillBuffer(index)`:
+
+* Each record is three `u32`s (`dwDeltaTime`, `dwStreamID` 0, `dwEvent`).
+  Channel messages become `MEVT_SHORTMSG` (status, data 1, data 2 in the
+  low bytes); `F1` becomes `MEVT_TEMPO` with the tempo
+  `byte << 16 | u16`.
+* A pending GM reset goes first: a 5-`u32` `MEVT_LONGMSG` of
+  `F0 7E 7F 09 01 F7` with delta 0. It is sent once per `GCMidi_Play`,
+  not when a loop restarts.
+* Deltas add up until an event is written, so an `F0` passes its delta on;
+  the sum is cleared after each written event.
+* At `F2..FF`: with the loop flag (`play_music`'s second argument)
+  reading goes back to `+0x60` and the summed delta (the end's, and any
+  `F0` before it) is dropped; without it "events left" is cleared and the
+  buffer is sent as it is.
+* The buffer is sent once more than 0x7FB `u32`s are written (at most
+  0x7FE, 8 184 of the 8 192 bytes).
+* With no events left, each later fill writes one `MEVT_NOP` with delta
+  0x46500 (288 000 ticks). The callback still queues it, so after a
+  non-looping track ends the stream keeps cycling silent buffers and the
+  object stays "playing" until `GCMidi_Stop`.
+* Nothing checks the read pointer against the file size, and a looping
+  file with no events before its end marker would spin forever in the
+  filler. Every shipped file has events.
+
+`GCMidi_Stop` (`0x415b60`; `Cmd_PlaySmfd`, `Cmd_StopMusic`) clears the
+flags, sets the volume to 0, calls `midiStreamStop` and unprepares both
+headers. `GCMidi_Pause` (`0x415bf0`) and `GCMidi_Resume` (`0x415c40`) wrap
+`midiStreamPause`/`midiStreamRestart`; their only caller, `0x40c7f0`
+(from `0x414810` with `Config05` and from `0x413260`), pauses the music
+while it changes the screen mode.
+
+Other details:
+
 * `play_music` with the name that is already playing does nothing; with
   music turned off in the settings (`+0x2e` of the config block) it does
   nothing either.
