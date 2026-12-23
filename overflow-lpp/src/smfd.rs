@@ -93,7 +93,8 @@ impl Smfd {
                 let lo = byte(pos)?;
                 pos += 1;
                 u32::from(first & 0x7F) << 8 | u32::from(lo)
-            } + std::mem::take(&mut carry);
+            }
+            .wrapping_add(std::mem::take(&mut carry));
             let status = byte(pos)?;
             let at = pos;
             pos += 1;
@@ -190,6 +191,18 @@ mod tests {
         0x10, 0xFF, // end after 16 ticks
         0xAB, 0xCD, // padding
     ];
+
+    #[test]
+    fn long_runs_of_f0_do_not_overflow() {
+        let mut data = vec![0xE0, 0x01];
+        for _ in 0..140_000 {
+            data.extend_from_slice(&[0xFF, 0xFF, 0xF0]);
+        }
+        data.extend_from_slice(&[0x00, 0xFF]);
+        let smfd = Smfd::parse(&data).unwrap();
+        assert!(smfd.events.is_empty());
+        assert_eq!(smfd.end_delta, 140_000u32.wrapping_mul(0x7FFF));
+    }
 
     #[test]
     fn parses_events() {

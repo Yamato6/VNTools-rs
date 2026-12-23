@@ -20,6 +20,16 @@ const CONFIG_GROUPS: [(&str, usize); 5] = [
     ("BaseMax5", 0x38),
 ];
 
+/// `[NameData]` slots: 32-byte buffers from `0x8ec2bc`.
+pub const NAME_SLOTS: usize = 8;
+/// `[FontData]` slots: names from `0x8ebeb8`, weights from `0x8ec3bc`,
+/// colours from `0x8c6d20`.
+pub const FONT_SLOTS: usize = 32;
+/// `[SaveData]` slots: times from `0x8c6fd0` and texts from `0x8c74d0`
+/// (64 bytes each), the four names from `0x8c7cf0`, `0x8c7f70`, `0x8c81f0`
+/// and `0x8c8470` (32 bytes each).
+pub const SAVE_SLOTS: usize = 20;
+
 /// One `[FontData]` slot: text takes its colour with `{font n}` and its
 /// face and weight with `{effect n}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +65,10 @@ pub struct MainSys {
     pub names: Vec<String>,
     pub fonts: Vec<FontSlot>,
     /// `[SaveData]`, `DataMax` slots.
+    ///
+    /// The engine does not check `Max` and `DataMax`: larger counts write
+    /// past its arrays. This reader stops at [`NAME_SLOTS`], [`FONT_SLOTS`]
+    /// and [`SAVE_SLOTS`].
     pub saves: Vec<SaveLabel>,
     /// `SaveTime99`: the automatic save.
     pub auto_save_time: String,
@@ -158,11 +172,15 @@ impl MainSys {
             }
         }
 
-        let names = (0..ini.int("NameData", "Max", 0).max(0))
+        let count = |section: &str, key: &str, slots: usize| {
+            (ini.int(section, key, 0).max(0) as usize).min(slots)
+        };
+
+        let names = (0..count("NameData", "Max", NAME_SLOTS))
             .map(|i| truncate(ini.string("NameData", &format!("Name{i:02}"), ""), 31))
             .collect();
 
-        let fonts = (0..ini.int("FontData", "Max", 0).max(0))
+        let fonts = (0..count("FontData", "Max", FONT_SLOTS))
             .map(|i| FontSlot {
                 name: truncate(ini.string("FontData", &format!("FontName{i:02}"), ""), 31),
                 weight: ini.int("FontData", &format!("FontSize{i:02}"), 400) as u16,
@@ -174,7 +192,7 @@ impl MainSys {
             })
             .collect();
 
-        let saves = (0..ini.int("SaveData", "DataMax", 0).max(0))
+        let saves = (0..count("SaveData", "DataMax", SAVE_SLOTS))
             .map(|i| SaveLabel {
                 time: ini.string("SaveData", &format!("SaveTime{i:02}"), ""),
                 text: ini.string("SaveData", &format!("SaveText{i:02}"), ""),
@@ -267,6 +285,16 @@ SaveName100=徹
         assert_eq!(ini.saves[0].time, "1999/11/26");
         assert_eq!(ini.saves[0].names[1], "徹");
         assert_eq!(ini.auto_save_time, "");
+    }
+
+    #[test]
+    fn counts_stop_at_the_engine_arrays() {
+        let ini = MainSys::parse(
+            b"[NameData]\nMax=2000000000\n[FontData]\nMax=99\n[SaveData]\nDataMax=21\n",
+        );
+        assert_eq!(ini.names.len(), NAME_SLOTS);
+        assert_eq!(ini.fonts.len(), FONT_SLOTS);
+        assert_eq!(ini.saves.len(), SAVE_SLOTS);
     }
 
     #[test]

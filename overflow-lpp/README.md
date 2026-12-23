@@ -152,3 +152,21 @@ They open the three packs and decode every member: all pictures and
 frames, every sound and song, and all 241 scripts, and export every
 script's text and apply it back. Without the variable,
 those tests are skipped.
+
+## Fuzzing
+
+`fuzz/` has one target per reader: `pack`, `graphic` (every picture
+format, picked by the first byte), `script` (listing, asset census, text
+export, and translating every message into itself), `markup` (the tags
+translators edit), `smfd` and `ini`. `.ADP4` sound is the `overflow-adv2`
+decoder, fuzzed there. It needs nightly and `cargo-fuzz`, and it is not
+part of the workspace:
+
+```sh
+cd overflow-lpp/fuzz
+cargo +nightly fuzz run script -- -max_total_time=300
+```
+
+On Windows MSVC, the AddressSanitizer runtime (`clang_rt.asan_dynamic-x86_64.dll`,
+shipped with Visual Studio) must be on `PATH`, or the target exits with
+`STATUS_DLL_NOT_FOUND`.

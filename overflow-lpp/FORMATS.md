@@ -44,6 +44,12 @@ Read by `Ini_LoadMainSys` (`0x413a30`), Shift-JIS; `src/ini.rs` follows it.
 * `[SaveData]` `DataMax`, then per slot `SaveTimeNN`, `SaveTextNN`,
   `SaveName0NN`–`SaveName3NN` (the four names when saved), and
   `SaveTime99` for the automatic slot.
+* `Max` and `DataMax` are not checked: the arrays hold 8 names
+  (`0x8ec2bc`, 32 bytes each), 32 fonts (names `0x8ebeb8`, weights
+  `0x8ec3bc`, colours `0x8c6d20`) and 20 save labels (times `0x8c6fd0` and
+  texts `0x8c74d0`, 64 bytes each; names `0x8c7cf0`, `0x8c7f70`,
+  `0x8c81f0`, `0x8c8470`, 32 bytes each), and larger counts write past
+  them. `src/ini.rs` stops at those sizes.
 
 `ConfigNN` slots with a known effect (from the code that reads them; the
 others are options of the original settings dialog):

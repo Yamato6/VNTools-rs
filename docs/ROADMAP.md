@@ -19,7 +19,7 @@ when a step is done.
 - [ ] `.SMFD` filler routine
 - [ ] Which `ConfigNN` key each settings-dialog control writes
 - [ ] Window frame and text shadow; `b20` in save labels
-- [ ] Fuzz targets
+- [x] Fuzz targets: pack, graphic, script, markup, smfd, ini (5 min each clean)
 
 ### OverflowADV2 — Pure Mail (`overflow-adv2`)
 - [x] Packs, LZSS, pictures, sound, animations, scripts, text export and translations
@@ -60,7 +60,7 @@ when a step is done.
 - [x] Extras: Pure Mail Checker characters (`vntools adv2 pmc`); Indeo 3 movie skipped (same movie in Indeo 5)
 - [x] Minigame screens: quiz and typing-game menus, options, continue, VS and score screens named (engine functions 54-58, 78, 7d, 93-9f)
 - [x] Fuzz targets: pack (both layouts), lzss, lzfile, image, audio, script, save, pmc (5 min each clean)
-- [ ] VNRevival backend
+- [x] VNRevival backend (`vnr-adv2` build 201, complete in 1.2.0)
 
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
