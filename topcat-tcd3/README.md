@@ -12,7 +12,7 @@ Readers for **TOPCAT's engine with `TCD3` packs**, used by
 | Script text | ✅ export to PO for translation, check translations |
 | `TITLE.DAT` | ✅ MPEG-1 movie (640×480, Layer II audio); decoded by the [`mpeg1`](../mpeg1/README.md) crate (`vntools mpeg`) |
 | `AO_VO.TSD` start-up list | ✅ read and write |
-| `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT` | ✅ read and write; slots not yet checked against a real save |
+| `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT` | ✅ read and write; checked against a real slot |
 
 Format details: [FORMATS.md](FORMATS.md).
 

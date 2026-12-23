@@ -409,9 +409,9 @@ listed in order; `-` marks the usual omitted ones.
 | `SC n` | `0x413380` | Scene start: `n` is the label number. Sets the current scene name; for names like `S1-R0-01-A` it records the previous scene as read and enables skip only if this scene was read before (`SysButtons_Update`, `0x4107a0`). ✅ |
 | `FL flag = e` | `0x40df20` | Set (`e ≠ 0`) or clear a flag. ✅ |
 | `FW var = e` | `0x40df50` | Assign a variable (clamped). ✅ |
-| `IF e` / `ELSEIF e` / `ELSE` / `ENDIF` | `0x40e0f0` | Nested blocks: a false `IF` scans forward to the matching `ELSEIF`/`ELSE`/`ENDIF`; reaching `ELSE`/`ELSEIF` from a taken branch skips to `ENDIF`. ✅ |
+| `IF e` / `ELSEIF e` / `ELSE` / `ENDIF` | `0x40e150` | Nested blocks: a false `IF` scans forward to the matching `ELSEIF`/`ELSE`/`ENDIF`; reaching `ELSE`/`ELSEIF` from a taken branch skips to `ENDIF`. ✅ |
 | `GO *label` | `0x40df70` | Jump to a label, in another script if the script number is given. ✅ |
-| `CALL *label` / `RET` | `0x40e850` | Call with a 3-deep stack; the return point is stored as (script, source line of the next record) and `RET` finds that line again (`Vm_Jump`, `0x40b720`, mode 2). ✅ |
+| `CALL *label` / `RET` | `0x40e8b0` | Call with a 3-deep stack; the return point is stored as (script, source line of the next record) and `RET` finds that line again (`Vm_Jump`, `0x40b720`, mode 2). ✅ |
 | `SEL [e]` / `CASE "text", [cond]` / `BREAK` / `ENDSEL` | `0x40dae0`, `0x40dca0` | `SEL` collects up to 6 `CASE`s up to its `ENDSEL` (nested `SEL`s skipped); a `CASE` is shown if `cond` is omitted or non-zero. The choice continues after its `CASE`; `BREAK` jumps to the matching `ENDSEL`. `SEL`'s own argument is stored (0x51eb80) but unused in the game (always `-`). ✅ |
 | `SELTXT` | `0x4143b0` | Marks the following text as the text after a choice in the system-button state (bit 0 of `0x4f87b8`). 🔶 |
 | `WAIT n` / `WAITM n` | `0x40e0b0` | Wait `n` seconds / milliseconds; skip ends it. ✅ |
@@ -760,12 +760,23 @@ block (offsets from 0x1C)
 +0x28C   32 × u32   one bit per SET_GM entry, set when that CG is shown (CgSeen_Mark 0x4105b0)
 +0x30C   0x8000     one bit per global source line, set once read (ReadFlag_MarkLine 0x40bbc0)
 +0x830C  200 × 44   records: 3 × u32, 32-byte name + 0x25 × record index (no other code uses them)
-+0xA56C  0x1000     not used
++0xA56C  1024 × u32  scenes visited (0x4e74ac), count in setting 23, below
 ```
 
 A record whose name is empty in memory is stored as zeros only after a
 default file is loaded once (the load subtracts `0x25 × index`, the save
 adds it back).
+
+Scenes visited: the label handler (`0x4133d0`) turns a label such as
+`S1-R0-01-A` into a scene number, the digits at 1, 4, 6 and 7 read as one
+number, times 100, plus the letter at 9 minus `'A'` (100100 here), and
+keeps it in state word `0x52f100`. Labels whose places are not digits
+(`INIT_WORK`) give −2; `INITIALIZE` is skipped. On each new label the
+scene being left is appended to the list when it is not there yet (and
+`0x4f87bc` is 0), and entering a scene that is not listed sets bit 2 of
+`0x4f87b8` (cleared otherwise). The count is not checked against the 1024
+entries. A real file after a new game read `0, 100000`: the prologue
+`S0-R0-00-A` and `S1-R0-00-A`, in the order they were left.
 
 Settings (`Config_Defaults`, `0x417ca0`, resets them; the load keeps the
 flags to 0/1 and the percentages to 0–100):
@@ -784,6 +795,7 @@ flags to 0/1 and the percentages to 0–100):
 | 14 | 0 | 0: skipping stops at an unread line |
 | 16 | 0 | 1: vertical writing window (`NOR2`) |
 | 17–22 | 1, 0, 1, 1, 0, 0 | the other rows of the settings screen, see [Settings](#settings-conf-state-0x14-0x417e90) |
+| 23 | 0 | number of scenes visited (list at block `+0xA56C`) |
 | 24–41 | 0 | the save books, three values each, see [Title and save books](#title-and-save-books-vm_frame-state-0x11-0x408d80) |
 
 ### `SAVEnnn.DAT`
@@ -809,16 +821,54 @@ The state (`State_Snapshot` `0x408690`, `State_Restore` `0x408ac0`):
 
 ```text
 +0x0000  u32          size (0x2A8C)
-+0x0004  9 × u32      🔶 position and mode words
++0x0004  9 × u32      position and mode words, below
 +0x0028  32 bytes     current script "folder\name", + 0x11 × byte index
 +0x0048  256 × u32    variables (0x531100), stored as value − 0x62A93E55 × i
 +0x0448  99 × u32     S flag words (0x531e20), stored as value + 0x46FDCA10 × i
 +0x05D4  32 × 116     picture layers (0x51dc80): 13 × u32, 64-byte file name + 0x25 × byte index
 +0x1454  4 × 40       CALL frames (0x4f5f00): 2 × u32, 32-byte script name + 0x11 × frame
-+0x14F4  0xC08 bytes  u32 1, u32 count, 0xC00 bytes (🔶 message history)
++0x14F4  0xC08 bytes  u32 1, u32 records walked, 0xC00 bytes of message history
 +0x20FC  32 × 64      sound channels (0x4b9b60): 8 × u32, 32-byte file name + 0x3D × byte index
-+0x28FC  100 × u32    🔶 words from 0x52f100, stored as value − 0x62A93E55 × i
++0x28FC  100 × u32    words from 0x52f100, stored as value − 0x62A93E55 × i;
+                       word 0 is the current scene (🔶 the others)
 ```
+
+`State_Restore` does not write the live globals: it fills staging copies
+(`0x520110`–`0x520184`, `0x52f0b4`, the name at `0x520160`, the layers at
+`0x51cd80`, the sound channels at `0x4b9360`, the history in a new
+`0xC28`-byte block), and `0x414530` applies them.
+
+| Word | Saved from | Meaning on load |
+|---:|---|---|
+| 1 | — | always 0; staged at `0x52f0b0`, never read |
+| 2 | `0x5322f0` | byte offset of the current statement in the script; staged, never read |
+| 3 | `0x52ffd8` | line of the current statement: `Vm_Jump(1, 2)` opens the script and seeks the statement whose line field (header `+6`) matches |
+| 4 | `0x52ffdc` | first line of the message page on screen; when it differs from word 3, `0x411190` runs the message blocks of the last history record again to fill the window |
+| 5 | `0x52f0b8` | picture layers in use; layers past it hold −1 in their word 2 |
+| 6 | `0x52f0dc` | 🔶 while non-zero the right-click menu and shortcut keys do nothing (`0x416530`) |
+| 7 | `0x4f8814` | `CALL` depth, 0–3 (`0x40e8b0`) |
+| 8 | `0x52f0ec` | message window: 3 is kept, anything else becomes 1 or 2 from setting 16 |
+| 9 | `0x532320` | `IF` nesting depth (`0x40e150`) |
+
+A `CALL` frame holds the line to return to, the pack's script index or
+−1 for a script named by path, and the script name; `RET` resets it to
+−1, −1 and zeros.
+
+The message history is copied from the engine's record chain
+(`0x5200ac`), the newest records that fit in 0xC00 bytes. A record is
+`link, a, n, kind, n words`, `link` being the word index of the record
+before. In kind 4 records the words are the byte offsets of the message
+blocks of one page; the last record ends at the offset in word 2.
+🔶 `a` (1 or 2) and kind 3 (one small number).
+
+Checked on a real slot (`SAVE001.DAT`, saved on 2026-12-23 at line 176 of
+`S1-R0-01-A`): the header (100, date, weekday 3, thumbnail size 57 600 in
+word 11), every name and table decode, the thumbnail matches the screen,
+and the file writes back byte for byte. The words read 4334, 176, 166, 2,
+0, 0, 1, 0, which matches the screen: the window shows lines 166–178,
+with background `GRP39B`, sprite `YUKA03` and school ambience
+`SE\BG_GAKKOU`. The last history record holds three offsets, one per
+speaker on the page (4027, 4130, 4334), the last being word 2.
 
 ## Opening movie (`TITLE.DAT`) ✅
 

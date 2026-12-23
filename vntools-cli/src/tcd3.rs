@@ -352,7 +352,7 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
 }
 
 fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
-    use topcat_tcd3::save::{self, SaveSlot, Startup, SystemData, c_str, setting};
+    use topcat_tcd3::save::{self, SaveSlot, Startup, SystemData, c_str, info, setting};
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let fail = |e: save::SaveError| format!("{}: {e}", path.display());
     let name = path
@@ -423,6 +423,8 @@ fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
             })
             .collect();
         println!("last slot saved per book: {}", last.join(", "));
+        let scenes: Vec<String> = sys.scenes_visited().iter().map(u32::to_string).collect();
+        println!("scenes visited: {}", scenes.join(" "));
         return Ok(());
     }
     let slot = SaveSlot::parse(&data).map_err(fail)?;
@@ -431,7 +433,24 @@ fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
         "saved {}-{:02}-{:02} {:02}:{:02}:{:02}, progress {}",
         h.year, h.month, h.day, h.hour, h.minute, h.second, h.progress
     );
-    println!("script {}", c_str(&slot.state.script));
+    let st = &slot.state;
+    let i = |k: usize| st.info[k] as i32;
+    println!(
+        "script {} line {} (page from line {}, offset {}), scene {}",
+        c_str(&st.script),
+        i(info::LINE),
+        i(info::PAGE_LINE),
+        i(info::PC),
+        st.locals[0] as i32
+    );
+    println!(
+        "layers in use {}, call depth {}, if depth {}, window {}, input lock {}",
+        i(info::LAYERS),
+        i(info::CALL_DEPTH),
+        i(info::IF_DEPTH),
+        i(info::WINDOW),
+        i(info::INPUT_LOCK)
+    );
     for (i, call) in slot.state.calls.iter().enumerate() {
         let name = c_str(&call.name);
         if !name.is_empty() {

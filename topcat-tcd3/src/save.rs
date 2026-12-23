@@ -224,6 +224,8 @@ pub mod setting {
     pub const SKIP_UNREAD: usize = 14;
     /// 0 horizontal window (`NOR1`), 1 vertical writing (`NOR2`).
     pub const VERTICAL_TEXT: usize = 16;
+    /// Number of entries in [`SystemData::scenes`](super::SystemData::scenes).
+    pub const SCENE_COUNT: usize = 23;
 }
 
 /// One of the 200 reserved records (no code reads them besides the save
@@ -256,13 +258,20 @@ pub struct SystemData {
     /// (`ReadFlag_MarkLine`, `0x40bbc0`).
     pub read_lines: Vec<u8>,
     pub records: Vec<Record>,
-    /// 4096 bytes no code touches.
-    pub reserved: Vec<u8>,
+    /// Scenes visited (`0x4e74ac`), as [`scene_id`] numbers, in the order
+    /// they were left; the first [`setting::SCENE_COUNT`] entries are used.
+    /// The label handler (`0x4133d0`) appends the scene it leaves when the
+    /// scene is not listed yet; entering a scene that is not listed sets
+    /// the unread bit (2) of `0x4f87b8`. Labels that are not scene names
+    /// (`INITIALIZE`, `INIT_WORK`) are not listed; the prologue
+    /// `S0-R0-00-A` is scene 0. The engine does not check the count
+    /// against the 1024 entries.
+    pub scenes: Vec<u32>,
 }
 
 const READ_LINES_SIZE: usize = 0x8000;
 const RECORDS: usize = 200;
-const RESERVED_SIZE: usize = 0x1000;
+const SCENES: usize = 0x400;
 
 impl SystemData {
     pub fn parse(data: &[u8]) -> Result<Self, SaveError> {
@@ -301,7 +310,7 @@ impl SystemData {
             cg_seen: words(b, 0x28C),
             read_lines: b[0x30C..0x30C + READ_LINES_SIZE].to_vec(),
             records,
-            reserved: b[at..at + RESERVED_SIZE].to_vec(),
+            scenes: (0..SCENES).map(|i| u32_at(b, at + 4 * i)).collect(),
         })
     }
 
@@ -331,7 +340,7 @@ impl SystemData {
             shift_all(&mut name, 0x25, i);
             out.extend_from_slice(&name);
         }
-        out.extend_from_slice(&self.reserved);
+        self.scenes.iter().for_each(|v| put_u32(&mut out, *v));
         out
     }
 
@@ -340,6 +349,12 @@ impl SystemData {
         self.read_lines
             .get(line / 8)
             .is_some_and(|b| b & (1 << (line % 8)) != 0)
+    }
+
+    /// The scenes visited, as many as [`setting::SCENE_COUNT`] says.
+    pub fn scenes_visited(&self) -> &[u32] {
+        let n = (self.settings[setting::SCENE_COUNT] as usize).min(self.scenes.len());
+        &self.scenes[..n]
     }
 
     /// Number of lines marked read.
@@ -370,6 +385,52 @@ pub struct SlotHeader {
     pub rest: [u32; 7],
 }
 
+/// Indexes into [`State::info`] (state words 1–9, `State_Snapshot`).
+/// A load stages them (`State_Restore`) and applies them in `0x414530`.
+pub mod info {
+    /// Always 0 when saved; nothing reads it back.
+    pub const ZERO: usize = 0;
+    /// Byte offset of the current statement in the script (`0x5322f0`).
+    /// Not used by a load, which seeks by [`LINE`].
+    pub const PC: usize = 1;
+    /// Source line of the current statement (`0x52ffd8`); a load jumps to
+    /// the statement with this line number (`Vm_Jump`, `0x40b720`).
+    pub const LINE: usize = 2;
+    /// First line of the message page on screen (`0x52ffdc`). When it
+    /// differs from [`LINE`], a load runs again the message blocks of the
+    /// last history record to fill the window (`0x411190`).
+    pub const PAGE_LINE: usize = 3;
+    /// Picture layers in use (`0x52f0b8`).
+    pub const LAYERS: usize = 4;
+    /// 🔶 While non-zero the right-click menu and shortcut keys do nothing
+    /// (`0x52f0dc`, read by `0x416530`).
+    pub const INPUT_LOCK: usize = 5;
+    /// `CALL` depth, 0–3 (`0x4f8814`).
+    pub const CALL_DEPTH: usize = 6;
+    /// Message window (`0x52f0ec`): a load keeps 3 and otherwise picks 1
+    /// or 2 from [`setting::VERTICAL_TEXT`](super::setting::VERTICAL_TEXT).
+    pub const WINDOW: usize = 7;
+    /// `IF` nesting depth (`0x532320`).
+    pub const IF_DEPTH: usize = 8;
+}
+
+/// The scene number of a label such as `S1-R0-01-A`
+/// (`0x4133d0`): the digits at 1, 4, 6 and 7 read as one number, times
+/// 100, plus the letter at 9 minus `'A'`. `None` when those places are
+/// not digits (the engine then stores −2).
+pub fn scene_id(label: &str) -> Option<u32> {
+    let b = label.as_bytes();
+    let digits = [1, 4, 6, 7].map(|i| b.get(i).copied().filter(u8::is_ascii_digit));
+    let mut n = 0u32;
+    for d in digits {
+        n = n * 10 + u32::from(d? - b'0');
+    }
+    // The engine adds the byte at 9 (whatever it is) and the constant
+    // folds in 'A' and the digits' ASCII bias.
+    let letter = u32::from(b.get(9).copied().unwrap_or(0));
+    Some((n * 100 + letter).wrapping_sub(u32::from(b'A')))
+}
+
 /// A named entry with numbers in front, as the state stores layers, call
 /// frames and sound channels. Names are decoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -382,7 +443,7 @@ pub struct Named<const N: usize, const L: usize> {
 /// `State_Restore`, `0x408ac0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
-    /// Words 1–9 (word 0 is the state size).
+    /// Words 1–9 (word 0 is the state size), see [`info`].
     pub info: [u32; 9],
     /// The current script, `folder\name`.
     pub script: [u8; 32],
@@ -393,15 +454,23 @@ pub struct State {
     /// The 32 picture layers (`0x51dc80`): 13 words and a 64-byte file
     /// name stored plus `0x25 * byte index`.
     pub layers: Vec<Named<13, 64>>,
-    /// `CALL` frames (`0x4f5f00`): 2 words and a 32-byte script name
-    /// stored plus `0x11 * frame`.
+    /// `CALL` frames (`0x4f5f00`): the line to return to, the pack's
+    /// script index or −1 for a script named by path, and a 32-byte
+    /// script name stored plus `0x11 * frame`. `RET` resets a frame to
+    /// −1, −1 and zeros (`0x40e8b0`).
     pub calls: Vec<Named<2, 32>>,
-    /// 0xC08 bytes starting with `1` and a count (🔶 message history).
+    /// 0xC08 bytes: `1`, the number of history records walked, then the
+    /// newest 0xC00 bytes of the message history chain. A record is
+    /// `link, a, n, kind, n words`, `link` being the word index of the
+    /// record before; kind 4 lists the byte offsets of the message blocks
+    /// on one page (🔶 `a` and kind 3).
     pub history: Vec<u8>,
     /// The 32 sound channels (`0x4b9b60`): 8 words and a 32-byte file
     /// name stored plus `0x3D * byte index`.
     pub sounds: Vec<Named<8, 32>>,
-    /// 100 words from `0x52f100`, stored minus `0x62A93E55 * i` (🔶).
+    /// 100 words from `0x52f100`, stored minus `0x62A93E55 * i`. Word 0
+    /// is the current scene ([`scene_id`] of the last label); 🔶 the
+    /// others.
     pub locals: Vec<u32>,
 }
 
@@ -623,6 +692,17 @@ mod tests {
         assert_eq!(Startup::parse(&bytes).unwrap(), s);
         assert_eq!(s.packs().collect::<Vec<_>>(), ["DATA2", "DATA"]);
         assert_eq!(s.folder(3), Some("GD"));
+    }
+
+    #[test]
+    fn scene_ids_follow_the_label_handler() {
+        // 0x4133d0: digits 1, 4, 6, 7 times 100, plus the letter at 9
+        // minus 'A'.
+        assert_eq!(scene_id("S1-R0-01-A"), Some(100_100));
+        assert_eq!(scene_id("S1-R0-00-A"), Some(100_000));
+        assert_eq!(scene_id("S4-R2-13-C"), Some(4_213 * 100 + 2));
+        assert_eq!(scene_id("INITIALIZE"), None);
+        assert_eq!(scene_id("S1"), None);
     }
 
     #[test]

@@ -39,7 +39,8 @@ when a step is done.
 - [x] Packs (read and write), SPD pictures, Ogg, scripts, interpreter, UI set-up, text export
 - [x] Saves, opening movie (`mpeg1`), census, fuzzing
 - [x] VNRevival backend (`vnr-tcd3`, complete in 0.10.0)
-- [ ] Verify a real `SAVEnnn.DAT` slot (layout is from the program only)
+- [x] Verify a real `SAVEnnn.DAT` slot (layout, state words, scene list)
+- [ ] Check the command handler addresses in FORMATS.md and `Tcd3NameFunctions.java` against the dispatcher `0x4160e0` (most have no caller; IF and CALL fixed)
 
 ### Overflow MainSystem — 妹でいこう！ (`overflow-mainsystem`)
 - [x] `.CMP` packs (read and write), all picture formats, `.CMAP`, mouth animations, `.MANP`

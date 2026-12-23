@@ -379,6 +379,71 @@ fn system_data_reads_and_writes_back_unchanged() {
         assert!(system.settings[i] <= 100, "setting {i}");
     }
     assert_eq!(system.to_bytes(), data);
+    for &scene in system.scenes_visited() {
+        assert!(scene < 600_000, "scene {scene}");
+    }
+}
+
+/// Every `SAVE\SAVEnnn.DAT` the player has: the layout, the values the
+/// engine restores and a byte-for-byte write back. Read only.
+#[test]
+fn save_slots_read_and_write_back_unchanged() {
+    use topcat_tcd3::save::{self, SaveSlot, c_str, info, scene_id};
+    let Some(dir) = game_file("SAVE") else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let scripts = Pack::open(game_file("DATA2.TCD").unwrap()).unwrap();
+    for entry in entries {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_uppercase();
+        if !(name.starts_with("SAVE") && name.ends_with(".DAT")) || name == "SYSTEM.DAT" {
+            continue;
+        }
+        let data = std::fs::read(&path).unwrap();
+        let slot = SaveSlot::parse(&data).unwrap();
+        assert_eq!(slot.to_bytes(), data, "{name}");
+        let h = &slot.header;
+        assert!((1..=12).contains(&h.month) && h.weekday < 7, "{name}");
+        let st = &slot.state;
+        // The script named by the state is in the pack, and the line to
+        // resume at is not before the start of the page on screen.
+        let script = c_str(&st.script);
+        let member = script.rsplit('\\').next().unwrap();
+        let entry = scripts
+            .entries()
+            .iter()
+            .find(|e| e.stem == member)
+            .unwrap_or_else(|| panic!("{name}: {script}"));
+        assert!(st.info[info::PAGE_LINE] <= st.info[info::LINE], "{name}");
+        assert_eq!(st.info[info::ZERO], 0, "{name}");
+        assert!(st.info[info::CALL_DEPTH] < 4, "{name}");
+        // Layers past the count in use are free (−1 in word 2).
+        let used = st.info[info::LAYERS] as usize;
+        assert!(used <= 32, "{name}");
+        assert!(
+            st.layers[used..].iter().all(|l| l.values[2] == u32::MAX),
+            "{name}"
+        );
+        // The current scene is the last label passed before the saved
+        // offset (outside a CALL).
+        if st.info[info::CALL_DEPTH] == 0 {
+            let labels = scripts.labels().unwrap();
+            let last = labels
+                .of_script(entry.index as usize)
+                .filter(|&(_, offset)| offset <= st.info[info::PC])
+                .last()
+                .map(|(label, _)| label)
+                .unwrap_or_else(|| panic!("{name}: no label before the offset"));
+            assert_eq!(Some(st.locals[0]), scene_id(last), "{name}: {last}");
+        }
+        let thumb = slot.thumbnail.as_ref().expect("thumbnail");
+        assert_eq!(h.rest[2], thumb.unpacked_size, "{name}");
+        assert_eq!(
+            thumb.bgr().unwrap().len(),
+            save::THUMB_WIDTH * save::THUMB_HEIGHT * 3
+        );
+    }
 }
 
 #[test]
