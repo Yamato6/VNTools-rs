@@ -58,3 +58,10 @@ PonPon's `Stamp::parse` takes digits from fixed byte offsets without
 checking them, as `0x414a40` does, so a label that the engine would reject
 (or accept) gets the same answer here. Save files shorter than a slot are
 an error; longer ones are read like the engine, which ignores the rest.
+
+**D15. The engine's own code is an oracle when the game cannot run.** To
+check logic that has no output file to compare (ADV3 expressions), the
+EXE's function runs in an x86 emulator (`re/*.py`, Python with `unicorn`
+and `pefile`), with only Windows imports and logging replaced. The test
+that compares it with the crate is skipped unless the EXE path variable
+(`ADV3_EXE`) is set, so CI does not need Python.

@@ -30,7 +30,7 @@ when a step is done.
 - [x] Packs, pictures, sprites, `.snw`, sound (22050 Hz), scripts, all 82 `sys` handlers
 - [x] Expressions, text export through library functions, translations, saves, fuzzing
 - [x] VNRevival backend (`vnr-adv3`, complete in 1.0.0)
-- [ ] Check expression values against the running game
+- [x] Check expression values against the engine: the EXE's evaluator run in an emulator (`re/adv3_expr_oracle.py`) matches the crate on all 1 092 referenced expressions; the engine rewrites the string after each operator, which differs from a stack only on shapes the scripts never use
 - [x] Find the writer of flag slots 2, 7, 33 and 42–48: none, the getter answers them from engine state (2 full screen, 7 Large PonPon registered without `MAIN.EXE`, 33 INI `PonPonMode`, 42–48 INI `Char02_Cg`–`Char08_Cg`)
 - [ ] Verify `PACK\SUB.DAT`, `SAVETM.SAV` and `savedata%02d.dat` on real files (not in this install)
 - [x] Anchor rule for `.chd` `y` (599 in standing sprites, top edge elsewhere); the 6 `STHTK1` and 1 `map_h01` headers one pixel larger than the pixels

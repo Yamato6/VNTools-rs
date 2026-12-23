@@ -328,13 +328,13 @@ Operand modes (bits 16–23):
 
 The string table is the script's own, see File layout above.
 
-### Expressions (mode `05`) ✅ grammar and operators, 🟡 runtime not checked
+### Expressions (mode `05`) ✅ checked against the engine's evaluator
 
 An expression is a string of space-separated tokens in **reverse Polish
-order**, evaluated by `FUN_004051e3` from left to right. `FUN_00412d5e`
-cuts each token at the next space. A token that is an operator pops two
-values and pushes the result. Any other token pushes a value. At the end the
-stack must hold exactly one value, which is the result. Examples from the
+order**, evaluated by `FUN_004051e3`. For every string the shipped scripts
+use, this is the same as a stack machine: a token that is an operator pops
+two values and pushes the result, any other token pushes a value, and at the
+end one value is left, which is the result. Examples from the
 scripts: `$12489 1 ==` is `variable 12489 == 1`; `V N == V N == &&` is
 `(V == N) && (V == N)`.
 
@@ -373,10 +373,62 @@ and the `switch` in `FUN_004051e3` uses these indices:
 | 21–22 | `(` `)` | not supported: the engine sets error 7 |
 
 Checked on the 33 scripts: all 2 349 expression references are well-formed
-(`tests/expressions.rs`) with a stub machine. They do not run in the game
-here, so the values they produce are not checked against the engine yet.
+(`tests/expressions.rs`) with a stub machine.
 `overflow_adv3::expr::evaluate` implements this section; the VM supplies the
 variables, the stack and the random seed through `expr::Machine`.
+
+**How the engine really evaluates.** `FUN_004051e3` has no value stack. It
+copies the string into a 1 024-byte buffer and repeats:
+
+1. Read tokens from the start of the buffer (`FUN_00412d5e`) until one is an
+   operator (`lstrcmpA` and equal `lstrlenA` against the table). If the
+   buffer ends first, the **last token** read is the result
+   (`FUN_004058f4`), even when other values were left before it.
+2. From the position after the operator's token (after its trailing space,
+   if there is one) walk back counting spaces. At the third space, the token
+   after it is the right operand; at the fourth, or at the start of the
+   buffer after three, the next token is the left operand. If either is
+   missing, return −1.
+3. Read both operands with `FUN_004058f4` (so `$N`, `\xFF` and `@` are
+   read only here, once each) and apply the operator.
+4. Cut the buffer at the left operand, append the result as `"%d "`
+   (`wsprintfA`, format at `0x44d5b8`) and the rest after the operator, and
+   start again at 1.
+
+The return value is 0, 1 after a division or modulo by zero or a
+parenthesis, and −1 for a malformed string. The VM (`FUN_00404694` at
+`0x4047ec`) **ignores it**: it uses only the result, which the evaluator
+sets to 0 before it starts, so a malformed string gives 0 and no `ERROR`.
+
+Every shipped expression ends with a space, has single spaces and is at most
+79 bytes, so the steps above give exactly the stack result. They differ only
+on strings the scripts never use (`tests/expressions_engine.rs`,
+`edge_cases_against_the_engine`):
+
+| String | Engine | Stack model (crate) |
+|---|---|---|
+| no space after the last operator: `3 4 +`, `1 2 3 +` | `3 4 +` malformed (0); `1 2 3 +` gives `1 + 2` = 3 and drops the `3` | 7; malformed |
+| two spaces in a row: `1  2 + ` | malformed (0) | 3 |
+| values left over: `3 4 `, `3 4 + 5 ` | the last token: 4, 5 | malformed |
+| `(` or `)` after two values: `3 4 ( ` | error 7, keeps the left value: 3 | error 7, fatal |
+| `\xFF I 0` or a negative entry | the entry above the top, no error | error 5 |
+| `\xFF I n` past the bottom | error 5, the value is uninitialised stack memory | error 5, 0 |
+| `-2147483648 -1 /` | `IDIV` divide error: the game crashes | `i32::MIN` |
+| a string over 1 023 bytes | overflows the buffer | evaluated |
+
+**Check against the engine** (2026-12-23). `re/adv3_expr_oracle.py` loads
+`OF_ADV3.EXE` into an x86 emulator (Python, `unicorn` and `pefile`) and runs
+the engine's own `FUN_004051e3`, `FUN_00412d5e`, `FUN_004058f4`, `atoi`
+(`FUN_00443722`), `abs`, the random step `FUN_00412284` and the stack reader
+`FUN_00404fee`. Only the imported `lstrcpyA`, `lstrcatA`, `lstrlenA`,
+`lstrcmpA` and `wsprintfA`, the debug log `FUN_0044016a` and the table read in
+`vm_operand_get` (the operand is masked to 16 bits as the engine does) are
+replaced. `tests/expressions_engine.rs` (set `ADV3_GAME_DIR` and `ADV3_EXE`)
+runs the 1 092 distinct referenced expressions under five spread variable
+sets and, for each constant in the expression, a set where every variable
+and stack entry equals that constant (6 376 cases): the value, the last
+error code and the random state after the call match the crate in every
+case.
 
 Other rules, confirmed on the 33 scripts:
 
