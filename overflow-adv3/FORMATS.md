@@ -691,11 +691,35 @@ How scripts reach it (Ghidra, `OF_ADV3.EXE`):
   operand) that is not saved.
 * The getter is `FUN_004186dc` and the setter `FUN_004186b9`. They are
   registered with the VM by `FUN_00432043` (`FUN_0040400c`, `FUN_0040401b`).
-* The getter also returns engine values for a few indices, and these are not
-  stored in the block: `1`, `2` (`DAT_00be68d8`, `DAT_00bb5b38`), `3` (the clock
-  as `HHMM`), `4` (the date as `day + month × 31 + (year − 1999) × 372`), `5`
-  (always 0), `6`, `7`, `0x1e`–`0x23`, and slots `0x28`–`0x47` from a runtime
-  table (`DAT_00be1e34`).
+* The getter (`var_get_special_or_flag`) returns engine values for a few
+  indices and never reads the block for them. A script `store` to one of them
+  still writes the block, but the block value is never read back:
+
+  | Index | Value | Source |
+  |---|---|---|
+  | 1 | `DAT_00be68d8` | not used by the scripts |
+  | 2 | 1 in full screen, 0 in a window (`DAT_00bb5b38`) | written by `main_window_create` (`0x4230da`, `0x423133`) and `window_mode_apply` (`0x411336`, `0x411443`) |
+  | 3 | the clock as `HHMM` | `GetLocalTime` |
+  | 4 | the date as `day + month × 31 + (year − 1999) × 372` | `GetLocalTime` |
+  | 5 | always 0 | |
+  | 6 | `DAT_00bf8b14` | not used by the scripts |
+  | 7 | 1 when Large PonPon's install is registered but its `MAIN.EXE` is missing, else 0 (`DAT_00bb5ba4`) | `engine_startup_init` (`0x41e82d`): `lponpon_main_exe_path` reads `InstallDIR` under `HKCU\Software\Overflow\L_PONPON` and appends `main.exe`; the flag is set if that path is not empty and `file_exists` fails |
+  | `0x1e` | INI `CahterMode` (default 0) | settings block `[0x3f5]` |
+  | `0x1f` | INI `CahterCont` (default 3) | `[0x3f7]` |
+  | `0x20` | INI `CahterLV` (default 2) | `[0x3f6]` |
+  | `0x21` (33) | INI `PonPonMode` (default 1) | `[0x3f4]` = `DAT_00bb503a` |
+  | `0x22` | INI `QuizCont` (default 3) | `[0x3f3]` |
+  | `0x23` | INI `QuizLV` (default 1) | `[0x3f2]` |
+  | `0x28 + n` | INI `CharNN_Cg` of character `n` (`n` < 20); `n` = 20–31 copy `Char01_Cg` (the loop fills 51 entries, the getter reaches 32) | table `DAT_00be1e34`, filled from the settings block by `display_init` (`FUN_0041e8b9`) and again by `settings_dialog_run` when the dialog is closed with OK |
+
+  The settings block is `DAT_00bb406a`, filled from `OF_ADV3.INI` by
+  `settings_ini_io` (`FUN_0041fceb`). The key table at `0x4556f0` gives each
+  key's id, name and default, and a `switch` on the id picks the word it is
+  stored in (for example id `0x4f` `PonPonMode` goes to `[0x3f4]`). The
+  per-character keys `CharNN_*` take blocks of 0x1e words, and `CharNN_Cg`
+  (ids `0x578 + n`) is word `0x19` of block `n`. The EXE's defaults for
+  `CharNN_Cg` are 1 for characters 4, 5 and 6 (萌葱, 浅葱, 巴) and 0 for the others; the install's
+  INI has the same values.
 
 Slots inside the block that are known:
 
@@ -718,27 +742,26 @@ Engine code reaches it only through the setter `FUN_004186b9` and the getter
 | 209 | Set to 1 in `main.obj` right after the scene `srv1p2` | `store` after `sys 1c` |
 | 210 | Counter: `+1` in `main.obj` (4967), clamped to 10 (4973) | `expr` `$20690 1 +` and `>= 10` |
 | 211 | Ending seen: 0 at the start of `start.obj` (57), 1 in `srvend2.obj` (5715), after the last line of the ending; `start.obj` reads it | `store` and `expr` `$20691` |
-| 2, 7, 33 | Read in `start.obj`, `srvend1.obj`, `lib.obj`, `sub.obj` expressions. Never written (see below) | `expr` only |
-| 42–48 | Read by `lib.obj` (`EV02`–`EV04` choosing the `H` or `N` version of an event). Never written (see below) | `expr` only |
+| 2, 7, 33 | Engine values, not the block (see the getter table): 2 full screen, 7 Large PonPon registered without its `MAIN.EXE`, 33 INI `PonPonMode`. `start.obj` waits 2 s before the title in full screen (`$20482 $12489 0 == &&`); `srvend1.obj` (5243) shows an extra epilogue passage (`■Ｊ１）ある`) when 7 is set; `sub.obj` and `lib.obj` pick the `stkgr5*` sprites over `stkgr1*` when 33 and variable 1001 are set (49 expressions) | `expr`, Ghidra |
+| 42–48 | Engine values, not the block: INI `Char02_Cg`–`Char08_Cg`. `lib.obj` picks the `H` version of an event over the `N` one when the character's flag is set: 42 `EV03`, `EV14`, `EV17`, `EV18`, `EV22`; 44 `EV04`, `EV11`; 45 `EV07`; 47 `EV09`; 48 `EV10` (43 and 46 are not read) | `expr`, Ghidra |
 | 0 | Set to 0 on load (`FUN_00418570` calls `FUN_004186b9(0, 0)`) | Ghidra |
 | 384 + row (`0x180`–`0x215`) | Gallery event row seen. `FUN_0040ae7c` sets it from `gallery_mark_event` | Ghidra |
 | 534+ (`0x216`) | Gallery table, see above | Ghidra |
 | 3534 + k (`0xdce`–`0xe4d`) | "etc" event seen, by name, `k < 128`. `mark_etc_seen_by_name` | Ghidra |
 
-Slots 2, 7, 33 and 42–48 are never written, which is shown statically:
+No script `store` or engine code writes slots 2, 7, 33 or 42–48 of the
+block (2026-12-09): the setter `FUN_004186b9` has four callers, the load
+(slot 0), `FUN_0040ae7c` (slot `0x180 + row`), `FUN_0040ae32` (slot
+`0x216 + row·20 + column`) and `mark_etc_seen_by_name` (slot `0xdce + k`),
+and the 33 scripts store only to 203, 209, 210 and 211 (`tests/scripts.rs`).
+That does not make them 0: the getter answers them from engine state, as in
+the table above (2026-12-23). The played saves agree: their `SAVEFL.SAV` has
+these slots at 0, and only 209 (1) and 210 (8) set below the gallery.
 
-* The only writers of the block are the setter `FUN_004186b9` and the load
-  (`FUN_00418570`, `FUN_004185f7`). The setter has four callers: the load
-  (slot 0), `FUN_0040ae7c` (slot `0x180 + row`, from `gallery_mark_event`),
-  `FUN_0040ae32` (slot `0x216 + row·20 + column`, from `gallery_mark_event`) and
-  `mark_etc_seen_by_name` (slot `0xdce + k`, from `sys_d7_mark_etc_seen`).
-  Script `store`s reach it through the VM's registered pointer, and the 33
-  scripts store only to 203, 209, 210 and 211 (`tests/scripts.rs`).
-* None of the ranges above contains 2, 7, 33 or 42–48.
-
-So in this build these slots stay 0, and the `H` branches in `lib.obj` never
-run. A save written by this engine cannot set them either. That is a static
-result; it does not cover a different build of the game.
+So with the default INI (`PonPonMode=1`, `Char04_Cg`–`Char06_Cg` = 1) the
+original takes the `stkgr5*` branch in `sub.obj`/`lib.obj` when variable 1001
+is set, and the `H` events of 萌葱 (44) and 浅葱 (45). A reimplementation has
+to take these values from the INI and the window state, not from the block.
 
 ## `sys` handlers (82) ✅ names and roles, see the table
 

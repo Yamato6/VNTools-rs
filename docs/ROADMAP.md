@@ -31,7 +31,7 @@ when a step is done.
 - [x] Expressions, text export through library functions, translations, saves, fuzzing
 - [x] VNRevival backend (`vnr-adv3`, complete in 1.0.0)
 - [ ] Check expression values against the running game
-- [ ] Find the writer of flag slots 2, 7, 33 and 42–48 (needs a run)
+- [x] Find the writer of flag slots 2, 7, 33 and 42–48: none, the getter answers them from engine state (2 full screen, 7 Large PonPon registered without `MAIN.EXE`, 33 INI `PonPonMode`, 42–48 INI `Char02_Cg`–`Char08_Cg`)
 - [ ] Verify `PACK\SUB.DAT`, `SAVETM.SAV` and `savedata%02d.dat` on real files (not in this install)
 - [x] Anchor rule for `.chd` `y` (599 in standing sprites, top edge elsewhere); the 6 `STHTK1` and 1 `map_h01` headers one pixel larger than the pixels
 
