@@ -601,14 +601,17 @@ drawing parameter). Style 6 waits for the voice differently.
 `0a` follows the alternative spellings of a line the compiler emits
 after the one shown, e.g. a line with `$M0くん` shown with `ef`, then the
 same line with `キミ` and with `緒方くん`, each dropped with `0a`. Text
-logged before the 537 calls of `0a` never reaches the screen.
+logged before the 537 calls of `0a` never reaches the screen. `0a`
+(`0x431de0`) also sets the speaker number (`0xd3a190`, the one `sys 05`
+sets) back to 1; every call is followed by a `05` before the next
+message.
 
 Other new functions:
 
 | `sys` | Name | Arguments | Purpose | Basis |
 |---|---|---|---|---|
 | `1a` | `quit_game` | — | close the main window | `0x430ae0` |
-| `1b` | `stop_skip` | — | turn message skipping off (provisional: the flag `ShowMessage` checks) | `0x430bd0` |
+| `1b` | `stop_skip` | — | turn message skipping off: clears the flag `0x153d45e` that lets Ctrl skip the current message (`CheckReadMessage` sets it for read text; the minigame screens clear it too) | `0x430bd0` |
 | `1c` | `install_wallpaper` | — | after an ending: copy `PB17_800.BMP` into the Windows folder if bit 3 of `HKCU\Software\Overflow\PBOX\InstallTYPE` is set | `0x430af0` |
 | `f4` | `display_settings` | — | open the display control panel (`Rundll32 Shell32.dll,Control_RunDLL desk.cpl`) | `0x431300` |
 | `42` | `clear_scene` | — | clear the staged scene to black | `0x433900` |
@@ -648,12 +651,12 @@ game).
 | `54` | `quiz_title_menu` | value, variable | クイズDE PonPon title (`QTITL.crgb`, `QMEN1`–`QMEN3`): 1 start, 2 options, 3 exit. Saves the global state first, like `96` | `0x431160`, `0x435360` |
 | `55` | `quiz_opponent_menu` | value, mask, variable | opponent list (`QIDO.crgb`, `QI01A`–`QI10A`): 1–8, 10 = exit (the ninth opponent is never offered). Bit *n* of the mask marks opponent *n* + 1 as beaten (`QInnB`, "クリア") and takes it out of the list | `0x4311d0`, `0x434e50` |
 | `56` | `quiz_continue` | value, variable | コンティニュー (`QKON`, countdown `QKON9`…`QKON0`): 1 yes, 2 no or after 10 seconds | `0x431240`, `0x435e40` |
-| `57` | `quiz_options` | value | options screen (`qopb.crgb`): level monkey / human / new type, continues 0 / 2 / 5 / 9 / free, PONPON mode on / off. Kept in engine globals (`0x153cb56`, `0x153cb5a`, `0x153cb5e`) | `0x430fa0`, `0x434390` |
+| `57` | `quiz_options` | value | options screen (`qopb.crgb`): level monkey / human / new type, continues 0 / 2 / 5 / 9 / free, PONPON mode on / off. Kept in engine globals (`0x153cb56`, `0x153cb5a`, `0x153cb5e`), read from and written back to `OF_ADV21.INI` (see "Build 201 save state") | `0x430fa0`, `0x434390` |
 | `58` | `reset_quiz_count` | — | zero the question counter that `50` increments | `0x436300` |
 | `96` | `pc_menu` | value, screen, variable | a menu of the in-game PC, screen 0–10 (0 is the title, `pctitle2.crgb`; 1–5 the tutorial screens `tut*.crgb`; 6–10 `pctitle3.crgb` with the `ti2sel*` entries); up to 4 entries, the pick (1-based) into the variable. Screen 0 with value 0 first shows `pctitle1.crgb` until a click. Saves the global state first | `0x431530`, `0x42f0b0`, images `0x42f740` |
 | `9f` | `pc_submenu` | value, screen, value, variable | the same screens with up to 11 entries and no title (`pc_tut.obj`) | `0x4315c0`, `0x42fe40` |
 | `78` | `typing_continue` | value, variable | the typing game's continue prompt: 1 yes, 2 no or after 9 seconds. A value of 10 leaves two pictures out | `0x4312a0`, `0x40fb30` |
-| `9a` | `typing_options` | value | the typing game's options (`option0.crgb`, `opchk*`, `pcochk*`): three rows kept in engine globals (`0x153cb62`, `0x153cb66`, `0x153cb6a`) | `0x430f50`, `0x42e400`, images `0x42ece0` |
+| `9a` | `typing_options` | value | the typing game's options (`option0.crgb`, `opchk*`, `pcochk*`): three rows kept in engine globals (`0x153cb62`, `0x153cb66`, `0x153cb6a`), read from and written back to `OF_ADV21.INI` | `0x430f50`, `0x42e400`, images `0x42ece0` |
 
 The typing battle (`pbox.obj`):
 
@@ -667,10 +670,18 @@ The typing battle (`pbox.obj`):
 | `9c` | `typing_round_score` | 6 values | the round's score sheet (`%svs%s`, input rate, average time per key, miss counts, no-miss and no-damage bonuses); adds the total to the score list. Does nothing when the first value is 3 | `0x430e20`, `0x40cfa0` |
 | `9e` | `clear_typing_scores` | — | empty the score list | `0x40ce90` |
 | `7d` | `typing_total_score` | 6 values | the sum of the score list (総合スコア). Does nothing when the first value is 3 | `0x430e80`, `0x40cea0` |
-| `9d` | `auto_advance` | value | provisional: when not 0, the quiz and typing screens move on by themselves after a delay (2.5 s and 0.2 s). Only `start.obj` calls it, with 0 | `0x4314e0` |
+| `9d` | `auto_advance` | value | auto mode on (not 0) or off: writes both the messages' auto mode (`0x153d456`, read by `ShowMessage` and the click-wait mark `0x424e70`) and `SetAutoAdvance` (`0x40aa90`, `0x156dc7a`), with which the typing round (`0x40b8d0`) types the next key every 0.2 s and the quiz round (`0x436850`) answers by itself. Only `start.obj` calls it, with 0, before the start menu | `0x4314e0` |
 
 `99` is registered (`0x431490`, `0x40ac70`, a variant of `98`) but never
 called.
+
+Shared numbers that behave differently in this build:
+
+| `sys` | Build 201 | Basis |
+|---|---|---|
+| `32` | puts icon slot *n* (below 10) at x, y; only in `pbox.obj` function 50, which nothing calls | `0x433420` |
+| `33` | plays only while the INI's `EffectAnime` (`0x153ca6e`) is on. Kinds 0–18 (`0x408eb0`) play once and hold the script, a frame every given number of milliseconds; the last number restores the background at the end, the seventh lets a click cut the animation to its last frame and a fade (only the boot animation, `osboot`, sets it). Kinds 19–21 (`vs`, `mayo2`, `mayo300`; `0x4091b0`) run behind the script, up to five at once, stepped every 17 ms (`0x4093f0`) | `0x408eb0`, `0x4091b0` |
+| `b1`, `c1` | reset a counter (`0xd22e40`, `0x9e64a8`) | handlers |
 
 ### Translatable text ✅
 
@@ -868,7 +879,7 @@ rate. `vntools adv2 convert` takes the rate with `--rate` (default
 
 ## Build 201 save state ✅ (Pleasure Box)
 
-Pleasure Box has no save slots. The engine keeps one global state in
+The engine keeps one global state in
 `SAVE\` and writes it back at the start of the engine functions `54`,
 `96` and `d5` (`title_menu`; all three then store a result in a variable)
 and after the `IDD_DATASAVE` dialog (`DataSaveDialog`, `0x438050`;
@@ -934,6 +945,33 @@ this build.
 Checked against a real `SAVE\` (`tests/pbox_game_data.rs`): every file
 reads and writes back byte for byte, the stamp matches `SCRIPT.DAT`, and
 all 66 read records name a script and a string entry that exist.
+
+**Save slots.** `DataSaveDialog` (`0x438050`, `IDD_DATASAVE`) writes 20
+slots, `SAVE\SAVESY%02d.SAV` with `SAVEIF%02d.SAV`, and then the four
+files above. A slot holds the last *save point* (`0x437d90`, flag
+`0xe2b258`), taken at the start of `ShowMessage` (`0x431e31`, only while
+`0xe2b2f0` is 0, `0x437c00`), of `RunChoiceMenu` (`0x43256c`) and by
+`sys 13` (`0x430a20`); `sys 14` (`0x430a30`) and leaving the game drop
+it. `sys d8` sets `0xe2b2f0` (`0x437bf0`); `sys 11` and `d5` clear it.
+The save entry is on while a point exists and `0xe2b2f0` is not 1
+(`0x437c80`), the load entry while a `SAVESY` file exists and
+`0xe2b2f0` is not 1 (`0x437c10`). `start.obj` calls `14` and `d8 1`
+before its menus, so the menus and the minigames cannot be saved; the
+stories begin with `sys 13`. The slot layout is not read here.
+
+**Settings.** `0x41d4a0` reads a 0xac8-byte block (`0x153c0e6`) from
+`OF_ADV21.INI`, and `0x41c590` writes it back at exit. Character *k*
+(0–21) has a `Voice` word at `0x1b + 0x13k` (into `0x15696ce[k]`) and an
+`Hr` word at `0x1c + 0x13k` (into `0x15697be[k]`), applied by `0x41be60`
+and `0x439cc0`; slots 0x17–0x2d take character 21's. Words
+0x29c–0x2a1 are `QuizLV`, `QuizCont`, `PonPonMode`, `CahterMode`,
+`CahterLV` and `CahterCont`, the minigames' options (`0x153cb56`…
+`0x153cb6a`, read with `atoi`).
+
+**Flag 0x15.** `GetFlag` answers slot 0x15 from `0x153d42a`, which only
+`CreateMainWindow` (`0x421880`) and the window mode switch
+(`0x412710`) write: 1 when the window is the full-screen popup, 0 in a
+window. The extras guide in the scripts reads it.
 
 ## Video ✅ (identified)
 
