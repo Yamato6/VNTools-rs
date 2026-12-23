@@ -116,7 +116,7 @@ pub fn run(command: Command) -> Result<(), String> {
 }
 
 /// Numbers as a short list (`1 2 5..9`).
-fn ranges(numbers: &[u32]) -> String {
+pub(crate) fn ranges(numbers: &[u32]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut i = 0;
     while i < numbers.len() {

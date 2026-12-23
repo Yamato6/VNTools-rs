@@ -55,3 +55,10 @@ path = "fuzz_targets/ini.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "save"
+path = "fuzz_targets/save.rs"
+test = false
+doc = false
+bench = false

@@ -358,3 +358,44 @@ fn large_ponpon_mainsys_ini_reads() {
     assert!(ini.config[56..64].iter().all(|&v| v == 1));
     eprintln!("names {:?}, config {:?}", ini.names, &ini.config[..]);
 }
+
+#[test]
+fn large_ponpon_save_slots_read() {
+    use overflow_lpp::ini::MainSys;
+    use overflow_lpp::save::{AUTO_SLOT, FILE_SIZE, Save, Stamp, file_name};
+
+    let Some(dir) = std::env::var_os("LPP_GAME_DIR") else {
+        eprintln!("LPP_GAME_DIR not set, skipping SAVEDATA");
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let ini = MainSys::parse(&std::fs::read(dir.join("MAINSYS.INI")).unwrap());
+    let labels = ini
+        .saves
+        .iter()
+        .map(|s| s.time.as_str())
+        .chain([ini.auto_save_time.as_str()]);
+    let slots = (0..ini.saves.len() as u8).chain([AUTO_SLOT]);
+    let mut read = 0;
+    for (slot, label) in slots.zip(labels) {
+        let path = dir.join("SAVEDATA").join(file_name(slot));
+        let Ok(data) = std::fs::read(&path) else {
+            continue;
+        };
+        assert_eq!(data.len(), FILE_SIZE, "{}", path.display());
+        let save = Save::parse(&data).unwrap();
+        assert_eq!(save.to_bytes(), data, "slot {slot} round trip");
+        assert_eq!(save.stored_sum, save.sum(), "slot {slot} sum");
+        if !label.is_empty() {
+            assert!(save.matches(&Stamp::parse(label)), "slot {slot}: {label}");
+        }
+        eprintln!(
+            "slot {slot:02}: {} at {:#x}, {} flags, label {label:?}",
+            save.script().unwrap_or_else(|| "(blank)".into()),
+            save.resume_pc(),
+            save.flags_set().len()
+        );
+        read += 1;
+    }
+    eprintln!("{read} save slots read");
+}

@@ -15,7 +15,7 @@ when a step is done.
 - [x] Text export and check (PO), `MAINSYS.INI`, asset census, Ghidra name scripts
 - [x] Screens (title, gallery, map, staff roll, choices, log), save layout
 - [x] VNRevival backend (`vnr-lpp`, complete in 0.8.0)
-- [ ] Save file reader (layout is documented; VNRevival reads the global flags itself)
+- [x] Save file reader (`save` module, `vntools lpp save`, fuzz target)
 - [ ] `.SMFD` filler routine
 - [ ] Which `ConfigNN` key each settings-dialog control writes
 - [ ] Window frame and text shadow; `b20` in save labels

@@ -11,6 +11,7 @@ pub mod graphic;
 pub mod ini;
 pub mod pack;
 pub mod refs;
+pub mod save;
 pub mod script;
 pub mod smfd;
 pub mod text;

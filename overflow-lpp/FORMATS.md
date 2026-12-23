@@ -850,22 +850,38 @@ Written by `0x414f20`, read by `Save_ReadSlot` (`0x4150d0`); slot −1 is
 file 99, the automatic save.
 
 ```text
-+0x00  char[30]  "このFILEはSAVEデーターです。   " (Shift-JIS, constant)
-+0x1E  u16       sum of the block's bytes
++0x00  char[30]  "このFILEはSAVEデーターです。" + 2 NULs (Shift-JIS, 0x421eb8; not checked)
++0x1E  u16       sum of the block's bytes, kept to 16 bits
 +0x20  u8[1536]  the variable snapshot (the last `checkpoint`)
 ```
 
-The block is the saved variables in order: `f` bits (0x000–0x1FF), `b` /
-`c` bytes (0x200–0x3FF), `w` words (0x400–0x5FF). The current script name
-is in `b0`–`b15` and the pc to resume at in `b16`–`b19`, both set before
-the snapshot by `goto_script` and `checkpoint`. Check: `SAVEDATA99.DAT` as
+The reader reads these three parts without checking the file size or the
+text; bytes past 1 568 are not read.
+
+The block is the saved variables in order: `f` bits (0x000–0x1FF, `fN`
+is bit `N & 7`, lowest first, of byte `N >> 3`: mask table `0x421a48`),
+`b` / `c` bytes (0x200–0x3FF), `w` words (0x400–0x5FF, little-endian
+`i16`). The current script name is in `b0`–`b15` and the pc to resume at
+in `b16`–`b19`, both set before the snapshot: `goto_script` (`0x40afe0`)
+stores the name with `.OBJ` (`0x4214d4`) appended, NUL-padded to 16
+bytes; `checkpoint` (`0x40b290`) stores the pc as a little-endian `u32`
+and copies the variables to the snapshot. A slot never written is all
+zeros after the header (the install ships 21 such files, sum 0). Check: `SAVEDATA99.DAT` as
 shipped (1 568 bytes) holds `ENDING.OBJ`, and its sum matches.
 
 The slot's label in `MAINSYS.INI` (`SaveTimeNN`) is
 `%04d年%02d月%02d日%02d時%02d分%02d秒%05d:%02d`: date and time, then the
 XOR of the block's bytes mod 60 posing as the seconds, the byte sum, and
-`b20` (🔶 shown in the dialog). A slot loads only when both checks match
-the label. `SaveTextNN` and `SaveName0NN`–`3NN` hold the text and the four
+`b20` (🔶 shown in the dialog). `0x414a40` reads every label back from
+fixed byte offsets of its Shift-JIS text, without checking for digits
+(`value = Σ (byte − '0') · 10^k`): year +0x00, month +0x06, day +0x0A,
+hour +0x0E, minute +0x12, the XOR value +0x16, the sum +0x1A (5 digits),
+`b20` +0x20. `Save_ReadSlot` then needs the header sum and the computed
+sum to equal the label's sum, and the XOR mod 60 to equal its value;
+if not, `0x414a40` clears a slot's label (byte 0 of `SaveTimeNN`'s buffer)
+and the slot shows as empty; for file 99 it clears the byte at `0x8c8bb8`
+instead (🔶 likely "there is an automatic save"). An empty label never matches (its sum reads as
+−533 328). `SaveTextNN` and `SaveName0NN`–`3NN` hold the text and the four
 names shown in the dialog.
 
 **Global flags.** Bytes 0x80–0x1FF of the block (`f1024`–`f4095`: CG

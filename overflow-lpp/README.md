@@ -14,7 +14,7 @@ sound codecs are the same, and this crate reuses them from `overflow-adv2`.
 | Scripts (`.OBJ`) | ✅ parse, disassemble, census; all 43 engine commands named |
 | Script text | ✅ export to PO for translation, check and apply translations |
 | `MAINSYS.INI` | ✅ read (settings, default names, fonts, save labels) |
-| Save files | layout documented (checksums, global flags, playthrough count); no reader in this crate |
+| Save files (`SAVEDATAnn.DAT`) | ✅ read and write (variables, resume point, checksums and the label checks) |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -38,6 +38,7 @@ vntools lpp disasm  extracted/script/START.OBJ
 vntools lpp census  "<game>"
 vntools lpp text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools lpp text check  "<game>/PACK/SCRIPT.DAT" po
+vntools lpp save    "<game>/SAVEDATA/SAVEDATA99.DAT"
 ```
 
 `extract` writes members as stored. Pack members are padded to 512-byte
@@ -58,6 +59,11 @@ With `--convert`:
 `disasm` takes `.OBJ` files or a whole `SCRIPT.DAT` and prints one listing
 per script (or writes `NAME.OBJ.txt` files with `--output`). Only code
 reachable from offset 0 is listed, so the sector padding is left out.
+
+`save` shows a save slot: the script and pc it resumes at, the
+playthrough count, the `f`, `b` and `w` variables that are set (global
+flags apart), and whether its label in `MAINSYS.INI` (two folders up)
+passes the engine's checks, so the slot loads.
 Texts are decoded with their control codes shown inline:
 
 ```
@@ -158,7 +164,8 @@ those tests are skipped.
 `fuzz/` has one target per reader: `pack`, `graphic` (every picture
 format, picked by the first byte), `script` (listing, asset census, text
 export, and translating every message into itself), `markup` (the tags
-translators edit), `smfd` and `ini`. `.ADP4` sound is the `overflow-adv2`
+translators edit), `smfd`, `ini` and `save` (slots read back to
+the same bytes, and the label written for a slot passes its checks). `.ADP4` sound is the `overflow-adv2`
 decoder, fuzzed there. It needs nightly and `cargo-fuzz`, and it is not
 part of the workspace:
 

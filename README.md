@@ -47,6 +47,7 @@ vntools adv3 text check  "<game>/PACK/SCRIPT.DAT" po
 vntools lpp  extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --convert
 vntools lpp  disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools lpp  text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
+vntools lpp  save    "<game>/SAVEDATA/SAVEDATA99.DAT"
 vntools tcd3 extract "<game>/DATA.TCD" --output extracted/gd --convert
 vntools tcd3 disasm  "<game>/DATA2.TCD" --output disasm
 vntools tcd3 text export "<game>/DATA2.TCD" --output po --lang es

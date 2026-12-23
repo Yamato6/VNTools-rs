@@ -15,6 +15,7 @@ use overflow_lpp::text::{self, Speakers, Translation};
 use overflow_lpp::{Canm, Entry, FrameTable, Image, P256, Pack, Script, Smfd, audio};
 
 use crate::adv2::{percent, write_png};
+use crate::mainsystem::ranges;
 use crate::{safe_file_name, wav};
 
 #[derive(Subcommand)]
@@ -71,6 +72,13 @@ pub enum Command {
     /// Export the scripts' text for translation, or check a translation.
     #[command(subcommand)]
     Text(TextCommand),
+    /// Show a save slot (SAVEDATA\SAVEDATAnn.DAT): the script and pc it
+    /// resumes at, the variables set, and whether its label in
+    /// MAINSYS.INI (found two folders up) lets it load.
+    Save {
+        /// Path to a SAVEDATAnn.DAT file.
+        file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -119,7 +127,107 @@ pub fn run(command: Command) -> Result<(), String> {
             force,
         }) => text_export(&pack, &output, &lang, force),
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
+        Command::Save { file } => save_info(&file),
     }
+}
+
+fn save_info(path: &Path) -> Result<(), String> {
+    use overflow_lpp::ini::MainSys;
+    use overflow_lpp::save::{AUTO_SLOT, GLOBAL_FLAGS, LABEL_BYTE, PLAYTHROUGHS, Save, Stamp};
+
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let save = Save::parse(&data).map_err(|e| format!("{}: {e}", path.display()))?;
+    if save.is_blank() {
+        println!("blank slot (never written)");
+    }
+    match save.script() {
+        Some(script) => println!("script {script}, resume at {:#x}", save.resume_pc()),
+        None => println!("no script"),
+    }
+    let sum = save.sum();
+    println!(
+        "sum {sum} (header {}{}), check {}",
+        save.stored_sum,
+        if save.stored_sum == sum {
+            ""
+        } else {
+            ", MISMATCH"
+        },
+        save.check()
+    );
+    println!(
+        "playthroughs {}, b{LABEL_BYTE} {}",
+        save.playthroughs(),
+        save.byte(LABEL_BYTE)
+    );
+
+    // The label: SaveTimeNN in MAINSYS.INI, two folders up.
+    let slot = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_ascii_uppercase())
+        .and_then(|s| {
+            s.strip_prefix("SAVEDATA")
+                .and_then(|n| n.parse::<u8>().ok())
+        });
+    let ini = path
+        .parent()
+        .and_then(Path::parent)
+        .map(|d| d.join("MAINSYS.INI"));
+    match (slot, ini.filter(|p| p.is_file())) {
+        (Some(slot), Some(ini)) => {
+            let ini =
+                MainSys::parse(&fs::read(&ini).map_err(|e| format!("{}: {e}", ini.display()))?);
+            let label = if slot == AUTO_SLOT {
+                Some(&ini.auto_save_time)
+            } else {
+                ini.saves.get(usize::from(slot)).map(|s| &s.time)
+            };
+            match label.filter(|l| !l.is_empty()) {
+                Some(label) => println!(
+                    "label {label}: {}",
+                    if save.matches(&Stamp::parse(label)) {
+                        "loads"
+                    } else {
+                        "does not match, the slot shows as empty"
+                    }
+                ),
+                None => println!("no label in MAINSYS.INI, the slot shows as empty"),
+            }
+        }
+        _ => println!("label not checked (MAINSYS.INI not found two folders up)"),
+    }
+
+    let flags: Vec<u32> = save.flags_set().into_iter().map(|n| n as u32).collect();
+    let global = (GLOBAL_FLAGS.start * 8) as u32;
+    let (globals, locals): (Vec<u32>, Vec<u32>) = flags.iter().partition(|&&n| n >= global);
+    println!("f set:        {}", ranges(&locals));
+    println!("global f set: {}", ranges(&globals));
+    // b0-b19 hold the script name and pc, shown above.
+    let bytes: Vec<String> = (20..512)
+        .filter(|&n| save.byte(n) != 0 && n != PLAYTHROUGHS && n != LABEL_BYTE)
+        .map(|n| format!("b{n}={}", save.byte(n)))
+        .collect();
+    println!(
+        "b: {}",
+        if bytes.is_empty() {
+            "none".into()
+        } else {
+            bytes.join(" ")
+        }
+    );
+    let words: Vec<String> = (0..256)
+        .filter(|&n| save.word(n) != 0)
+        .map(|n| format!("w{n}={}", save.word(n)))
+        .collect();
+    println!(
+        "w: {}",
+        if words.is_empty() {
+            "none".into()
+        } else {
+            words.join(" ")
+        }
+    );
+    Ok(())
 }
 
 /// Every script of a pack, as `(member name, script)`.

@@ -52,3 +52,9 @@ mapping tools as `vntools` subcommands.
 OverflowADV2 build (201) whose packs differ from Pure Mail's. Its formats go
 into `overflow-adv2` as variants detected from the data, with their own test
 variable (`PBOX_GAME_DIR`), instead of a new crate.
+
+**D14. Save labels are read the way the engine reads them.** Large
+PonPon's `Stamp::parse` takes digits from fixed byte offsets without
+checking them, as `0x414a40` does, so a label that the engine would reject
+(or accept) gets the same answer here. Save files shorter than a slot are
+an error; longer ones are read like the engine, which ignores the rest.
