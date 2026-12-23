@@ -32,7 +32,7 @@ when a step is done.
 - [x] VNRevival backend (`vnr-adv3`, complete in 1.0.0)
 - [x] Check expression values against the engine: the EXE's evaluator run in an emulator (`re/adv3_expr_oracle.py`) matches the crate on all 1 092 referenced expressions; the engine rewrites the string after each operator, which differs from a stack only on shapes the scripts never use
 - [x] Find the writer of flag slots 2, 7, 33 and 42–48: none, the getter answers them from engine state (2 full screen, 7 Large PonPon registered without `MAIN.EXE`, 33 INI `PonPonMode`, 42–48 INI `Char02_Cg`–`Char08_Cg`)
-- [ ] Verify `PACK\SUB.DAT`, `SAVETM.SAV` and `savedata%02d.dat` on real files (not in this install)
+- [x] `PACK\SUB.DAT`, `SAVETM.SAV` and `savedata%02d.dat`: the game never creates them. `savedata` and `MAINSYS.INI` are Large PonPon's saves (checked on its install), scanned at start-up but never used; the `SUB.DAT` patch lookup is never loaded and `SAVETM.SAV` (a save wipe on a version change) is switched off. A loose file in `PACK\` overrides the pack member
 - [x] Anchor rule for `.chd` `y` (599 in standing sprites, top edge elsewhere); the 6 `STHTK1` and 1 `map_h01` headers one pixel larger than the pixels
 
 ### TOPCAT — 果てしなく青い、この空の下で…。[完全版] (`topcat-tcd3`)

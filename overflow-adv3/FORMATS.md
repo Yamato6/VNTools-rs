@@ -20,7 +20,9 @@ SAVE\SAVEFL.SAV    16 KB save data (SAVERD.SAV, SAVESW.SAV are empty)
 hicpu/locpu/mmx/sse(2).DLL   CPU helpers, as in OverflowADV2
 ```
 
-`OF_ADV3.EXE` names `PACK\SUB.DAT`, which is not in this install.
+`OF_ADV3.EXE` names `PACK\SUB.DAT` and `SAVE\SAVETM.SAV`. Neither is in the
+install and the game never creates them: see "Member lookup" below and
+"Savegames".
 
 ## Pack archives (`*.DAT`) ✅
 
@@ -39,6 +41,33 @@ back from offset 0, and every member decompresses to its index size.
 
 Member names are stored in mixed case (`ANM` and `anm` both occur), so
 compare extensions case-insensitively.
+
+### Member lookup: loose files and `SUB.DAT` ✅ (Ghidra, 2026-12-23)
+
+Every member is loaded by `pack_member_load` (`0x41c9ea`, about 80 callers)
+through `pack_member_load_from` (`0x41cb7a`), in this order:
+
+1. **A loose file** named like the member in the pack's folder (drive and
+   folder of the pack's path, `\`, the member name; `FUN_0041232e`,
+   `FUN_004122d3`, `FUN_00412b37`). If it exists it is read whole instead of
+   the member. So a file in `PACK\` overrides the member of the same name in
+   any of the four packs.
+2. **`SUB.DAT`**, searched by name (`lstrcmpiA`, 0x50-byte entries) in the
+   index at `DAT_006c463e` with `DAT_006c4642` entries. If the entry's byte 3
+   has bit 1 clear, that member is returned; if set, the original member is
+   loaded too and merged with it (`sub_member_merge`, `0x41d4ba`).
+3. The pack's own index.
+
+Step 2 never runs in this build: the only writes to the count and the index
+pointer set them to 0 (`sub_pack_check`, `0x41c8c0`). At start-up
+`sub_pack_check` only tests that `PACK\SUB.DAT` exists and opens as a pack
+(otherwise a debug message box), reads it whole, sums its bytes and throws
+the sum away. `engine_startup_init` also reads the first 8 bytes of
+`SCRIPT.DAT` and then of `SUB.DAT` (if present) as a version stamp: its
+first byte, minus `'0'`, goes to `DAT_00bf8b5c`, which nothing reads, and it
+picks the suffix of the About box's `Version %d.%0d%c%s` (`about_dialog_proc`,
+`0x43cdee`), which is an empty string either way (`DAT_006c4664` and
+`DAT_006c4665` are never written). So `SUB.DAT` has no visible effect.
 
 ## Graphics
 
@@ -596,8 +625,14 @@ The engine keeps three state files in `SAVE\` (paths built at startup by
 | `SAVERD.SAV` | `DAT_004cd328` | 5 bytes, count in `DAT_004cd32c` | 0 bytes | `FUN_00405d40` writes `count × 5` |
 | `SAVESW.SAV` | `DAT_004cd334` | 7 bytes, count in `DAT_004cee8c` | 0 bytes | `FUN_00405d64` writes `count × 7` |
 
-Also named in the startup code: `SAVE\SAVETM.SAV` (checked against the first
-byte of a file, `engine_startup_init`). It is not in this install.
+`SAVE\SAVETM.SAV` is named too, but the game never writes it (2026-12-23).
+`engine_startup_init` loads it and compares its first byte with the version
+stamp (the first byte of `SCRIPT.DAT`, or of `SUB.DAT`; see Member lookup),
+then sets the result to 0 at `0x41e0f3` whatever it was. The block it skips
+(`0x41e10a`–`0x41e1a8`) would delete `SAVESW.SAV`, `SAVERD.SAV` and
+`SAVETM.SAV`, delete `SAVEAL00`–`99.SAV` (`saveal_delete`, `0x437070`), and
+write the 8-byte stamp to `SAVETM.SAV` (`file_write_whole`, `0x412aab`): a
+save wipe on a version change, switched off in this build.
 
 Load functions: `FUN_00418570` (flags), `FUN_00405dd6` (read records),
 `FUN_00405e96` (switch records). Records are allocated with a minimum of
@@ -642,8 +677,8 @@ a message not in it unless `NoReadSkip` is set. A `SAVERD.SAV` written by the
 game (a complete play) has the same 5-byte records. `sys 04` also appends a
 record, but only `lib.obj` calls it.
 
-Not yet known: the meaning of most flag slots (see Script variables below), and
-the writer of the `savedata%02d.dat` slots (the reader is decoded below).
+Not yet known: the meaning of most flag slots (see Script variables below).
+The `savedata%02d.dat` slots belong to Large PonPon (see below).
 `overflow_adv3::save` checks the sizes. The fifth byte of `SAVERD` and the flag
 byte of `SAVESW` are never read by the game's logic (`SAVESW` is read only by
 `FUN_0040602e` and the duplicate check `FUN_00406172`, bytes 0–3 and the stamp
@@ -686,10 +721,31 @@ saved pc is that of `sys 13`, so a replay starts at pc + 1. Slots 18 and 19
 (the baths of `srvofr0`/`srvofr1`) were saved by hand by the player, at the
 start of their section's title.
 
-### Slot saves: `savedata%02d.dat` and `MAINSYS.INI` (startup scan) ✅ reader, ❓ writer
+### Large PonPon's saves: `savedata%02d.dat` and `MAINSYS.INI` (startup scan) ✅
 
-Read by `FUN_0041b9c0`, called once from `engine_startup_init` (`0041e75b`).
-The install has no `savedata` folder, so nothing here is checked against data.
+These are **Large PonPon's** files, not Snow Radish's: the scan reads the
+folder of the installed Large PonPon, whose `MAIN.EXE` writes them
+(`overflow-lpp/FORMATS.md`, `[SaveData]` and the save slots). That is why
+Snow Radish never creates them. Checked against a Large PonPon install
+(2026-12-23): `SAVEDATA\SAVEDATA00`–`19.DAT` and `99.DAT` are 1 568 bytes
+(0x620, the block size below), and `MAINSYS.INI` `[SaveData]` has the
+`SaveTimeNN` and `SaveName0NN`–`3NN` keys. The four names are the hero's
+family and given names and their readings when the slot was saved. The
+`SaveTime` offsets below are those of Large PonPon's label
+(`%04d年%02d月%02d日%02d時%02d分%02d秒…`); the "second" is Large PonPon's
+XOR check, so the ordering is only approximate. In that install every
+`SaveTimeNN` is empty, so nothing is selected.
+
+**The result is never used.** The five getters of the selected names and
+their flags (`lponpon_name0_get` `0x41c723`, a duplicate at `0x41c73c`,
+`lponpon_name2_get` `0x41c755`, `lponpon_name1_get` `0x41c76e`,
+`lponpon_name3_get` `0x41c787`) have no caller
+and no pointer anywhere in the EXE, and the slot blocks are referenced only
+by the scan. It is a crossover feature left unconnected. (Flag slot 7 is
+the other Large PonPon link; see Script variables.)
+
+Read by `lponpon_save_scan` (`0x41b9c0`), called once from
+`engine_startup_init` (`0041e75b`).
 
 1. **Root.** `InstallDIR` under `HKCU\Software\Overflow\L_PONPON` (`FUN_00441c1a`).
    The value ends with `\`, because the code appends names to it directly. If
@@ -720,15 +776,8 @@ The install has no `savedata` folder, so nothing here is checked against data.
    when the matching name equals its default, and to 0 otherwise. If no slot has
    a timestamp, nothing is selected.
 
-The writer of `SaveTime`, the names, and the `.dat` files is not found. The
-imports show `GetPrivateProfileStringA` and `WritePrivateProfileSectionA`, but no
-`WritePrivateProfileStringA`. Functions checked and ruled out: `FUN_00405d40`
-and `FUN_00405d64` (`SAVERD` and `SAVESW`), `FUN_00436d7e` (writes `SAVEAL`),
-`FUN_00436ece` (reads `SAVEAL`), `FUN_0041d79e` and `FUN_0041d227` (archive
-readers with a trailer XOR'd with `0xf0f0f0f0`), and `FUN_00410682` (a dialog).
-The next step is to find the code that writes 0x620-byte blocks, for example by
-searching for the constant `0x620` in the disassembly, or by breaking on
-`CreateFileA` with `GENERIC_WRITE` while saving in the game.
+No code in `OF_ADV3.EXE` writes these files (no `WritePrivateProfileStringA`
+import, no writer of 0x620-byte blocks): their writer is Large PonPon.
 
 ## Script variables (`SAVEFL.SAV`) 🟡
 
