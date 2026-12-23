@@ -646,7 +646,7 @@ game).
 | `sys` | Name | Arguments | Purpose | Basis |
 |---|---|---|---|---|
 | `54` | `quiz_title_menu` | value, variable | クイズDE PonPon title (`QTITL.crgb`, `QMEN1`–`QMEN3`): 1 start, 2 options, 3 exit. Saves the global state first, like `96` | `0x431160`, `0x435360` |
-| `55` | `quiz_opponent_menu` | value, mask, variable | opponent list (`QIDO.crgb`, `QI01A`–`QI10A`): 1–9, 10 = exit. Bit *n* of the mask greys out entry *n* + 1 (`QInnB`) | `0x4311d0`, `0x434e50` |
+| `55` | `quiz_opponent_menu` | value, mask, variable | opponent list (`QIDO.crgb`, `QI01A`–`QI10A`): 1–8, 10 = exit (the ninth opponent is never offered). Bit *n* of the mask marks opponent *n* + 1 as beaten (`QInnB`, "クリア") and takes it out of the list | `0x4311d0`, `0x434e50` |
 | `56` | `quiz_continue` | value, variable | コンティニュー (`QKON`, countdown `QKON9`…`QKON0`): 1 yes, 2 no or after 10 seconds | `0x431240`, `0x435e40` |
 | `57` | `quiz_options` | value | options screen (`qopb.crgb`): level monkey / human / new type, continues 0 / 2 / 5 / 9 / free, PONPON mode on / off. Kept in engine globals (`0x153cb56`, `0x153cb5a`, `0x153cb5e`) | `0x430fa0`, `0x434390` |
 | `58` | `reset_quiz_count` | — | zero the question counter that `50` increments | `0x436300` |
@@ -843,6 +843,9 @@ few bytes), and at 22 050 Hz `mm009` lasts as long as its MIDI version
 (90 s).
 
 143 voices are 4-byte stubs (length 0, no data); Pure Mail has 135.
+
+The scripts name 114 voices that are not in `voice.dat` at all; the
+engine plays nothing for them.
 
 | Function | Address | Role |
 |---|---|---|
