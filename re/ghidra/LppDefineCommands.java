@@ -5,7 +5,8 @@
 // each one, creates the function and names it Cmd_<name> (names from
 // overflow-lpp/src/script.rs COMMANDS), plus the GCMidi music player
 // (two of its functions are reached only through the midiStreamOpen
-// callback). Functions that already have a non-default name keep it.
+// callback), the settings dialog and the full-screen switch. Functions that
+// already have a non-default name keep it.
 //
 // Run from Ghidra's Script Manager (add this folder with "Manage Script
 // Directories"), with MAIN.EXE open.
@@ -79,6 +80,22 @@ public class LppDefineCommands extends GhidraScript {
         {0x415ed0L, "GCMidi_FillBuffer"},
         {0x416150L, "GCMidi_QueueBuffer"},
         {0x40c7f0L, "Game_SetFullScreen"},
+        {0x40c670L, "Game_ApplyScreenMode"},
+        {0x411740L, "Display_ProbeModes"},
+        {0x4118f0L, "Display_EnterFullScreen"},
+        {0x412930L, "Flags_Test"},
+        {0x4147e0L, "Config_ClampToHardware"},
+        {0x414810L, "Config_Apply"},
+        {0x40f250L, "Settings_DialogProc"},
+        {0x40f470L, "Settings_PageProc"},
+        {0x40caf0L, "Settings_OnInit"},
+        {0x40cd50L, "Settings_FillControls"},
+        {0x40daf0L, "Settings_ReadControls"},
+        {0x40cc40L, "Settings_Close"},
+        {0x40dd60L, "Settings_OnSelChange"},
+        {0x40e160L, "Settings_OnClick"},
+        {0x40e290L, "Settings_OnSlider"},
+        {0x40e560L, "Settings_ResetFont"},
     };
 
     @Override

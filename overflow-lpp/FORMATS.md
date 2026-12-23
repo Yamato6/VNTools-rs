@@ -52,7 +52,8 @@ Read by `Ini_LoadMainSys` (`0x413a30`), Shift-JIS; `src/ini.rs` follows it.
   them. `src/ini.rs` stops at those sizes.
 
 `ConfigNN` slots with a known effect (from the code that reads them; the
-others are options of the original settings dialog):
+control of the settings dialog that sets each one is under Settings
+dialog below):
 
 | Slot | Shipped | Read by | Meaning |
 |---|---|---|---|
@@ -61,7 +62,8 @@ others are options of the original settings dialog):
 | 02 | 4 | `0x414810` | auto mode: wait `Config02` × 250 ms after a page (`+0x74c`; half of it at a full page) |
 | 03 | 1 | `MsgWin_Update` | auto mode waits for the voice to end (0 = do not wait) |
 | 04 | 3 | `Cmd_Transition`, `0x4010f0`, `0x402ff0` | effect speed: durations use 3 − value steps; 0 skips effects |
-| 05 | 0 | `0x40e7c0`, `0x4147e0` | 🔶 full screen (toggled with Alt+Enter) |
+| 05 | 0 | `0x414810`, `0x40e7c0`, `0x4147e0` | full screen (toggled with Alt+Enter): `0x414810` passes it to `Game_SetFullScreen` (`0x40c7f0`); forced to 0 when no 800 × 600 mode exists |
+| 33 | 1 | `0x414810` | in full screen, switch to the colour depth the engine found (24, 32, 16 or 15 bit) instead of keeping the desktop's (see Settings dialog); forced to 1 when 800 × 600 at the desktop's depth is not available |
 | 16–19 | 1 1 0 1 | `0x414810` | glyph drawing: the mode `0x8c7b58` is 0 when `Config16` is 0, else 1 (`Config17` = 0) or 2, and `0x4172d0` draws with `0x417090` (solid where coverage > 0x3f), `0x417100` or `0x417230`; `Config19` (`0x8c7b52`) adds a black shadow 2 px right and 1 px down |
 | 17, 18 | 1 0 | `0x414810` | the message window's style `0x8c7b54` (see Message window look): `Config17` gives it a soft top edge, `Config18` darkens it to a quarter instead of a half; `Config18` also darkens the log and the icons' backgrounds |
 | 24 | 1 | `0x407420`, `0x407860` | the log shows the darkened scene behind its pages (0 = black) |
@@ -84,6 +86,70 @@ menu item `0x9c47`), `+0x749` = `0x425db1` (skip to unread text, menu
 item `0x9c46`, cleared by an unread `read_flag`), `+0x74c` = `0x425db4`
 (auto wait), `+0x750` = `0x425db8` (glyph delay, scaled by `03xx`).
 Ctrl held is `0x4255d1`; a click or the confirm key is `0x4255cf`.
+
+### Settings dialog
+
+`Settings_DialogProc` (`0x40f250`) holds a tab control (item 1000) with
+four pages, each a dialog resource handled by `Settings_PageProc`
+(`0x40f470`). On open, `Settings_FillControls` (`0x40cd50`) copies
+`Config00`–`63`, the font names, weights and colours into the object at
+`0x428d80` (`Config00` at `+0xda8`) and sets the controls from them; on
+OK, `Settings_ReadControls` (`0x40daf0`) reads the controls back, the
+copies replace the live arrays, and `Config_Apply` (`0x414810`) runs.
+Cancel and the close box drop the copies. Check boxes write 1 when
+checked; a pair of radio buttons writes 0 for the first and 1 for the
+second. Sliders write their position, volumes × 8.
+
+| Page (resource) | Control | Label | Slot | Range |
+|---|---|---|---|---|
+| 基本 (111) | `0x3f0` | メッセージ表示速度 (速い … 遅い) | 00 | 0–15 |
+| | `0x419` | 未読メッセージは飛ばせない | 01 | |
+| | `0x41b` | 自動送り速度 | 02 | 0–8 |
+| | `0x424` | 音声再生の終了を待つ | 03 | |
+| | `0x40f` | ワイプ速度 | 04 | 0–5 |
+| | `0x405` / `0x406` | 画面モード(Alt+Enter): ウィンドウモード / フルスクリーンモード | 05 | |
+| | `0x45e` | フルスクリーン時、色数を変更する | 33 | |
+| 基本２ (112) | `0x407` / `0x408` | 合成画質: 速度重視 / 画質重視 | 16 | |
+| | `0x440` | MMXを利用する | 17 | |
+| | `0x40a` / `0x40b` | メッセージ表示: 枠を明るく / 枠を暗く | 18 | |
+| | `0x3fb` | 文字に影を付ける | 19 | |
+| | `0x434` | 選択肢表示時にマウス位置を自動的に修正する | 20 | |
+| | `0x441` | メッセージ読み直し時、背景に絵を表示する | 24 | |
+| | `0x45b` | エフェクトアニメを再生する | 25 | |
+| | `0x43a` | ボリューム: 音声 | 21 | 0–31, × 8 |
+| | `0x436` | ボリューム: 効果音 | 22 | 0–31, × 8 |
+| | `0x437` | ボリューム: ＢＧＭ | 23 | 0–31, × 8 |
+| 詳細設定 (108) | `0x421` … `0x431` | メッセージフォント: 名前, フォント名, フォントの太さ, 色 R/G/B, 初期値 | `FontNameNN`, `FontSizeNN`, `FontColorNN` | weight 1–9 × 100, colour 0–255 each |
+| | `0x442`, `0x443` / `0x444` | アンダーヘアー: 名前, ヘアーなし / ヘアーあり | 48–55 | |
+| | `0x458`, `0x459` / `0x45a` | 音声再生: 名前, 音声なし / 音声あり | 56–63 | |
+| | `0x445` | ＰｏｎＰｏｎモード | 32 | |
+| システム情報 (107) | | CPU, graphics and sound information (read only) | | |
+
+The 名前 lists pick the slot. The font list holds slots 8–15 (名前表示,
+システム, 主人公, るり香, 美咲, ゆかり, 桃里, かおり), then 16 さつき, 17
+キリシマ and 18 メルチナ, each only when the global flag `f4007`, `f4008`
+or `f4009` is set (`Flags_Test`, `0x412930`). `SATUKI2.OBJ` sets `f4007`
+and `TAITYOU1.OBJ` sets `f4008`; no script sets `f4009`, so メルチナ never
+shows up in these lists. The アンダーヘアー and 音声再生 lists
+hold the heroines from るり香 on, so slots 48–52 and 56–60, plus 53/61,
+54/62 and 55/63 under the same flags. 初期値 (`Settings_ResetFont`,
+`0x40e560`) asks first, then puts back the selected font's shipped values.
+
+Some controls depend on the hardware, and `Config_ClampToHardware`
+(`0x4147e0`) also forces their slots after `MAINSYS.INI` is read:
+
+* `MMXを利用する` is disabled and `Config17` forced to 0 when the CPU has no
+  MMX (CPUID bit 23, `0x8ec2b8`).
+* The screen-mode buttons are disabled and `Config05` forced to 0 when no
+  800 × 600 mode works (`0x8c9104`). `Display_ProbeModes` (`0x411740`)
+  tests 800 × 600 at 24, 32, 16 and 15 bit, then at any depth, keeps the
+  first that works (depth at `0x8c9100`, 0 for any), and also tests
+  800 × 600 at the desktop's depth (`0x8c9106`).
+* `フルスクリーン時、色数を変更する` is disabled and `Config33` forced to 1
+  when that last mode fails. `Display_EnterFullScreen` (`0x4118f0`) uses
+  the desktop's depth only when `Config33` is 0 and the mode exists.
+* The 音声 and 効果音 sliders are disabled with no wave device
+  (`0x8c7b74`), the ＢＧＭ slider with no MIDI device (`0x8c9d04`).
 
 ## Pack archives (`*.DAT`) ✅
 
@@ -511,6 +577,7 @@ described under Map):
 | `f199` | Yukari's phone number is known (the heart menu can call her) |
 | `f470`–`f489`, `f554`, `f561`–`f565`, `f10` | the flags `EPI1`, `EPI2` and `ENDING` pick their blocks by |
 | `f4000` | the game was finished once (unlocks the extras) |
+| `f4007`, `f4008`, `f4009` | さつき, キリシマ and メルチナ appear in the settings dialog's lists (set by `SATUKI2.OBJ` and `TAITYOU1.OBJ`; `f4009` by no script) |
 
 ### Instructions (`< 0x80`)
 
@@ -955,7 +1022,4 @@ or her events never come up on a fresh install (VNRevival keeps both in
 
 ## Still to reverse
 
-- The settings dialog's controls (dialogs 103–112, `0x40f250`): which
-  label goes with `Config05` and `Config16`–`19`. What the slots do is
-  known (`0x414810`, above).
 - The window frame and text shadow options.
