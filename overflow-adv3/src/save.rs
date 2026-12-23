@@ -90,7 +90,8 @@ impl ReadRecord {
 
 /// One `SAVESW.SAV` record: a switch set by a choice (`FUN_0040602e`, with
 /// flag 1 from `sys 0b`). The last field is the trace count (`DAT_004cb7c8`)
-/// at the time the record was written, so records keep their order.
+/// at the time the record was written. `sys 18` clears that count on a new
+/// game, so it grows only within one play, not across the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SwitchRecord {
     pub script: u16,

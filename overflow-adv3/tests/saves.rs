@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use overflow_adv3::save::{self, FLAG_BLOCK, READ_RECORD, SWITCH_RECORD};
+use overflow_adv3::save::{self, FLAG_BLOCK, READ_RECORD, ReadRecord, SWITCH_RECORD, SwitchRecord};
 
 #[test]
 fn snow_radish_save_files_have_engine_sizes() {
@@ -30,9 +30,14 @@ fn snow_radish_save_files_have_engine_sizes() {
         save::record_count(&switches, SWITCH_RECORD).unwrap(),
         switches.len() / SWITCH_RECORD
     );
-    // The install ships with no read or switch records and an empty flag block.
-    assert!(read.is_empty() && switches.is_empty());
-    assert!(flags.iter().all(|&b| b == 0));
+    // The folder may be empty (as installed) or hold a played save set.
+    // `saverd_append` never writes the same choice twice.
+    let read = save::read_all(&read, READ_RECORD, ReadRecord::from_bytes).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for r in &read {
+        assert!(seen.insert((r.script, r.string)), "duplicate {r:?}");
+    }
+    save::read_all(&switches, SWITCH_RECORD, SwitchRecord::from_bytes).unwrap();
 }
 
 #[test]

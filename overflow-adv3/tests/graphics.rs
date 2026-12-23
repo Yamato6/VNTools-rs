@@ -290,11 +290,13 @@ fn snow_radish_anm_track_size_matches_its_corners() {
 }
 
 /// The `.chd` header is the bounding box of the sprite's visible pixels:
-/// `x` is the left edge and `w`, `h` the size. `y` is the top edge in 125
-/// files and the bottom edge in 102 (no rule found; the engine never reads it).
+/// `x` is the left edge and `w`, `h` the size. `y` is the top edge, except in
+/// 102 standing sprites (`ST*`) that reach the bottom row, where it is 599,
+/// the bottom row. Those are the only headers with `y + h > 600`, so
+/// `top = if y + h > 600 { y - h + 1 } else { y }` always finds the box.
 /// 14 full-screen overlays (`cgmL`, `cgmR`) have the header `(0, 0, 800, 600)`,
-/// which is the whole screen, not a box. Seven more (six `STHTK`, one `map_h01`)
-/// are the box with one edge a pixel larger or smaller.
+/// which is the screen, not a box. Six `STHTK1` sprites have no pixel in the
+/// header's first column, and `map_h01` none in its last row.
 #[test]
 fn snow_radish_chd_header_is_the_visible_box() {
     let Some(path) = graphic_pack() else {
@@ -303,7 +305,7 @@ fn snow_radish_chd_header_is_the_visible_box() {
     let mut pack = Pack::open(&path).unwrap();
     let entries = pack.entries().to_vec();
     let word = |d: &[u8], at: usize| u32::from_le_bytes(d[at..at + 4].try_into().unwrap());
-    let (mut top, mut bottom, mut full, mut other, mut total) = (0, 0, 0, 0, 0);
+    let (mut top, mut bottom, mut full, mut total) = (0, 0, 0, 0);
     for entry in entries
         .iter()
         .filter(|e| e.name.to_ascii_lowercase().ends_with(".chd"))
@@ -333,32 +335,25 @@ fn snow_radish_chd_header_is_the_visible_box() {
                 }
             }
         }
-        let exact_x = x0 == x && x1 == x + w - 1;
-        if exact_x && y0 == y && y1 == y + h - 1 {
-            top += 1;
-        } else if exact_x && y0 == y - h + 1 && y1 == y {
+        let header_top = if y + h > 600 {
+            assert_eq!(y, 599, "{}", entry.name);
+            assert!(entry.name.starts_with("ST"), "{}", entry.name);
             bottom += 1;
+            y - h + 1
         } else {
-            // Within one pixel of a box on every edge (the box is one pixel
-            // bigger or smaller on some side).
-            let near = |a: i64, b: i64| (a - b).abs() <= 1;
-            let left = near(x0, x);
-            let right = near(x1, x + w - 1);
-            let top_ok = near(y0, y) && near(y1, y + h - 1);
-            let bottom_ok = near(y0, y - h + 1) && near(y1, y);
-            if left && right && (top_ok || bottom_ok) {
-                other += 1;
-            } else {
-                panic!(
-                    "{}: header ({x},{y},{w},{h}) does not match pixels ({x0},{y0})-({x1},{y1})",
-                    entry.name
-                );
-            }
+            top += 1;
+            y
+        };
+        let mut expected = (x, header_top, x + w - 1, header_top + h - 1);
+        if entry.name.starts_with("STHTK1") {
+            expected.0 += 1;
+        } else if entry.name == "map_h01.CHD" {
+            expected.3 -= 1;
         }
+        assert_eq!((x0, y0, x1, y1), expected, "{}", entry.name);
     }
     assert_eq!(total, 248);
     assert_eq!(full, 14);
-    assert_eq!(top, 125);
-    assert_eq!(bottom, 102);
-    assert_eq!(other, 7);
+    assert_eq!(top, 126);
+    assert_eq!(bottom, 108);
 }

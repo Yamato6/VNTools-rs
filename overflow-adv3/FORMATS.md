@@ -81,7 +81,7 @@ draw routine, `FUN_004225ca`). The header:
 |---|---|
 | 0 | `1` in all 648 sprites |
 | 4 | ✅ `x`: left edge of the sprite (`.anm`) |
-| 8 | 🟡 `y`: vertical position, see below |
+| 8 | ✅ `y`: top edge; 599 (the bottom row) in 108 standing sprites, see below |
 | 12 | ✅ `w`: width |
 | 16 | ✅ `h`: height |
 
@@ -112,8 +112,7 @@ object:
   16) are non-zero. The picture data starts at word 5 (byte 20) and goes to
   `FUN_0042291e(..., 800, 600)`, so the stream is always full screen and is
   placed at the caller's `x, y`. Words 1 and 2 (`x`, `y`, bytes 4 and 8) are
-  not used by this path; the animation code that owns the track rectangle is
-  the likely user.
+  not used by this path; the screens below read them through `chd_x`/`chd_y`.
 * Type `2`: composite (words 5–8 hold a position and size, and a member name
   at word 15).
 
@@ -128,9 +127,10 @@ never reads header words 1 and 2 when it draws a sprite:
   arguments.
 * `FUN_0043d155` (the falling-line effect) and `FUN_0040b972`
   (`obj_anim_sprite_add`) also pass only the object's own positions.
-* So for the 648 sprites the header's `x` and `y` are **metadata**. Changing them
-  would not move anything on screen. The position is the `sys` argument, or
-  for an animation the object's `x, y` plus the track offset below.
+* So drawing never uses the header's `x` and `y`: the position is the `sys`
+  argument, or for an animation the object's `x, y` plus the track offset
+  below. Interface screens do read the header, see "Who reads the `.chd`
+  header" below.
 
 Animation track (`.anm`, words 19–24, verified by `anm_track` and
 `snow_radish_anm_track_size_matches_its_corners`):
@@ -148,15 +148,49 @@ Animation track (`.anm`, words 19–24, verified by `anm_track` and
 the only exceptions. `FUN_0040b972` draws the object at `x + x0`, `y + y0`
 with size `w × h`.
 
-`.chd` headers (checked by `snow_radish_chd_header_is_the_visible_box`, 2026-12-09):
+`.chd` headers (checked by `snow_radish_chd_header_is_the_visible_box`):
 the header is the bounding box of the visible pixels. `x` is the left edge and
-`w`, `h` the size. `y` is the top edge in 125 files and the bottom edge in 102;
-no file-name or format rule decides which, and the engine never reads `y`. 14
-full-screen overlays (`cgmL`, `cgmR`) have `(0, 0, 800, 600)`, which is the screen,
-not a box. Seven more (six `STHTK` and `map_h01`) are the box with one edge one
-pixel larger or smaller, which `snow_radish_chd_header_is_the_visible_box` allows.
-So every header is explained: the box, within one pixel, or the screen. The rule
-only matters to tools that crop sprites, and it is not needed to render.
+`w`, `h` the size. `y` is the **top** edge in 126 files. In 108 standing
+sprites (`ST*`, all of them reaching the bottom row) it is **599**, the bottom
+row, so their top is `y − h + 1`. Those are the only headers with
+`y + h > 600`, which gives one rule for every file:
+
+```
+top = if y + h > 600 { y − h + 1 } else { y }
+```
+
+Both forms occur in one series (`STALC1a`/`e` hold 599, `STALC1b`/`c`/`z` the
+top) and the `.char` streams are encoded the same way, so the choice is the
+authoring tool's, not a format flag. 14 full-screen overlays (`cgmL`, `cgmR`)
+have `(0, 0, 800, 600)`, the screen, not a box. Two kinds of header are one
+pixel larger than the pixels: the six `STHTK1` sprites have no pixel in the
+header's first column (header `x` 186, pixels from 187), and `map_h01` none in
+its last row (header rows 17–26, pixels 17–25). The streams hold nothing there,
+so the extra line is in the header only; neither picture's header is read.
+
+**Who reads the `.chd` header (2026-12-23, Ghidra).** Four accessors, each
+returning 0 for a null picture: `chd_x` (`0x4228c8`, word 1 if `w` ≠ 0),
+`chd_y` (`0x4228f3`, word 2 if `h` ≠ 0), `chd_w` (`0x42288c`) and `chd_h`
+(`0x4228aa`); `chd_rect_bytes` (`0x422864`) is `w · h · 3`. Every caller is an
+interface screen and every picture it passes has `y` as the top edge:
+
+* Dirty rectangles: `screen_copy_rect(dst, src, x, y, w, h)` (`0x4139c0`)
+  copies the header box between 800 × 600 BGR buffers, and
+  `window_blit_rows(hwnd, 0, y, 800, h)` (`0x410dbb`) sends rows `y .. y+h−1`
+  to the window. Used for `BOT.CHD` and the message window (`0x427199`,
+  `0x427ad0`, `0x427b0a`, `0x427baf`, `0x427c0e`), `BS.CHD` (`0x407485`, `0x4074de`, saved and
+  restored through a `chd_rect_bytes` buffer), the gallery (`0x408eaf`), the
+  uniform select (`stsel1a`–`3a`) and the map places (`map0001`–`0010`).
+* Map (`select_screen_with_time`): a heroine's icon is drawn and hit-tested
+  (`hitmap_add_sprite`, `0x4255bb`) at the place picture's
+  (`x − 0x33`, `y − 6`), and her affection mark at (`x + 0x38`, `y + 0x45`).
+  Moving a `map00nn.chd` header moves the icons.
+* Staff roll (`ending_roll_run`): the rows to send are from `y` to
+  `y + h − 1` of the current and the previous picture.
+
+A bottom-anchored header in any of these places would point past row 599, so
+standing sprites can hold `y` = 599 only because nothing reads theirs. A tool that
+writes a `.chd` for an interface picture must store the top edge.
 
 ### `.snw` (3 files) ✅ decoded, 🟡 first word
 
@@ -517,9 +551,13 @@ Load functions: `FUN_00418570` (flags), `FUN_00405dd6` (read records),
 `FUN_00405e96` (switch records). Records are allocated with a minimum of
 0x20000 entries for read state when the file is missing (`FUN_00405dd6`).
 
-**Record layouts (from the code, not checked against data).** The install's
-`SAVE\` has an empty `SAVERD.SAV` and `SAVESW.SAV`, and an all-zero `SAVEFL.SAV`,
-so these layouts come only from the engine's writers:
+**Record layouts.** The install's `SAVE\` has an empty `SAVERD.SAV` and
+`SAVESW.SAV`, and an all-zero `SAVEFL.SAV`, so these layouts come from the
+engine's writers. A played save set (49 `SAVEAL` slots, 10 345 `SAVERD`
+records, 25 `SAVESW` records) fits them: whole records only, and no
+`SAVERD` choice written twice (`snow_radish_save_files_have_engine_sizes`).
+The `SAVESW` trace count is not in order across the file: `sys 18` clears it
+on a new game, so it grows only within one play.
 
 | File | Bytes | Field | Written by |
 |---|---|---|---|
@@ -1289,12 +1327,12 @@ ADV2 prints.
 
 ### Open
 
-1. (Resolved 2026-12-09: the engine never reads a sprite's header `x` and `y`.
-   Positions come from the caller, and an animation's track is in the `.anm`
-   header, words 19–24. See "Where the position really comes from".) What is
-   The `.chd` header is the visible box, except for `y`, which is the top edge
-   in some files and the bottom edge in others, with no rule found. It matters
-   only to tools that crop sprites.
+1. (Resolved 2026-12-23.) Drawing takes the position from the caller, and an
+   animation's track is in the `.anm` header, words 19–24. The `.chd` header
+   is the visible box, with `y` = 599 (bottom row) in 108 standing sprites and
+   the top edge elsewhere: `top = y − h + 1` when `y + h > 600`. Interface
+   screens read the header through `chd_x`/`chd_y`. See "Who reads the `.chd`
+   header".
 2. (Resolved 2026-12-09: entry fields, padding, string count, and `params` as the
    argument count, checked against the 33 scripts.) The byte at +1 (always 0)
    is not read by the loader and not copied into the VM's slot, so it has no

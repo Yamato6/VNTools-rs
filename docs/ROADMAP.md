@@ -33,7 +33,7 @@ when a step is done.
 - [ ] Check expression values against the running game
 - [ ] Find the writer of flag slots 2, 7, 33 and 42–48 (needs a run)
 - [ ] Verify `PACK\SUB.DAT`, `SAVETM.SAV` and `savedata%02d.dat` on real files (not in this install)
-- [ ] Anchor rule for `.chd` `y`; the 6 `STHTK` and 1 `MAP_H` headers whose `x` is not the left edge
+- [x] Anchor rule for `.chd` `y` (599 in standing sprites, top edge elsewhere); the 6 `STHTK1` and 1 `map_h01` headers one pixel larger than the pixels
 
 ### TOPCAT — 果てしなく青い、この空の下で…。[完全版] (`topcat-tcd3`)
 - [x] Packs (read and write), SPD pictures, Ogg, scripts, interpreter, UI set-up, text export
