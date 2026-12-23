@@ -96,6 +96,11 @@ public class LppDefineCommands extends GhidraScript {
         {0x40e160L, "Settings_OnClick"},
         {0x40e290L, "Settings_OnSlider"},
         {0x40e560L, "Settings_ResetFont"},
+        // Save labels and the message window's glyphs.
+        {0x413a30L, "Ini_LoadMainSys"},
+        {0x414a40L, "Save_CheckLabels"},
+        {0x4150d0L, "Save_ReadSlot"},
+        {0x4172d0L, "Text_DrawGlyph"},
     };
 
     @Override

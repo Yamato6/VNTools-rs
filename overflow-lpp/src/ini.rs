@@ -26,8 +26,8 @@ pub const NAME_SLOTS: usize = 8;
 /// colours from `0x8c6d20`.
 pub const FONT_SLOTS: usize = 32;
 /// `[SaveData]` slots: times from `0x8c6fd0` and texts from `0x8c74d0`
-/// (64 bytes each), the four names from `0x8c7cf0`, `0x8c7f70`, `0x8c81f0`
-/// and `0x8c8470` (32 bytes each).
+/// (64 bytes each), `SaveName0NN`–`SaveName3NN` into `0x8c8470`,
+/// `0x8c7f70`, `0x8c81f0` and `0x8c7cf0` (32 bytes each).
 pub const SAVE_SLOTS: usize = 20;
 
 /// One `[FontData]` slot: text takes its colour with `{font n}` and its
@@ -50,7 +50,9 @@ pub struct FontSlot {
 pub struct SaveLabel {
     pub time: String,
     pub text: String,
-    /// `SaveName0NN`..`SaveName3NN`: the four names when it was saved.
+    /// `SaveName0NN`..`SaveName3NN`: the four `[NameData]` names when it
+    /// was saved (family, given, and their readings); the save dialog
+    /// shows the first two.
     pub names: [String; 4],
 }
 

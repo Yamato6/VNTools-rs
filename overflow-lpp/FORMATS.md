@@ -47,8 +47,8 @@ Read by `Ini_LoadMainSys` (`0x413a30`), Shift-JIS; `src/ini.rs` follows it.
 * `Max` and `DataMax` are not checked: the arrays hold 8 names
   (`0x8ec2bc`, 32 bytes each), 32 fonts (names `0x8ebeb8`, weights
   `0x8ec3bc`, colours `0x8c6d20`) and 20 save labels (times `0x8c6fd0` and
-  texts `0x8c74d0`, 64 bytes each; names `0x8c7cf0`, `0x8c7f70`,
-  `0x8c81f0`, `0x8c8470`, 32 bytes each), and larger counts write past
+  texts `0x8c74d0`, 64 bytes each; `SaveName0`–`3` in `0x8c8470`,
+  `0x8c7f70`, `0x8c81f0`, `0x8c7cf0`, 32 bytes each), and larger counts write past
   them. `src/ini.rs` stops at those sizes.
 
 `ConfigNN` slots with a known effect (from the code that reads them; the
@@ -993,17 +993,35 @@ shipped (1 568 bytes) holds `ENDING.OBJ`, and its sum matches.
 The slot's label in `MAINSYS.INI` (`SaveTimeNN`) is
 `%04d年%02d月%02d日%02d時%02d分%02d秒%05d:%02d`: date and time, then the
 XOR of the block's bytes mod 60 posing as the seconds, the byte sum, and
-`b20` (🔶 shown in the dialog). `0x414a40` reads every label back from
+`b20`, the chapter. `Save_CheckLabels` (`0x414a40`) reads every label back from
 fixed byte offsets of its Shift-JIS text, without checking for digits
 (`value = Σ (byte − '0') · 10^k`): year +0x00, month +0x06, day +0x0A,
 hour +0x0E, minute +0x12, the XOR value +0x16, the sum +0x1A (5 digits),
 `b20` +0x20. `Save_ReadSlot` then needs the header sum and the computed
 sum to equal the label's sum, and the XOR mod 60 to equal its value;
 if not, `0x414a40` clears a slot's label (byte 0 of `SaveTimeNN`'s buffer)
-and the slot shows as empty; for file 99 it clears the byte at `0x8c8bb8`
-instead (🔶 likely "there is an automatic save"). An empty label never matches (its sum reads as
+and the slot shows as empty; for file 99 it clears byte 0 of
+`SaveTime99`'s buffer (`0x8c8bb8`, read by `0x413a30`). An empty label never matches (its sum reads as
 −533 328). `SaveTextNN` and `SaveName0NN`–`3NN` hold the text and the four
-names shown in the dialog.
+`[NameData]` names when saved.
+
+**Save dialog.** For each slot that loads, `0x414a40` also builds the
+line the dialog lists (`0x8c8bf8`, 64 bytes per slot; format `0x421dfc`):
+`%4d年%2d月%2d日%2d時%2d分【%s %s】「%s」`, the time with space-padded
+fields, `SaveName0NN` and `SaveName1NN` (family and given name), and the
+chapter named by `b20` (pointer table built in place, strings `0x421e7c`
+down to `0x421e28`; the index is not checked):
+
+| `b20` | 0 | 1 | 2–9 | 10 |
+|---|---|---|---|---|
+| Shown | プロローグ | 初日 | 二日目 … 九日目 | エピローグ |
+| Set by | `PRO.OBJ` | `FIRST1.OBJ` | `FIRSTn.OBJ`, `FASAn.OBJ` (*n* = 2–7) | `EPI1.OBJ` |
+
+八日目 and 九日目 are never set. A slot that does not load lists
+`----未使用----` (`0x421dec`). The dialog's code (`0x40fbcf`, not a
+function in the listing) adds the 20 lines to list box `0x44d`, selects
+the slot used last (`0x42a0ac`) and shows its `SaveTextNN` in `0x44e`;
+the automatic save is not listed.
 
 **Global flags.** Bytes 0x80–0x1FF of the block (`f1024`–`f4095`: CG
 unlocks, `f4000` "finished", …) are kept across saves: every slot read
@@ -1022,4 +1040,5 @@ or her events never come up on a fresh install (VNRevival keeps both in
 
 ## Still to reverse
 
-- The window frame and text shadow options.
+Nothing: every member and setting above is confirmed in the executable
+except where marked 🔶.

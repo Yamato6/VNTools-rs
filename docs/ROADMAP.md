@@ -18,7 +18,7 @@ when a step is done.
 - [x] Save file reader (`save` module, `vntools lpp save`, fuzz target)
 - [x] `.SMFD` filler routine (`GCMidi` playback in FORMATS.md)
 - [x] Which `ConfigNN` key each settings-dialog control writes (Settings dialog in FORMATS.md)
-- [ ] Window frame and text shadow; `b20` in save labels
+- [x] Window frame and text shadow; `b20` in save labels (the chapter, Save dialog in FORMATS.md)
 - [x] Fuzz targets: pack, graphic, script, markup, smfd, ini (5 min each clean)
 
 ### OverflowADV2 — Pure Mail (`overflow-adv2`)

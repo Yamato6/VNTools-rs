@@ -133,7 +133,9 @@ pub fn run(command: Command) -> Result<(), String> {
 
 fn save_info(path: &Path) -> Result<(), String> {
     use overflow_lpp::ini::MainSys;
-    use overflow_lpp::save::{AUTO_SLOT, GLOBAL_FLAGS, LABEL_BYTE, PLAYTHROUGHS, Save, Stamp};
+    use overflow_lpp::save::{
+        AUTO_SLOT, CHAPTERS, GLOBAL_FLAGS, LABEL_BYTE, PLAYTHROUGHS, Save, Stamp,
+    };
 
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let save = Save::parse(&data).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -155,10 +157,13 @@ fn save_info(path: &Path) -> Result<(), String> {
         },
         save.check()
     );
+    let chapter = save.byte(LABEL_BYTE);
     println!(
-        "playthroughs {}, b{LABEL_BYTE} {}",
+        "playthroughs {}, b{LABEL_BYTE} {chapter} ({})",
         save.playthroughs(),
-        save.byte(LABEL_BYTE)
+        CHAPTERS
+            .get(usize::from(chapter))
+            .unwrap_or(&"no chapter name")
     );
 
     // The label: SaveTimeNN in MAINSYS.INI, two folders up.
@@ -183,14 +188,25 @@ fn save_info(path: &Path) -> Result<(), String> {
                 ini.saves.get(usize::from(slot)).map(|s| &s.time)
             };
             match label.filter(|l| !l.is_empty()) {
-                Some(label) => println!(
-                    "label {label}: {}",
-                    if save.matches(&Stamp::parse(label)) {
-                        "loads"
-                    } else {
-                        "does not match, the slot shows as empty"
+                Some(label) => {
+                    let stamp = Stamp::parse(label);
+                    let loads = save.matches(&stamp);
+                    println!(
+                        "label {label}: {}",
+                        if loads {
+                            "loads"
+                        } else {
+                            "does not match, the slot shows as empty"
+                        }
+                    );
+                    // The automatic save is not listed in the dialog.
+                    let names = ini.saves.get(usize::from(slot)).map(|s| &s.names);
+                    if let (true, Some(names)) = (loads, names) {
+                        if let Some(caption) = stamp.caption(&names[0], &names[1]) {
+                            println!("dialog line: {caption}");
+                        }
                     }
-                ),
+                }
                 None => println!("no label in MAINSYS.INI, the slot shows as empty"),
             }
         }

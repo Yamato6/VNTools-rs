@@ -36,8 +36,27 @@ pub const GLOBAL_FLAGS: Range<usize> = 0x080..0x200;
 /// Byte variable holding the playthroughs finished (`b21`); the engine
 /// takes it from the automatic save.
 pub const PLAYTHROUGHS: usize = 21;
-/// Byte variable written into the label after the byte sum (`b20`).
+/// Byte variable written into the label after the byte sum (`b20`): the
+/// chapter, named in the save dialog by [`CHAPTERS`].
 pub const LABEL_BYTE: usize = 20;
+
+/// The save dialog's chapter names, indexed by `b20` (pointer table built
+/// in `0x414a40`, strings `0x421e7c` down to `0x421e28`). The scripts set
+/// `b20` to 0 in `PRO.OBJ`, to *n* in `FIRSTn.OBJ` / `FASAn.OBJ` (*n* = 1–7)
+/// and to 10 in `EPI1.OBJ`; 8 and 9 are never set.
+pub const CHAPTERS: [&str; 11] = [
+    "プロローグ",
+    "初日",
+    "二日目",
+    "三日目",
+    "四日目",
+    "五日目",
+    "六日目",
+    "七日目",
+    "八日目",
+    "九日目",
+    "エピローグ",
+];
 
 /// Errors produced while reading a slot.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -242,6 +261,30 @@ impl Stamp {
             label_byte: digits(32..34),
         }
     }
+
+    /// The chapter name of [`Self::label_byte`], or `None` outside the
+    /// table (the engine does not check the index).
+    pub fn chapter(&self) -> Option<&'static str> {
+        usize::try_from(self.label_byte)
+            .ok()
+            .and_then(|i| CHAPTERS.get(i).copied())
+    }
+
+    /// The line the save dialog lists for a slot whose label loads
+    /// (`0x414a40`, format `0x421dfc`): the time with space-padded fields,
+    /// the hero's names when saved (`SaveName0NN`, `SaveName1NN`) and the
+    /// chapter. `None` when the chapter is outside the table.
+    pub fn caption(&self, family: &str, given: &str) -> Option<String> {
+        Some(format!(
+            "{:4}年{:2}月{:2}日{:2}時{:2}分【{family} {given}】「{}」",
+            self.year,
+            self.month,
+            self.day,
+            self.hour,
+            self.minute,
+            self.chapter()?
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -330,6 +373,16 @@ mod tests {
             }
         );
         assert!(save.matches(&stamp));
+        assert_eq!(stamp.chapter(), Some("七日目"));
+        assert_eq!(
+            stamp.caption("伊能", "歩").as_deref(),
+            Some("1999年12月 3日21時 5分【伊能 歩】「七日目」")
+        );
+        let past = Stamp {
+            label_byte: 11,
+            ..stamp
+        };
+        assert_eq!(past.caption("伊能", "歩"), None);
 
         let mut changed = save.clone();
         changed.block[0x300] = 1;
