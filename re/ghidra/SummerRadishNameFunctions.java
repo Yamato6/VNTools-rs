@@ -1,0 +1,118 @@
+// Names the functions of サマー・ラディッシュ・バケーション！！ Ver1.1's modules
+// that overflow-mainsystem/FORMATS.md refers to in "XML scripts". The game
+// splits its engine into many modules; this script holds one table per
+// module and picks it by the SHA-256 of the open program, so a module of
+// another build (D16) is refused instead of named at the wrong addresses.
+// Keeping the names here means a lost Ghidra project can be named again in
+// one run per module.
+//
+// Functions that do not exist yet are created: several node methods are only
+// reached through vtables, and the script functions only through the
+// registration call, so Ghidra's analysis misses them. A function that
+// already has a non-default name keeps it, unless "overwrite" is answered yes
+// (headless runs never overwrite).
+//
+// Run from Ghidra's Script Manager (add this folder with "Manage Script
+// Directories"), with one of the modules below open.
+// @category VNTools.OverflowMainSystem
+
+import java.util.Map;
+
+import ghidra.app.cmd.disassemble.DisassembleCommand;
+import ghidra.app.script.GhidraScript;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSet;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.symbol.SourceType;
+
+public class SummerRadishNameFunctions extends GhidraScript {
+
+    // module\SCRIPT.mod: the XML script parser and interpreter.
+    private static final Object[][] SCRIPT_MOD = {
+        {0x100047f0L, "RecordResourcePosition"},
+        {0x10007fa0L, "FindScriptFunction"},
+        {0x1000d3b0L, "Sax_EndElement"},
+        {0x1000d690L, "Sax_StartElement"},
+        {0x1000fe80L, "LoadScriptFile"},
+        {0x10011190L, "Call_Execute"},
+        {0x10011740L, "Create_SetType"},
+        {0x10011790L, "Create_Evaluate"},
+        {0x10011ba0L, "Function_Execute"},
+        {0x10011fd0L, "IfBlock_Execute"},
+        {0x10012130L, "If_Execute"},
+        {0x100122f0L, "Jump_Execute"},
+        {0x10012580L, "Operator_SetType"},
+        {0x10012b50L, "Resource_SetNo"},
+        {0x10012b80L, "Resource_Execute"},
+        {0x10013c90L, "ScriptFile_AddResource"},
+        {0x10013eb0L, "Node_AddChild"},
+        {0x100142a0L, "ThrowJump"},
+    };
+
+    // module\Message.sdll: message window, MESSAGE, SELECT, MESSWINDOW.
+    private static final Object[][] MESSAGE_SDLL = {
+        {0x10001700L, "Message_DrawNamePlate"},
+        {0x10003e20L, "ExpandPlayerNames"},
+        {0x10004030L, "Message_Show"},
+        {0x10008bd0L, "Select_Run"},
+        {0x1000ac50L, "Fn_MESSAGE"},
+        {0x1000ac70L, "Fn_MESSWINDOW"},
+        {0x1000ad20L, "Fn_ADDVOICEANIMECHAR"},
+        {0x1000ada0L, "Fn_SELECT"},
+        {0x1000afa0L, "RegisterMessageFunctions"},
+        {0x1000cbd0L, "GetNamedVariable"},
+        {0x1000cc10L, "RegisterScriptFunction"},
+        {0x1000cc60L, "Resource_GetCount"},
+        {0x1000cca0L, "Resource_GetValue"},
+    };
+
+    private static final Map<String, Object[][]> MODULES = Map.of(
+        "3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD,
+        "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL);
+
+    private int created, renamed, kept, missing;
+    private boolean overwrite;
+
+    @Override
+    protected void run() throws Exception {
+        String sha = currentProgram.getExecutableSHA256();
+        Object[][] functions = sha == null ? null : MODULES.get(sha.toLowerCase());
+        if (functions == null) {
+            printerr(currentProgram.getName() + " (SHA-256 " + sha
+                + ") is not a module this script knows");
+            return;
+        }
+        overwrite = !isRunningHeadless() && askYesNo("SummerRadishNameFunctions",
+            "Overwrite names that are not FUN_ defaults?");
+        for (Object[] f : functions) {
+            name(toAddr((Long) f[0]), (String) f[1]);
+        }
+        println(currentProgram.getName() + ": created " + created + ", renamed " + renamed
+            + ", kept " + kept + ", failed " + missing);
+    }
+
+    private void name(Address addr, String name) throws Exception {
+        Function f = getFunctionAt(addr);
+        if (f == null) {
+            if (getInstructionAt(addr) == null) {
+                clearListing(addr);
+                new DisassembleCommand(new AddressSet(addr), null, true)
+                    .applyTo(currentProgram, monitor);
+            }
+            f = createFunction(addr, name);
+            if (f == null) {
+                printerr("could not create a function at " + addr);
+                missing++;
+                return;
+            }
+            created++;
+        } else if (f.getName().equals(name)) {
+            return;
+        } else if (overwrite || f.getName().startsWith("FUN_")) {
+            f.setName(name, SourceType.USER_DEFINED);
+            renamed++;
+        } else {
+            kept++;
+        }
+    }
+}

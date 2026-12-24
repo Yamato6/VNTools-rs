@@ -753,9 +753,16 @@ ends, no indentation, no comments, a LF at the end. Empty elements are
 self-closing (`<FUNCTION name="MESSAGE"/>`, `<RETURN/>`). Only `CREATE`
 holds text. `&`, `<` and `>` appear only as `&amp; &lt; &gt;` in `OPERATOR`
 types; text uses the character references `&#xF8F0;` (10) and `&#xF8F1;`
-(356), private-use characters standing for the hero's names (meaning:
-E4). `overflow_mainsystem::xml_script` reads and writes this layout; all 167
-come back byte for byte.
+(356), private-use characters standing for the hero's names (see
+"Messages and choices" below). `overflow_mainsystem::xml_script` reads and
+writes this layout; all 167 come back byte for byte.
+
+The addresses below are for `module\SCRIPT.mod` (SHA-256 `3535d4e0…7615ee`)
+and `module\Message.sdll` (`bb91bf63…c7bddcc`) of Ver1.1; Ghidra names in
+`re/ghidra/SummerRadishNameFunctions.java`. `SCRIPT.mod` parses each file
+with a SAX handler (`Sax_StartElement` `0x1000d690`, `Sax_EndElement`
+`0x1000d3b0`) into a tree of nodes, one class per element, each with an
+`Execute` method.
 
 | Element | Attribute | Children | Count |
 |---|---|---|--:|
@@ -764,17 +771,127 @@ come back byte for byte.
 | `CREATE` | `type` = `INT STR BOOL GLOBAL LOCAL GSCRIPT` | text | 80 197 |
 | `OPERATOR` | `type` = `= == != < <= > >= + - && \|\| MINUS` | 1 (`MINUS`) or 2 operands | 2 552 |
 | `FUNCTION` | `name` (28 names) | arguments, often none | 17 994 |
-| `RESOURCE` | `no` (decimal) | `INT GSCRIPT STR …` values | 11 724 |
+| `RESOURCE` | `no` (decimal) | `CREATE` values only | 11 724 |
 | `IFBLOCK` | | 1 to 14 `IF` | 338 |
-| `IF` | | condition (`OPERATOR`, or `INT` in 5), then statements | 745 |
-| `JUMP`, `CALL` | | 1 target: `STR` (`file::label`) or `LOCAL` | 611, 199 |
+| `IF` | | condition, then at least one statement | 745 |
+| `JUMP`, `CALL` | | 1 target: `STR` or `LOCAL` | 611, 199 |
 | `RETURN`, `GAMESTART`, `GAMEEND` | | none | 444, 1, 1 |
+
+`SCRIPT.mod` also knows `UNTIL`, and `BREAK` and `CONTINUE` with a `label`
+attribute (loops); no shipped script uses them, and `xml_script` does not
+read them. Any other element name stops the parse (「不明なブロック」).
 
 Statements in a block are `FUNCTION`, `RESOURCE`, `OPERATOR` (`=`
 assignments), `IFBLOCK`, `JUMP`, `CALL`, `RETURN`, `GAMEEND` and, once, a
-lone `CREATE type="LOCAL"`. A `RESOURCE` is a statement of its own, before the
-`FUNCTION` that uses it: every line of text is `RESOURCE` (`INT`, `GSCRIPT`,
-`STR` text, `INT`, `INT`, optional `STR` voice, optional `STR`) then
-`<FUNCTION name="MESSAGE"/>`; the 132 `RESOURCE`s of `INT` then 2 to 4
-`GSCRIPT`/`STR` pairs match the 132 `SELECT` calls (choices, by the count). Arguments a function takes, and what the slots mean,
-are E3b.
+lone `CREATE type="LOCAL"`.
+
+#### Values and operators
+
+`Create_SetType` (`0x10011740`) maps `type` through a table at `0x10027298`;
+`Create_Evaluate` (`0x10011790`) turns the text into a value:
+
+| No. | Type | Value | Used |
+|--:|---|---|--:|
+| 0 | `NIL` | none | 0 |
+| 1 | `BOOL` | the text (`TRUE`) | yes |
+| 2 | `INT` | decimal integer | yes |
+| 3 | `STR` | the text | yes |
+| 4 | `FLOAT` | decimal number | 0 |
+| 5 | `GLOBAL` | variable named by the text, kept across games (`SAVE\GLOBAL.DAT`) | yes |
+| 6 | `LOCAL` | variable named by the text, saved with the game | yes |
+| 7 | `GSCRIPT` | flag number `n` (decimal) of the current script file, kept across games | yes |
+| 8 | `LSCRIPT` | variable number `n` of the current script file, saved with the game | 0 |
+
+An unknown `type` leaves the number at 0 (`NIL`); `xml_script` rejects it
+instead. Every `GSCRIPT` sits in a `RESOURCE`, and its numbers are unique
+within a file (11 927 in all, up to 1 119): they are the "already read" and
+"already chosen" marks.
+
+`Operator_SetType` (`0x10012580`) uses the table at `0x100272e0`: `=` 1,
+`+` 2, `-` 3, `*` 4, `/` 5, `%` 6, `&` 7, `|` 8, `^` 9, `==` 10, `!=` 11,
+`<` 12, `<=` 13, `>` 14, `>=` 15, `&&` 16, `||` 17, `MINUS` 18, `NOT` 19.
+The scripts use the 12 listed in the table above.
+
+#### Control flow
+
+- `IFBLOCK` runs its `IF`s in order and stops at the first one that ran. An
+  `IF` needs a condition and at least one statement (it stops with an error
+  otherwise); it runs its statements when the condition is true. The 5 `IF`s
+  with condition `INT 1` are the last of their `IFBLOCK`: the `else`.
+- `JUMP` (`Jump_Execute` `0x100122f0`) and `CALL` (`Call_Execute`
+  `0x10011190`) evaluate their child to a string and split it: the file is
+  everything before the first `:`, the label everything after the run of
+  `:` that follows. An empty file means the current one (an empty file and
+  label is an error); an empty label starts at the first block.
+  `LoadScriptFile` (`0x1000fe80`) upper-cases the file and opens
+  `SCRIPT/<FILE>.xml`. `CALL` runs the target and comes back at `RETURN`;
+  `JUMP` throws to the loop that runs blocks.
+
+| Target form | `JUMP` | `CALL` |
+|---|--:|--:|
+| `::label` | 583 | 96 |
+| `FILE::label` | 3 | 80 |
+| `FILE` | 16 | 0 |
+| `LOCAL` variable | 9 | 23 |
+
+Every literal target names a script of the pack and, where it has one, a
+label of that script; no label repeats within a file. `xml_script::Target`
+splits them the same way.
+
+- `RESOURCE` numbers count from 0 in file order and never repeat within a
+  file. Parsing files the resource under its number in the script
+  (`ScriptFile_AddResource` `0x10013c90`). Running one makes it the current
+  resource and records the file and number (`RecordResourcePosition`
+  `0x100047f0`), the position a save restarts from.
+- `FUNCTION` (`Function_Execute` `0x10011ba0`) evaluates its children into an
+  argument list, then looks the name up among the functions the modules
+  registered (`FindScriptFunction` `0x10007fa0`). Functions read the current
+  resource through the engine, not through their arguments.
+
+#### Messages and choices
+
+`Message.sdll` registers `MESSWINDOW`, `MESSAGE`, `SELECT` and
+`ADDVOICEANIMECHAR` (`RegisterMessageFunctions` `0x1000afa0`; the last one is
+unused). Each reads the current `RESOURCE` value by value
+(`Resource_GetValue` `0x1000cca0`). The first value says which reader it is
+for: `INT 0` message, `INT 1` choices. `xml_script::Node::resource_view`
+reads both layouts.
+
+`MESSAGE` takes no arguments (`Message_Show` `0x10004030`):
+
+| Value | Type | Meaning |
+|--:|---|---|
+| 0 | `INT` | 0 |
+| 1 | `GSCRIPT` | "already read" flag (skip) |
+| 2 | `STR` | text; `U+F8F0 + n` becomes the variable `PlayerName0n`, n = 0 to 7 (`ExpandPlayerNames` `0x10003e20`) |
+| 3 | `INT` | name plate: the row of the `NameTexture` picture (`MESSAGE.INI`) drawn over the window; negative for none; 0 is the hero, written from `PlayerName01` instead once he has been renamed (`ChangePlayerName` bit 0) (`Message_DrawNamePlate` `0x10001700`) |
+| 4 | `INT` | low 12 bits: text colour set, one per speaker (font commands 9 and 31 get `n` and `2n + 1`); 3 sung lines also set `0x8000` (effect not traced) |
+| 5 | `STR`, optional | voice file of `VOICE.cmp` (5 012 messages) |
+| 6 | `STR`, optional | voice played instead when the hero has been renamed (`ChangePlayerName` bit 1) and this is not empty: a take that does not say his default name (307) |
+
+Name plates and colours go together: plate 0 (the hero, 5 847 lines)
+almost always has colour 1, plate 12 colour 3, plate 22 colour 5 (inferred
+from the counts).
+
+`SELECT` (`Fn_SELECT` `0x1000ada0`, `Select_Run` `0x10008bd0`) takes the
+variable that receives the result, then one expression per choice that
+enables it; its resource is `INT 1`, then a `GSCRIPT` "already chosen" flag
+and the `STR` text of each choice, at most 32 choices. Choices already taken
+are drawn in the second colour set. The result is the number of the choice,
+from 0; the chosen flag is set. All 132 `SELECT`s have 2 to 4 choices and
+as many enabling arguments (`BOOL TRUE`, or an `OPERATOR` in 12).
+
+`MESSWINDOW` (`Fn_MESSWINDOW` `0x1000ac70`) shows the message window when its
+`INT` argument is not 0, and hides it when it is 0 or missing.
+
+The other 25 functions are registered by `Graphic.sdll` (`LOADCHAR`,
+`LOADBACK`, `LOADEVENT`, `LOADADDCHAR`, `ERASECHAR`, `WIPE`, `PLAYMOVIE`),
+`Sound.sdll` (`PLAYSE`, `PLAYBGM`, `STOPBGM`, `FADEOUTBGM`, `WAITSE`,
+`STOPSE`), `SummerRadish.sdll` (`BYTEVIEW`, `TOPLADY`, `MAPSELECT`,
+`UNISELECT`), `Engine.sdll` (`WAITTIME`, `SETQUITCODE`), `NameEntry.sdll`
+(`NAMEENTRY`, `SETDEFAULTNAME`), `EasyTitle.sdll` (`EASYTITLE`) and
+`EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`, `EASYREPLAYMODE`) (by
+where the names are stored). Their arguments are not documented yet.
+
+`tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`)
+checks all of this on the 167 scripts.

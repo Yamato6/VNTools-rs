@@ -60,42 +60,59 @@ pub enum XmlScriptError {
     Arity(&'static str, &'static str),
 }
 
-/// Kind of a `CREATE` value (`type` attribute).
+/// Kind of a `CREATE` value (`type` attribute), in the order of the
+/// engine's type numbers (`NIL` = 0 … `LSCRIPT` = 8). The shipped scripts
+/// use `INT`, `STR`, `BOOL`, `GLOBAL`, `LOCAL` and `GSCRIPT`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ValueKind {
+    /// `NIL`: no value; the text is ignored.
+    Nil,
+    /// `BOOL`: `TRUE` in every shipped script.
+    Bool,
     /// `INT`: a decimal integer.
     Int,
     /// `STR`: a string (text, file names, `file::label` targets).
     Str,
-    /// `BOOL`: `TRUE` in every shipped script.
-    Bool,
-    /// `GLOBAL`: a variable kept across games.
+    /// `FLOAT`: a decimal number.
+    Float,
+    /// `GLOBAL`: a named variable kept across games.
     Global,
-    /// `LOCAL`: a variable of the current game.
+    /// `LOCAL`: a named variable of the current game (saved with it).
     Local,
-    /// `GSCRIPT`: an id in a `RESOURCE` (speaker, voice and choice slots).
+    /// `GSCRIPT`: numbered flag of the current script file, kept across
+    /// games: the "already read" mark of a message and the "already
+    /// chosen" mark of a choice. Unique per file.
     GScript,
+    /// `LSCRIPT`: numbered variable of the current script file, kept with
+    /// the game.
+    LScript,
 }
 
 impl ValueKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
+        Self::Nil,
+        Self::Bool,
         Self::Int,
         Self::Str,
-        Self::Bool,
+        Self::Float,
         Self::Global,
         Self::Local,
         Self::GScript,
+        Self::LScript,
     ];
 
     /// The `type` attribute.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Nil => "NIL",
+            Self::Bool => "BOOL",
             Self::Int => "INT",
             Self::Str => "STR",
-            Self::Bool => "BOOL",
+            Self::Float => "FLOAT",
             Self::Global => "GLOBAL",
             Self::Local => "LOCAL",
             Self::GScript => "GSCRIPT",
+            Self::LScript => "LSCRIPT",
         }
     }
 
@@ -104,56 +121,80 @@ impl ValueKind {
     }
 }
 
-/// `OPERATOR` type.
+/// `OPERATOR` type, in the order of the engine's operator numbers (`=` = 1
+/// … `NOT` = 19). The shipped scripts use `= == != < <= > >= + - && ||
+/// MINUS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Operator {
     /// `=`: assignment, first operand is the variable.
     Assign,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    BitAnd,
+    BitOr,
+    BitXor,
     Eq,
     Ne,
     Lt,
     Le,
     Gt,
     Ge,
-    Add,
-    Sub,
     And,
     Or,
     /// `MINUS`: one operand, negated.
     Minus,
+    /// `NOT`: one operand, logical not.
+    Not,
 }
 
 impl Operator {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 19] = [
         Self::Assign,
+        Self::Add,
+        Self::Sub,
+        Self::Mul,
+        Self::Div,
+        Self::Mod,
+        Self::BitAnd,
+        Self::BitOr,
+        Self::BitXor,
         Self::Eq,
         Self::Ne,
         Self::Lt,
         Self::Le,
         Self::Gt,
         Self::Ge,
-        Self::Add,
-        Self::Sub,
         Self::And,
         Self::Or,
         Self::Minus,
+        Self::Not,
     ];
 
     /// The `type` attribute, unescaped.
     pub fn symbol(self) -> &'static str {
         match self {
             Self::Assign => "=",
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::Mod => "%",
+            Self::BitAnd => "&",
+            Self::BitOr => "|",
+            Self::BitXor => "^",
             Self::Eq => "==",
             Self::Ne => "!=",
             Self::Lt => "<",
             Self::Le => "<=",
             Self::Gt => ">",
             Self::Ge => ">=",
-            Self::Add => "+",
-            Self::Sub => "-",
             Self::And => "&&",
             Self::Or => "||",
             Self::Minus => "MINUS",
+            Self::Not => "NOT",
         }
     }
 
@@ -163,7 +204,8 @@ impl Operator {
 }
 
 /// One `IF` of an `IFBLOCK`: the first child is the condition (an
-/// `OPERATOR`, or `INT` for a branch that always runs), the rest its body.
+/// `OPERATOR`, or `INT 1` for the `else` branch), the rest its body. The
+/// engine refuses to run an `IF` without a body; the parser accepts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct If {
     pub condition: Node,
@@ -190,14 +232,16 @@ pub enum Node {
         name: String,
         args: Vec<Node>,
     },
-    /// `RESOURCE no=…`: data for the next `FUNCTION` (message text, choices).
+    /// `RESOURCE no=…`: data for the next `FUNCTION` (message text, choices),
+    /// see [`Node::resource_view`]. `no` counts the resources of a file
+    /// from 0; running one records it as the position a save restarts from.
     Resource {
         no: String,
         values: Vec<Node>,
     },
     /// `IFBLOCK`: the first `IF` whose condition holds runs.
     IfBlock(Vec<If>),
-    /// `JUMP`: to a label (`file::label`, or a variable holding one).
+    /// `JUMP`: to a [`Target`] (a `STR`, or a variable holding one).
     Jump(Box<Node>),
     /// `CALL`: like `JUMP`, returning at `RETURN`.
     Call(Box<Node>),
@@ -285,6 +329,133 @@ impl Node {
             ifs.iter()
                 .flat_map(|i| std::iter::once(&i.condition).chain(&i.body)),
         )
+    }
+
+    /// The text of a `CREATE` of this kind.
+    pub fn value(&self, kind: ValueKind) -> Option<&str> {
+        match self {
+            Self::Value { kind: k, text } if *k == kind => Some(text),
+            _ => None,
+        }
+    }
+
+    /// What a `RESOURCE` holds, read the way `Message.sdll` reads it.
+    /// `None` for another node, or values that fit neither layout.
+    pub fn resource_view(&self) -> Option<ResourceView<'_>> {
+        let Self::Resource { values, .. } = self else {
+            return None;
+        };
+        let int = |i: usize| values.get(i)?.value(ValueKind::Int)?.parse::<i32>().ok();
+        let get = |i: usize, kind| values.get(i)?.value(kind);
+        match int(0)? {
+            RESOURCE_MESSAGE if (5..=7).contains(&values.len()) => {
+                Some(ResourceView::Message(Message {
+                    seen: get(1, ValueKind::GScript)?,
+                    text: get(2, ValueKind::Str)?,
+                    name_plate: int(3)?,
+                    style: int(4)?,
+                    voice: match values.get(5) {
+                        Some(v) => Some(v.value(ValueKind::Str)?),
+                        None => None,
+                    },
+                    renamed_voice: match values.get(6) {
+                        Some(v) => Some(v.value(ValueKind::Str)?),
+                        None => None,
+                    },
+                }))
+            }
+            RESOURCE_CHOICES
+                if values.len() % 2 == 1 && (3..=1 + 2 * MAX_CHOICES).contains(&values.len()) =>
+            {
+                values[1..]
+                    .chunks(2)
+                    .map(|c| {
+                        Some(Choice {
+                            seen: c[0].value(ValueKind::GScript)?,
+                            text: c[1].value(ValueKind::Str)?,
+                        })
+                    })
+                    .collect::<Option<_>>()
+                    .map(ResourceView::Choices)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// First value of a `RESOURCE` read by `MESSAGE`.
+pub const RESOURCE_MESSAGE: i32 = 0;
+/// First value of a `RESOURCE` read by `SELECT`.
+pub const RESOURCE_CHOICES: i32 = 1;
+/// `SELECT` shows at most this many choices.
+pub const MAX_CHOICES: usize = 32;
+/// The engine replaces `U+F8F0 + n` in a message with the variable
+/// `PlayerName0n` (n = 0..7) before drawing it.
+pub const PLAYER_NAME_BASE: char = '\u{f8f0}';
+
+/// The `RESOURCE` before a `MESSAGE` or a `SELECT`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResourceView<'a> {
+    Message(Message<'a>),
+    Choices(Vec<Choice<'a>>),
+}
+
+/// `RESOURCE` of a `MESSAGE`: `INT 0, GSCRIPT seen, STR text, INT
+/// name_plate, INT style[, STR voice[, STR renamed_voice]]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message<'a> {
+    /// `GSCRIPT` flag set once the message has been read (skip mode).
+    pub seen: &'a str,
+    /// Text; `U+F8F0 + n` stands for `PlayerName0n` ([`PLAYER_NAME_BASE`]).
+    pub text: &'a str,
+    /// Row of the name plate picture (`NameTexture` in `MESSAGE.INI`):
+    /// negative for none; 0 is the hero, drawn from `PlayerName01` once the
+    /// player has renamed him (`ChangePlayerName` bit 0).
+    pub name_plate: i32,
+    /// Low 12 bits: text colour set of the speaker. Bit 15 is set on three
+    /// sung lines; its effect is not traced.
+    pub style: i32,
+    /// Voice file in `VOICE.cmp`, without extension.
+    pub voice: Option<&'a str>,
+    /// Voice played instead when the player renamed the hero
+    /// (`ChangePlayerName` bit 1) and this is not empty: a take that does
+    /// not say his default name.
+    pub renamed_voice: Option<&'a str>,
+}
+
+/// One choice of a `SELECT` `RESOURCE` (`INT 1`, then `GSCRIPT seen, STR
+/// text` per choice).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice<'a> {
+    /// `GSCRIPT` flag set once the choice has been taken (drawn in the
+    /// other colour afterwards).
+    pub seen: &'a str,
+    pub text: &'a str,
+}
+
+/// Where a `JUMP` or `CALL` goes, split the way `SCRIPT.mod` splits it:
+/// the file is everything before the first `:`, the label everything after
+/// the run of `:` that follows (`FILE::label`, `::label`, `FILE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Target<'a> {
+    /// Script file name without `.xml` (the engine upper-cases it and opens
+    /// `SCRIPT/<FILE>.xml`); `None` for the current file.
+    pub file: Option<&'a str>,
+    /// `BLOCK` label; `None` to start at the first block.
+    pub label: Option<&'a str>,
+}
+
+impl<'a> Target<'a> {
+    pub fn parse(s: &'a str) -> Self {
+        let (file, label) = match s.split_once(':') {
+            Some((file, rest)) => (file, rest.trim_start_matches(':')),
+            None => (s, ""),
+        };
+        let some = |s: &'a str| (!s.is_empty()).then_some(s);
+        Self {
+            file: some(file),
+            label: some(label),
+        }
     }
 }
 
@@ -837,6 +1008,80 @@ mod tests {
     }
 
     #[test]
+    fn every_type_and_operator_round_trips() {
+        for kind in ValueKind::ALL {
+            assert_eq!(ValueKind::from_name(kind.name()), Some(kind));
+        }
+        for op in Operator::ALL {
+            assert_eq!(Operator::from_symbol(op.symbol()), Some(op));
+            let s = format!(
+                "<?xml version=\"1.0\"?>\n<SCRIPT>\n<BLOCK>\n<OPERATOR type=\"{}\">\n\
+                 <CREATE type=\"LSCRIPT\">3</CREATE>\n<CREATE type=\"FLOAT\">1.5</CREATE>\n\
+                 <CREATE type=\"NIL\"/>\n</OPERATOR>\n</BLOCK>\n</SCRIPT>\n",
+                op.symbol()
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+            );
+            assert_eq!(XmlScript::parse(s.as_bytes()).unwrap().to_string(), s);
+        }
+    }
+
+    #[test]
+    fn targets_split_like_the_engine() {
+        let t = |file, label| Target { file, label };
+        assert_eq!(Target::parse("day::昼"), t(Some("day"), Some("昼")));
+        assert_eq!(Target::parse("::昼"), t(None, Some("昼")));
+        assert_eq!(Target::parse("day"), t(Some("day"), None));
+        assert_eq!(Target::parse("day:昼"), t(Some("day"), Some("昼")));
+        assert_eq!(Target::parse("day:::昼:x"), t(Some("day"), Some("昼:x")));
+        assert_eq!(Target::parse(""), t(None, None));
+    }
+
+    #[test]
+    fn resources_read_like_message_sdll() {
+        let s = XmlScript::parse(SAMPLE.as_bytes()).unwrap();
+        let view = s.blocks[0].body[1].resource_view().unwrap();
+        assert_eq!(
+            view,
+            ResourceView::Message(Message {
+                seen: "1",
+                text: "あら。　\u{f8f1}くん。",
+                name_plate: 0,
+                style: 0,
+                voice: None,
+                renamed_voice: None,
+            })
+        );
+        let choices = "<SCRIPT><BLOCK><RESOURCE no=\"3\"><CREATE type=\"INT\">1</CREATE>\
+                       <CREATE type=\"GSCRIPT\">0</CREATE><CREATE type=\"STR\">a</CREATE>\
+                       <CREATE type=\"GSCRIPT\">1</CREATE><CREATE type=\"STR\">b</CREATE>\
+                       </RESOURCE></BLOCK></SCRIPT>";
+        let s = XmlScript::parse(choices.as_bytes()).unwrap();
+        assert_eq!(
+            s.blocks[0].body[0].resource_view(),
+            Some(ResourceView::Choices(vec![
+                Choice {
+                    seen: "0",
+                    text: "a"
+                },
+                Choice {
+                    seen: "1",
+                    text: "b"
+                }
+            ]))
+        );
+        // An odd number of choice values, or a wrong kind, fits no layout.
+        let bad = choices.replace("<CREATE type=\"STR\">b</CREATE>", "");
+        let s = XmlScript::parse(bad.as_bytes()).unwrap();
+        assert_eq!(s.blocks[0].body[0].resource_view(), None);
+        let bad = choices.replace("\"GSCRIPT\">1", "\"INT\">1");
+        let s = XmlScript::parse(bad.as_bytes()).unwrap();
+        assert_eq!(s.blocks[0].body[0].resource_view(), None);
+        assert_eq!(Node::Return.resource_view(), None);
+    }
+
+    #[test]
     fn layout_and_comments_are_ignored() {
         let loose = "\u{feff}<?xml version='1.0'?>\r\n<!-- x -->\r\n<SCRIPT>\r\n  <BLOCK label='a'>\r\n    \
                      <FUNCTION name=\"WIPE\" >\r\n      <CREATE type=\"INT\">2</CREATE>\r\n    </FUNCTION>\r\n    \
@@ -880,8 +1125,8 @@ mod tests {
             XmlScriptError::UnknownElement("FOO".into())
         );
         assert_eq!(
-            parse("<SCRIPT><BLOCK><OPERATOR type=\"*\"/></BLOCK></SCRIPT>"),
-            XmlScriptError::UnknownOperator("*".into())
+            parse("<SCRIPT><BLOCK><OPERATOR type=\"**\"/></BLOCK></SCRIPT>"),
+            XmlScriptError::UnknownOperator("**".into())
         );
         assert_eq!(
             parse("<SCRIPT><BLOCK><CREATE type=\"REAL\">1</CREATE></BLOCK></SCRIPT>"),

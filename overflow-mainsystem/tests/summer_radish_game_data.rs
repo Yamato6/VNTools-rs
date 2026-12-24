@@ -448,3 +448,157 @@ fn summer_radish_every_script_parses_and_writes_back() {
     assert_eq!((blocks, functions, messages), (775, 17_994, 11_592));
     assert_eq!(unlabelled, ["ENDING.XML", "START.XML"]);
 }
+
+/// Every statement list: block bodies and `IF` bodies, nested ones too.
+fn statement_lists<'a>(
+    body: &'a [overflow_mainsystem::xml_script::Node],
+    out: &mut Vec<&'a [overflow_mainsystem::xml_script::Node]>,
+) {
+    use overflow_mainsystem::xml_script::Node;
+    out.push(body);
+    for n in body {
+        if let Node::IfBlock(ifs) = n {
+            for i in ifs {
+                statement_lists(&i.body, out);
+            }
+        }
+    }
+}
+
+/// What SCRIPT.mod and Message.sdll expect of a script (FORMATS.md, "XML
+/// scripts"): resources numbered from 0 in file order, each followed by the
+/// function that reads it, unique GSCRIPT flags, `else` only last, and every
+/// literal JUMP/CALL target naming a file of the pack and a label in it.
+#[test]
+fn summer_radish_scripts_follow_the_engine() {
+    use std::collections::HashSet;
+
+    use overflow_mainsystem::xml_script::{
+        MAX_CHOICES, Node, PLAYER_NAME_BASE, ResourceView, Target, ValueKind, XmlScript,
+    };
+    let Some(path) = pack_path("SCRIPT") else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let mut scripts = BTreeMap::new();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let stem = e.name.strip_suffix(".XML").unwrap().to_uppercase();
+        scripts.insert(stem, XmlScript::parse(&data).unwrap());
+    }
+    let labels: BTreeMap<&str, HashSet<&str>> = scripts
+        .iter()
+        .map(|(f, s)| {
+            let l = s.blocks.iter().filter_map(|b| b.label.as_deref());
+            (f.as_str(), l.collect())
+        })
+        .collect();
+
+    let (mut messages, mut voiced, mut renamed, mut choices) = (0, 0, 0, 0);
+    let (mut literal, mut dynamic, mut whole_file) = (0, 0, 0);
+    for (file, script) in &scripts {
+        let mut lists = Vec::new();
+        for b in &script.blocks {
+            statement_lists(&b.body, &mut lists);
+        }
+        // `walk` goes in file order.
+        let mut next_no = 0;
+        let mut seen = HashSet::new();
+        for n in script.walk() {
+            if let Node::Resource { no, values } = n {
+                assert_eq!(*no, next_no.to_string(), "{file}: resource order");
+                next_no += 1;
+                for v in values {
+                    if let Some(id) = v.value(ValueKind::GScript) {
+                        assert!(id.parse::<u32>().is_ok(), "{file}: GSCRIPT {id}");
+                        assert!(seen.insert(id), "{file}: GSCRIPT {id} twice");
+                    }
+                }
+            }
+        }
+        for list in &lists {
+            for (i, n) in list.iter().enumerate() {
+                match n {
+                    Node::Resource { no, .. } => {
+                        let view = n
+                            .resource_view()
+                            .unwrap_or_else(|| panic!("{file}: resource {no} fits no layout"));
+                        let Some(Node::Function { name, args }) = list.get(i + 1) else {
+                            panic!("{file}: resource {no} not followed by a function");
+                        };
+                        match view {
+                            ResourceView::Message(m) => {
+                                assert_eq!(name, "MESSAGE", "{file}: resource {no}");
+                                assert!(args.is_empty());
+                                assert!(m.style & 0xfff != 0 && m.style & !0x8fff == 0);
+                                assert!(
+                                    m.text
+                                        .chars()
+                                        .all(|c| !('\u{e000}'..='\u{f8ff}').contains(&c)
+                                            || (PLAYER_NAME_BASE..='\u{f8f7}').contains(&c))
+                                );
+                                messages += 1;
+                                voiced += usize::from(m.voice.is_some());
+                                renamed += usize::from(m.renamed_voice.is_some());
+                            }
+                            ResourceView::Choices(c) => {
+                                assert_eq!(name, "SELECT", "{file}: resource {no}");
+                                assert!(c.len() <= MAX_CHOICES);
+                                // The result variable, then one "enabled"
+                                // expression per choice.
+                                assert_eq!(args.len(), 1 + c.len(), "{file}: resource {no}");
+                                assert!(args[0].value(ValueKind::Local).is_some());
+                                choices += 1;
+                            }
+                        }
+                    }
+                    Node::Function { name, .. } if name == "MESSAGE" || name == "SELECT" => {
+                        assert!(
+                            i > 0 && matches!(list[i - 1], Node::Resource { .. }),
+                            "{file}: {name} without a resource"
+                        );
+                    }
+                    Node::IfBlock(ifs) => {
+                        for (k, branch) in ifs.iter().enumerate() {
+                            assert!(!branch.body.is_empty(), "{file}: IF without a body");
+                            match &branch.condition {
+                                Node::Operator { .. } => {}
+                                c => {
+                                    assert_eq!(c.value(ValueKind::Int), Some("1"), "{file}");
+                                    assert_eq!(k, ifs.len() - 1, "{file}: else not last");
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for n in script.walk() {
+            let (Node::Jump(t) | Node::Call(t)) = n else {
+                continue;
+            };
+            let Some(s) = t.value(ValueKind::Str) else {
+                assert!(t.value(ValueKind::Local).is_some(), "{file}: target {t:?}");
+                dynamic += 1;
+                continue;
+            };
+            let target = Target::parse(s);
+            let to = target.file.map_or(file.clone(), str::to_uppercase);
+            let Some(l) = labels.get(to.as_str()) else {
+                panic!("{file}: {s}: no such script");
+            };
+            match target.label {
+                Some(label) => assert!(l.contains(label), "{file}: {s}: no such label"),
+                None => whole_file += 1,
+            }
+            literal += 1;
+        }
+    }
+    assert_eq!(
+        (messages, voiced, renamed, choices),
+        (11_592, 5_012, 307, 132)
+    );
+    assert_eq!((literal, whole_file, dynamic), (778, 16, 32));
+}
