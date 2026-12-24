@@ -1420,3 +1420,86 @@ these rules, keeps every line so an unedited profile rebuilds byte for
 byte, and writes the engine's form with `Profile::to_engine_bytes`;
 `summer_radish_profiles_read_and_rebuild` checks the eight members,
 `ENGINE.INI` and `SMRADISH.INI`.
+
+### Saves (`SAVE\GLOBAL.DAT`, `SAVE\LOCALnnnn.DAT`)
+
+`SCRIPT.mod` writes both into streams the host opens; `ENGINE.INI`
+`[SaveFile]` names them (`GlobalData = SAVE\GLOBAL.DAT`, `LocalData =
+SAVE\LOCAL%04d.DAT`). Which module picks the slot (EasySaveLoad, presumably)
+is not traced. Each ends with a 4-byte mark that the loader checks first,
+seeking to 4 bytes before the end, then reads from the start. Numbers are
+little-endian; text is a `u16` count of UTF-16 units, then the units.
+
+| Message | Handler | Effect |
+|---|---|---|
+| `0x0D` | `HostMsg0D_RecordChoice` `0x10008bf0` | records a choice in the history (`History_RecordChoice` `0x100045c0`) |
+| `0x13` | `HostMsg13_SaveGlobal` `0x10008c90` | writes `GLOBAL.DAT` (`Global_Save` `0x1000e220`) |
+| `0x14` | `HostMsg14_SaveHistory` `0x10008cb0` | writes a `LOCAL` file (`History_Save` `0x10001e20`) |
+| `0x15` | `HostMsg15_LoadGlobal` `0x10008cd0` | reads `GLOBAL.DAT` (`Global_Load` `0x1000f260`) |
+| `0x16` | `HostMsg16_LoadHistory` `0x10008cf0` | reads a `LOCAL` file (`History_Load` `0x10004e70`) |
+| `0x1D` | `HostMsg1D_RunScript` `0x10008e30` | runs a script, recording a restart (`History_RecordRestart` `0x10003c40`) |
+
+A value (`Value_Write` `0x10005e90`, `Value_Read` `0x100060e0`) is a `u16`
+tag and its data:
+
+| Tag | Data | Value |
+|---|---|---|
+| `0x8000` and up | none | `INT`: bits 0–13, or −0x4000 to −1 when bit 14 is set (written for −0x4000 to 0x3FFF) |
+| 1 | `i32` | `INT` outside that range |
+| 2 | `u16` count, UTF-16 | `STR` (read into a 4 096-unit buffer without a check) |
+| 3 | `u32` | `BOOL` |
+| 4 | `u32` | `FLOAT` (`f32` bits) |
+| other | none | `NIL` |
+
+Inside the engine a value's type is 1 `BOOL`, 3 `INT`, 4 `FLOAT`, `0x4002`
+`STR` (bit `0x4000`: it owns its string); the saved tags are a separate
+numbering. Names longer than `0xFFF` units make both loaders fail.
+
+#### `GLOBAL.DAT`
+
+```text
+globals  { u16 len, name, value }...  u16 0xFFFF      VarTable_Write 0x10006770
+tables   { u16 len, key,                                Global_Save
+           { u16 flag, value }...  u16 0xFFFF }...  u16 0xFFFF   FlagTable_Write 0x10006510
+"GLBL"
+```
+
+The globals are every `GLOBAL` variable, in name order (a `std::map` on
+the UTF-16 units): `PlayerName0n`, `ChangeName0n`, `HAIR<name>`, `CGnnnn`
+(pictures seen), `ロゴ表示`, `初回起動`. Each table holds the `GSCRIPT`
+flags of one script file, the "already read" and "already chosen" marks of
+"XML scripts", in flag order; a flag never set is absent. Its key is
+`<file>.v%08X` (`ScriptFile_SetName` `0x100139e0`): the file name and the
+version the file was loaded with, `0x02000000` for every file here.
+
+#### `LOCALnnnn.DAT`
+
+A game is the list of steps the interpreter recorded (see "Pictures and
+wipes" on how a load replays them). `History_Save` writes each step as a
+`u16` kind and its data, then `0x8000` and `BKLG`:
+
+| Kind | Data | Step |
+|---|---|---|
+| below `0x8000` | none | the `RESOURCE` with that number ran (`RecordResourcePosition` `0x100047f0`) |
+| `0xFFF0` (−16) | `i32` enabled, `i32` choice | a choice (`History_RecordChoice`); `SELECT` sends the mask of enabled choices (inferred) and the choice from 0 |
+| `0xFFFC` (−4) | place | back from a `CALL` (`History_RecordReturn` `0x10004340`) |
+| `0xFFFD` (−3) | place | a `CALL` (`History_RecordCall` `0x100040b0`, from `Call_Execute`) |
+| `0xFFFE` (−2) | place, then `{ u16 len, name, value }... u16 0xFFFF` | a file started (`History_RecordCheckpoint` `0x10003e10`, from the run loop `Script_RunLoop` `0x10010000`): the first file and each `JUMP`, with every `LOCAL` variable |
+| `0xFFFF` (−1) | none | host message `0x1D` ran a script |
+
+A place (`History_WritePlace` `0x10001cd0`, `History_ReadPlace`
+`0x10001140`) is the file name, the block label (empty for the top of the
+file) and the `u32` version. The loader reads no data for the other kinds
+from `0x8000`; the writer never makes them. So a file starts `FE FF`, the
+kind of its first checkpoint, not a byte order mark.
+
+The four saves of a test run decode as: `START` checkpoint, choice `0, 0`
+(`START` has a `UNISELECT` but no `SELECT`), restart, `PRORO` checkpoint
+with ten locals (`PlayerName0n`, `ChangePlayerName`, `RESULT`, `制服番号`,
+`EV制服`, `時間`, `進行状況`), resources 0 to 44, and in the save after the
+first choice, choice `3, 1` and resources 82 and 83.
+
+`overflow_mainsystem::xml_save` (`GlobalData`, `LocalData`, `Record`,
+`Value`) reads and writes both; `vntools ms save` shows them, and
+`summer_radish_saves_parse_and_rebuild` rebuilds every file of `SAVE\` byte
+for byte and checks flags against the scripts' `GSCRIPT` numbers.

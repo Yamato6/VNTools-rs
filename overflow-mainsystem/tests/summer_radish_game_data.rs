@@ -5,7 +5,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -952,4 +952,89 @@ fn summer_radish_profiles_read_and_rebuild() {
         assert_eq!(profile.to_engine_bytes(), data);
         assert_eq!(profile.to_bytes(), data);
     }
+}
+
+#[test]
+fn summer_radish_saves_parse_and_rebuild() {
+    use overflow_mainsystem::xml_save::{GlobalData, LocalData, Record, Value};
+    let Some(path) = pack_path("SCRIPT") else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let save = path.parent().unwrap().parent().unwrap().join("SAVE");
+    let Ok(dir) = fs::read_dir(&save) else {
+        eprintln!("no SAVE folder, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    // Per file (upper case, as the file system matches names): resource
+    // count and GSCRIPT flag numbers.
+    let mut resources = BTreeMap::new();
+    let mut gscripts: BTreeMap<String, BTreeSet<u16>> = BTreeMap::new();
+    for e in pack.entries().to_vec() {
+        let data = String::from_utf8(pack.read(&e).unwrap()).unwrap();
+        let stem = e.name.to_uppercase().trim_end_matches(".XML").to_string();
+        resources.insert(stem.clone(), data.matches("<RESOURCE no=").count());
+        let flags = gscripts.entry(stem).or_default();
+        for part in data.split("<CREATE type=\"GSCRIPT\">").skip(1) {
+            flags.insert(part.split('<').next().unwrap().parse().unwrap());
+        }
+    }
+    let (mut globals, mut locals) = (0, 0);
+    for entry in dir {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_uppercase();
+        let data = fs::read(&path).unwrap();
+        if name == "GLOBAL.DAT" {
+            let g = GlobalData::parse(&data).unwrap();
+            assert_eq!(g.to_bytes(), data);
+            assert!(g.global("PlayerName00").and_then(Value::as_str).is_some());
+            let mut names: Vec<_> = g
+                .globals
+                .iter()
+                .map(|(n, _)| n.encode_utf16().collect::<Vec<_>>())
+                .collect();
+            let sorted = {
+                let mut s = names.clone();
+                s.sort();
+                s
+            };
+            assert_eq!(names, sorted, "globals are in name order");
+            names.clear();
+            for t in &g.tables {
+                let (file, version) = t.file_and_version().unwrap();
+                assert_eq!(version, 0x0200_0000);
+                let known = &gscripts[&file.to_uppercase()];
+                assert!(t.flags.iter().all(|(n, _)| known.contains(n)), "{file}");
+                assert!(t.flags.windows(2).all(|w| w[0].0 < w[1].0));
+            }
+            globals += 1;
+        } else if name.starts_with("LOCAL") && name.ends_with(".DAT") {
+            let l = LocalData::parse(&data).unwrap();
+            assert_eq!(l.to_bytes(), data, "{name}");
+            assert!(matches!(l.records.first(), Some(Record::Checkpoint { .. })));
+            let mut file = String::new();
+            for r in &l.records {
+                match r {
+                    Record::Checkpoint { place, .. } | Record::Call(place) => {
+                        assert!(
+                            resources.contains_key(&place.file.to_uppercase()),
+                            "{}",
+                            place.file
+                        );
+                        assert_eq!(place.version, 0x0200_0000);
+                        file = place.file.to_uppercase();
+                    }
+                    Record::Resource(n) => assert!(usize::from(*n) < resources[&file]),
+                    Record::Other(k) => panic!("unknown kind {k:#x} in {name}"),
+                    _ => {}
+                }
+            }
+            let (_, locals_now) = l.last_checkpoint().unwrap();
+            assert!(locals_now.iter().any(|(n, _)| n == "PlayerName00"));
+            locals += 1;
+        }
+    }
+    assert_eq!(globals, 1);
+    assert!(locals > 0);
 }

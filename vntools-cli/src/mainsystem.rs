@@ -9,6 +9,10 @@ use overflow_mainsystem::graphic::{SeqOp, decode_alp, decode_texb, parse_anim};
 use overflow_mainsystem::ini::{self, WorkFile};
 use overflow_mainsystem::save::{Flags, History, HistoryKind, Save, SavedHistory};
 use overflow_mainsystem::text::{self, Translation};
+use overflow_mainsystem::xml_save::{
+    GLOBAL_MARK, GlobalData, LOCAL_MARK, LocalData, Record as XmlRecord, Value as XmlValue,
+    XmlSaveError,
+};
 use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script, XmlScript};
 use vntools_po::Catalog;
 
@@ -64,7 +68,9 @@ pub enum Command {
     #[command(subcommand)]
     Text(TextCommand),
     /// Show SAVE\SYSTEM.BIN, a SAVE\SISGOnn.BIN game, a .BIT file of read
-    /// messages, or a CURRENT.HIS / SISGOnn.HIS history (read only).
+    /// messages, or a CURRENT.HIS / SISGOnn.HIS history (妹でいこう！), or
+    /// SAVE\GLOBAL.DAT / SAVE\LOCALnnnn.DAT (Summer Radish Vacation!!)
+    /// (read only).
     Save {
         /// Path to one of those files.
         file: PathBuf,
@@ -190,9 +196,87 @@ fn ini_info(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn xml_value(value: &XmlValue) -> String {
+    match value {
+        XmlValue::Int(n) => n.to_string(),
+        XmlValue::Str(s) => format!("{s:?}"),
+        XmlValue::Bool(b) => format!("BOOL {b}"),
+        XmlValue::Float(bits) => format!("FLOAT {}", f32::from_bits(*bits)),
+        XmlValue::Nil(0) => "NIL".to_string(),
+        XmlValue::Nil(tag) => format!("NIL (tag {tag})"),
+    }
+}
+
+fn xml_save_info(data: &[u8], path: &Path) -> Result<(), String> {
+    let fail = |e: XmlSaveError| format!("{}: {e}", path.display());
+    if data.ends_with(GLOBAL_MARK) {
+        let global = GlobalData::parse(data).map_err(fail)?;
+        println!("{} global variables", global.globals.len());
+        for (name, value) in &global.globals {
+            println!("  {name} = {}", xml_value(value));
+        }
+        println!("{} script files with flags", global.tables.len());
+        for table in &global.tables {
+            let set: Vec<u32> = table
+                .flags
+                .iter()
+                .filter(|(n, _)| table.is_set(*n))
+                .map(|(n, _)| u32::from(*n))
+                .collect();
+            println!("  {}: {} set: {}", table.key, set.len(), ranges(&set));
+        }
+        return Ok(());
+    }
+    let local = LocalData::parse(data).map_err(fail)?;
+    println!("{} records", local.records.len());
+    let mut resources: Vec<u32> = Vec::new();
+    let flush = |resources: &mut Vec<u32>| {
+        if !resources.is_empty() {
+            println!("  resources {}", ranges(resources));
+            resources.clear();
+        }
+    };
+    for record in &local.records {
+        if let XmlRecord::Resource(n) = record {
+            resources.push(u32::from(*n));
+            continue;
+        }
+        flush(&mut resources);
+        let place = |p: &overflow_mainsystem::xml_save::Place| {
+            let label = if p.label.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", p.label)
+            };
+            format!("{}{label} v{:08X}", p.file, p.version)
+        };
+        match record {
+            XmlRecord::Checkpoint { place: p, locals } => {
+                println!("  checkpoint {}, {} locals", place(p), locals.len());
+                for (name, value) in locals {
+                    println!("    {name} = {}", xml_value(value));
+                }
+            }
+            XmlRecord::Call(p) => println!("  call {}", place(p)),
+            XmlRecord::Return(p) => println!("  return {}", place(p)),
+            XmlRecord::Choice { enabled, choice } => {
+                println!("  choice {choice} (enabled mask {enabled:#x})");
+            }
+            XmlRecord::Restart => println!("  script run by the host"),
+            XmlRecord::Other(kind) => println!("  kind {kind:#06x}"),
+            XmlRecord::Resource(_) => {}
+        }
+    }
+    flush(&mut resources);
+    Ok(())
+}
+
 fn save_info(path: &Path) -> Result<(), String> {
     use overflow_mainsystem::save::{SYSTEM_SIZE, ansi_field, message_read};
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if data.ends_with(GLOBAL_MARK) || data.ends_with(LOCAL_MARK) {
+        return xml_save_info(&data, path);
+    }
     let fail = |e: overflow_mainsystem::SaveError| format!("{}: {e}", path.display());
     let name = path
         .file_name()

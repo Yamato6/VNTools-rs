@@ -79,7 +79,7 @@ when a step is done.
 - [x] XML scripts: listing in the CLI (`ms disasm`)
 - [x] Text export for translation (PO): 11 592 messages and 335 choices; `ms text export|check` read `.scr` or `.xml`
 - [x] Profiles: UTF-16 INI members, `ENGINE.INI` (`StackWorkFile1.0`, pack LZ), `SMRADISH.INI` (engine writer), all back byte for byte
-- [ ] Saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`)
+- [x] Saves: `GLOBAL.DAT` (globals, GSCRIPT flags per file), `LOCALnnnn.DAT` (recorded steps, checkpoints with locals), all back byte for byte; `ms save`
 - [ ] Opening movie (`summer_op.mpg`), screens and extras
 - [ ] Fuzz targets
 - [ ] VNRevival backend
