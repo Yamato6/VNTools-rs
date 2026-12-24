@@ -82,7 +82,7 @@ when a step is done.
 - [x] Saves: `GLOBAL.DAT` (globals, GSCRIPT flags per file), `LOCALnnnn.DAT` (recorded steps, checkpoints with locals), all back byte for byte; `ms save`
 - [x] Opening movie (`summer_op.mpg`): reads with `mpeg1` unchanged, compared with FFmpeg
 - [x] Screens: save/load dialog and slot titles (`SummerRadish.sdll`), popup menu, settings pages, key selection; `EasySaveLoad`/`EasyConfig` unused
-- [ ] Census of referenced vs present assets
+- [x] Census of referenced vs present assets: all present but 93 voices of six scripts; 21 pictures, 17 sounds, 92 voices never named
 - [ ] Fuzz targets
 - [ ] VNRevival backend
 

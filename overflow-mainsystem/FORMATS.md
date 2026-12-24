@@ -1627,3 +1627,42 @@ movement in its screens: the `## EasySelect` part of `CGMODE.INI`,
 `SOUNDMODE.INI` and `REPLAYMODE.INI` (`[CHIPS]` `CHIPMAX`, `LAYERPOS`;
 `[CHIPnnn]` `KEYUP`/`KEYDOWN`/`KEYLEFT`/`KEYRIGHT` = the chip each arrow
 moves to, optional `AREA`/`POS`).
+
+### Asset census
+
+The game test `summer_radish_asset_census` sets every name the scripts and
+the INIs ask for against the members of the packs (names compared in
+upper case):
+
+- Scripts: the pictures of `LOADBACK`, `LOADEVENT`, `LOADCHAR` and
+  `LOADADDCHAR` (with a suffix the scripts compute, any member of that
+  base name), the tracks and effects of `PLAYBGM`, `FADEOUTBGM` and
+  `PLAYSE` with the intros of those tracks, and the voices of `MESSAGE`
+  (5 319 takes: 5 012 voices and 307 renamed takes).
+- `SummerRadish.sdll`: the map, job and uniform pictures it names in code
+  (see "Maps, uniforms and the job").
+- INIs: the 18 `GRAPHIC/` paths of their values; the 121 pictures of the CG
+  mode; the 14 sound mode tracks and the replay mode's `BGMNAME` in
+  `SOUND/BGM/`; the 19 replay scripts in `SCRIPT.cmp`.
+
+Everything is a member except 93 voices of six scripts: `natuhi` 33,
+`natuhi2` 38, `jishitsu2` 15, `lastday2` 5, `morning2` 1 and `yhk_evt5` 1
+(for example `JISHITSU2_0392`, `NATUHI_1288`). `VOICE.cmp` is the only
+place voices come from, so those lines have no voice in this install.
+`Message_Show` (`0x10004030`) hands the name to the host's voice interface
+without looking for the file; what the host does with a missing one is not
+traced, and a player should play nothing.
+
+Members nothing names:
+
+- `GRAPHIC.cmp` (21): `BG001_1`, `BG001_2` and `BG008_0` to `_2` (`.BGD`),
+  `EV_KG4d` and `EV_KG4d_H` (`.CGD`; the CG mode stops at `EV_KG4c`), the
+  `b` to `d` sprites of `ST_WKB1`, `2`, `3` and `5` (`.CHR`), `人物相関図.CGD`
+  and `茶.BGD`.
+- `SOUND.cmp` (17): `001B`, `0100`, `60`, `169` to `173`, `LOGO_0016`,
+  `LOGO_0020` and `SYSTEMMSG_0000` to `_0024` in steps of 4.
+- `VOICE.cmp` (92): 25 `WARNING_`, 7 `SYSTEMMSG_` and 9 `LOGO_` takes
+  (the logo calls the scripts make are `PLAYSE`s of `SOUND.cmp`), and 51
+  scene takes (16 `JISHUTSU2_`, 12 `PRORO2_`, 10 `LASTDAY_`, 7 `MORNING_`,
+  2 `TOMARU_` and one each of `JISHITSU_`, `NATUHI_`, `RINARIO_` and
+  `YOHKO3_`).

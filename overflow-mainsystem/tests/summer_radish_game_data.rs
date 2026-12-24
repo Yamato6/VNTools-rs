@@ -613,53 +613,54 @@ fn summer_radish_scripts_follow_the_engine() {
     assert_eq!((literal, whole_file, dynamic), (778, 16, 32));
 }
 
-/// Every call of a function whose handler has been read fits its signature,
-/// and every picture `Graphic.sdll` is asked for, with a constant suffix or
-/// one taken from a constant assigned to the suffix variable, is a member of
-/// `GRAPHIC.cmp` (FORMATS.md, "Pictures and wipes"); every BGM and sound
-/// effect `Sound.sdll` is asked for is a member of `SOUND.cmp` ("Sound");
-/// the pictures of `SummerRadish.sdll` are members, and the place numbers
-/// and `CHAR_` variables the scripts use are its places ("Maps").
-#[test]
-fn summer_radish_function_calls_fit_their_handlers() {
-    use std::collections::{BTreeSet, HashSet};
-
-    use overflow_mainsystem::xml_script::{
-        BYTE_PICTURES, MAPS, Node, Operator, PLACES, ValueKind, XmlScript, picture_suffix,
-        signature,
-    };
-    let (Some(script_path), Some(graphic_path), Some(sound_path)) = (
-        pack_path("SCRIPT"),
-        pack_path("GRAPHIC"),
-        pack_path("SOUND"),
-    ) else {
-        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
-        return;
-    };
-    let names = |path: PathBuf| -> HashSet<String> {
-        Pack::open(&path)
-            .unwrap()
-            .entries()
-            .iter()
-            .map(|e| e.name.to_uppercase())
-            .collect()
-    };
-    let members = names(graphic_path);
-    let sounds = names(sound_path);
-    let mut pack = Pack::open(&script_path).unwrap();
-    let scripts: Vec<(String, XmlScript)> = pack
-        .entries()
+/// The scripts of `SCRIPT.cmp`, by member name.
+fn summer_radish_scripts(
+    path: PathBuf,
+) -> Vec<(String, overflow_mainsystem::xml_script::XmlScript)> {
+    let mut pack = Pack::open(&path).unwrap();
+    pack.entries()
         .to_vec()
         .into_iter()
         .map(|e| {
             let data = pack.read(&e).unwrap();
-            (e.name, XmlScript::parse(&data).unwrap())
+            (
+                e.name,
+                overflow_mainsystem::xml_script::XmlScript::parse(&data).unwrap(),
+            )
         })
-        .collect();
+        .collect()
+}
 
+/// Upper-cased member names of a pack.
+fn member_names(path: PathBuf) -> std::collections::HashSet<String> {
+    Pack::open(&path)
+        .unwrap()
+        .entries()
+        .iter()
+        .map(|e| e.name.to_uppercase())
+        .collect()
+}
+
+/// A picture a script asks `Graphic.sdll` for.
+struct PictureCall<'a> {
+    file: &'a str,
+    function: &'a str,
+    /// Folder and base name, before the suffix.
+    stem: String,
+    extension: &'static str,
+    /// The suffix values: the constant argument, or every constant assigned
+    /// to the variable passed; `None` when computed.
+    suffixes: Option<Vec<i32>>,
+}
+
+/// Every `LOADBACK`, `LOADEVENT`, `LOADCHAR` and `LOADADDCHAR` call.
+fn picture_calls(
+    scripts: &[(String, overflow_mainsystem::xml_script::XmlScript)],
+) -> Vec<PictureCall<'_>> {
+    use overflow_mainsystem::xml_script::{Node, Operator, ValueKind};
     // Constants assigned to variables anywhere, for suffix arguments.
     let mut assigned: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
-    for (_, script) in &scripts {
+    for (_, script) in scripts {
         for n in script.walk() {
             if let Node::Operator {
                 op: Operator::Assign,
@@ -672,6 +673,77 @@ fn summer_radish_function_calls_fit_their_handlers() {
             }
         }
     }
+    let mut calls = Vec::new();
+    for (file, script) in scripts {
+        for n in script.walk() {
+            let Node::Function { name, args } = n else {
+                continue;
+            };
+            let (folder, extension) = match name.as_str() {
+                "LOADBACK" => ("", "BGD"),
+                "LOADEVENT" => ("", "CGD"),
+                "LOADCHAR" => ("", "CHR"),
+                "LOADADDCHAR" => ("ADDCHAR/", "CHR"),
+                _ => continue,
+            };
+            let base = args[0].value(ValueKind::Str).unwrap();
+            let suffixes = match args.get(1) {
+                None => Some(vec![0]),
+                Some(Node::Value { kind, text }) if *kind == ValueKind::Int => {
+                    Some(vec![text.parse().unwrap()])
+                }
+                Some(Node::Value { text, .. }) => assigned
+                    .get(text.as_str())
+                    .map(|s| s.iter().copied().collect()),
+                Some(_) => None,
+            };
+            calls.push(PictureCall {
+                file,
+                function: name,
+                stem: format!("{folder}{base}"),
+                extension,
+                suffixes,
+            });
+        }
+    }
+    calls
+}
+
+/// The upper-cased `SOUND.cmp` member a `PLAYBGM`, `FADEOUTBGM` or `PLAYSE`
+/// call names, if it names one.
+fn sound_member(function: &str, args: &[overflow_mainsystem::xml_script::Node]) -> Option<String> {
+    use overflow_mainsystem::xml_script::ValueKind;
+    let sound = match function {
+        "PLAYBGM" | "FADEOUTBGM" => format!("BGM/{}", args.first()?.value(ValueKind::Str)?),
+        "PLAYSE" => args[0].value(ValueKind::Str)?.to_string(),
+        _ => return None,
+    };
+    Some(format!("{sound}.OGG").to_uppercase())
+}
+
+/// Every call of a function whose handler has been read fits its signature,
+/// and every picture `Graphic.sdll` is asked for, with a constant suffix or
+/// one taken from a constant assigned to the suffix variable, is a member of
+/// `GRAPHIC.cmp` (FORMATS.md, "Pictures and wipes"); every BGM and sound
+/// effect `Sound.sdll` is asked for is a member of `SOUND.cmp` ("Sound");
+/// the pictures of `SummerRadish.sdll` are members, and the place numbers
+/// and `CHAR_` variables the scripts use are its places ("Maps").
+#[test]
+fn summer_radish_function_calls_fit_their_handlers() {
+    use overflow_mainsystem::xml_script::{
+        BYTE_PICTURES, MAPS, Node, PLACES, ValueKind, picture_suffix, signature,
+    };
+    let (Some(script_path), Some(graphic_path), Some(sound_path)) = (
+        pack_path("SCRIPT"),
+        pack_path("GRAPHIC"),
+        pack_path("SOUND"),
+    ) else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let members = member_names(graphic_path);
+    let sounds = member_names(sound_path);
+    let scripts = summer_radish_scripts(script_path);
 
     for m in &MAPS {
         for path in [m.picture, m.click_map, m.chips] {
@@ -725,55 +797,29 @@ fn summer_radish_function_calls_fit_their_handlers() {
             };
             assert!(sig.accepts(args), "{file}: {name} {args:?}");
             *calls.entry(sig.module).or_default() += 1;
-            let sound = match name.as_str() {
-                "PLAYBGM" => args[0].value(ValueKind::Str).map(|s| format!("BGM/{s}")),
-                "FADEOUTBGM" => args
-                    .first()
-                    .map(|a| format!("BGM/{}", a.value(ValueKind::Str).unwrap())),
-                "PLAYSE" => args[0].value(ValueKind::Str).map(str::to_string),
-                _ => None,
-            };
-            if let Some(sound) = sound {
-                let member = format!("{sound}.OGG").to_uppercase();
+            if let Some(member) = sound_member(name, args) {
                 assert!(sounds.contains(&member), "{file}: {name} {member} missing");
                 if name == "PLAYBGM" {
                     let intro = member.replacen("BGM/", "BGM/INTORO/", 1);
                     *intros.entry(sounds.contains(&intro)).or_default() += 1;
                 }
-                continue;
             }
-            let folder = match name.as_str() {
-                "LOADBACK" | "LOADEVENT" | "LOADCHAR" => "",
-                "LOADADDCHAR" => "ADDCHAR/",
-                _ => continue,
-            };
-            let extension = match name.as_str() {
-                "LOADBACK" => "BGD",
-                "LOADEVENT" => "CGD",
-                _ => "CHR",
-            };
-            let base = args[0].value(ValueKind::Str).unwrap();
-            let suffixes: Vec<i32> = match args.get(1) {
-                None => vec![0],
-                Some(Node::Value { kind, text }) if *kind == ValueKind::Int => {
-                    vec![text.parse().unwrap()]
-                }
-                Some(Node::Value { text, .. }) if assigned.contains_key(text.as_str()) => {
-                    assigned[text.as_str()].iter().copied().collect()
-                }
-                Some(_) => {
-                    unresolved += 1;
-                    continue;
-                }
-            };
-            for s in suffixes {
-                let member = format!("{folder}{base}{}.{extension}", picture_suffix(s));
-                assert!(
-                    members.contains(&member.to_uppercase()),
-                    "{file}: {name} {member} missing"
-                );
-                pictures += 1;
-            }
+        }
+    }
+    for call in picture_calls(&scripts) {
+        let Some(suffixes) = call.suffixes else {
+            unresolved += 1;
+            continue;
+        };
+        for s in suffixes {
+            let member = format!("{}{}.{}", call.stem, picture_suffix(s), call.extension);
+            assert!(
+                members.contains(&member.to_uppercase()),
+                "{}: {} {member} missing",
+                call.file,
+                call.function
+            );
+            pictures += 1;
         }
     }
     assert_eq!(
@@ -1128,4 +1174,294 @@ fn summer_radish_opening_movie_reads() {
     let h = mpeg1::AudioHeader::parse(audio[..4].try_into().unwrap()).unwrap();
     assert_eq!((h.layer, h.sample_rate, h.bit_rate), (2, 44_100, 192_000));
     assert_eq!(h.channels(), 2);
+}
+
+/// What the scripts and the INIs ask for, against what the packs hold
+/// (FORMATS.md, "Asset census"). Every voice of a `MESSAGE`, every
+/// `GRAPHIC/` path of an INI, every picture of the CG mode, every track of
+/// the sound and replay modes and every replay script is a member; the
+/// members nothing names are counted.
+#[test]
+fn summer_radish_asset_census() {
+    use overflow_mainsystem::ini::Profile;
+    use overflow_mainsystem::xml_script::{
+        BYTE_PICTURES, MAPS, Node, ResourceView, picture_suffix,
+    };
+    let (Some(script_path), Some(ini_path)) = (pack_path("SCRIPT"), pack_path("INI")) else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let graphics = member_names(pack_path("GRAPHIC").unwrap());
+    let sounds = member_names(pack_path("SOUND").unwrap());
+    let voices = member_names(pack_path("VOICE").unwrap());
+    let script_names = member_names(script_path.clone());
+    let scripts = summer_radish_scripts(script_path);
+    let mut pack = Pack::open(&ini_path).unwrap();
+    let inis: BTreeMap<String, Profile> = pack
+        .entries()
+        .to_vec()
+        .into_iter()
+        .map(|e| {
+            (
+                e.name.to_uppercase(),
+                Profile::parse(&pack.read(&e).unwrap()),
+            )
+        })
+        .collect();
+
+    // Upper-cased members asked for, per pack.
+    let (mut graphic, mut sound, mut voice) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    // Names asked for that no member has, by who asks.
+    let mut missing: BTreeMap<String, usize> = BTreeMap::new();
+    let mut need = |set: &mut BTreeSet<String>,
+                    have: &std::collections::HashSet<String>,
+                    name: String,
+                    who: &str| {
+        let name = name.to_uppercase();
+        if !have.contains(&name) {
+            *missing.entry(who.to_owned()).or_default() += 1;
+        }
+        set.insert(name);
+    };
+
+    // Scripts.
+    let (mut messages, mut takes) = (0, 0);
+    for (file, script) in &scripts {
+        for n in script.walk() {
+            if let Some(ResourceView::Message(m)) = n.resource_view() {
+                messages += 1;
+                for v in [m.voice, m.renamed_voice].into_iter().flatten() {
+                    if !v.is_empty() {
+                        need(&mut voice, &voices, format!("{v}.OGG"), file);
+                        takes += 1;
+                    }
+                }
+            }
+            if let Node::Function { name, args } = n
+                && let Some(member) = sound_member(name, args)
+            {
+                need(&mut sound, &sounds, member, file);
+            }
+        }
+    }
+    let mut computed = BTreeSet::new();
+    for call in picture_calls(&scripts) {
+        match &call.suffixes {
+            Some(suffixes) => {
+                for &s in suffixes {
+                    let member = format!("{}{}.{}", call.stem, picture_suffix(s), call.extension);
+                    need(&mut graphic, &graphics, member, call.file);
+                }
+            }
+            // A suffix computed at run time: any member of that stem.
+            None => {
+                computed.insert((call.stem.to_uppercase(), call.extension));
+            }
+        }
+    }
+    for (stem, extension) in &computed {
+        let (folder, base) = stem
+            .rsplit_once('/')
+            .map_or(("", stem.as_str()), |(d, b)| (d, b));
+        let matches: Vec<&String> = graphics
+            .iter()
+            .filter(|m| {
+                let (d, f) = m.rsplit_once('/').unwrap_or(("", m));
+                d == folder && f.starts_with(base) && f.ends_with(&format!(".{extension}"))
+            })
+            .collect();
+        assert!(!matches.is_empty(), "{stem}*.{extension}: nothing matches");
+        graphic.extend(matches.into_iter().cloned());
+    }
+    // `SummerRadish.sdll`.
+    for m in &MAPS {
+        for path in [m.picture, m.click_map, m.chips] {
+            need(&mut graphic, &graphics, path.into(), "SummerRadish.sdll");
+        }
+    }
+    // The uniform screen of `UNISELECT` names its pictures in code.
+    let uniform = [
+        "UNIFORM/UNICHOICE.CGD",
+        "UNIFORM/UNICHOICE.CMAP",
+        "UNIFORM/UNICHOICE.TEXB",
+        "UNIFORM/KAKUNIN.CMAP",
+        "UNIFORM/KAKUNIN.TEXB",
+        "UNIFORM/KAKUNIN_A.CGD",
+        "UNIFORM/KAKUNIN_B.CGD",
+        "UNIFORM/KAKUNIN_C.CGD",
+    ];
+    for path in BYTE_PICTURES
+        .iter()
+        .chain(&["MAP/FACE.TEXB"])
+        .chain(&uniform)
+    {
+        need(&mut graphic, &graphics, (*path).into(), "SummerRadish.sdll");
+    }
+
+    // INIs: every path of GRAPHIC.cmp.
+    let mut ini_paths = 0;
+    for (file, profile) in &inis {
+        for section in profile.sections() {
+            for (_, value) in &section.entries {
+                if let Some(path) = value.strip_prefix("GRAPHIC/") {
+                    need(&mut graphic, &graphics, path.into(), file);
+                    ini_paths += 1;
+                }
+            }
+        }
+    }
+    // CG mode: each value of MODEnnn, with and without `_H` when
+    // FIXFLAGnnn names a variable.
+    let cg = &inis["CGMODE.INI"];
+    let mut cg_pictures = BTreeSet::new();
+    for g in 0..cg.int("TOTAL", "CGMAX", 0) {
+        let section = format!("GRAPHIC{g:03}");
+        for i in 0..cg.int(&section, "COUNT", 0) {
+            let base = cg.get(&section, &format!("CG{i:03}")).unwrap();
+            let modes: Vec<i32> = cg
+                .get(&section, &format!("MODE{i:03}"))
+                .map_or(vec![0], |m| {
+                    m.split(',').map(|v| v.trim().parse().unwrap()).collect()
+                });
+            let hair: &[i32] = match cg.get(&section, &format!("FIXFLAG{i:03}")) {
+                Some(_) => &[0, 0x1_0000],
+                None => &[0],
+            };
+            for m in &modes {
+                for h in hair {
+                    let member = format!("{base}{}.CGD", picture_suffix(m | h));
+                    need(&mut graphic, &graphics, member.clone(), "CGMODE.INI");
+                    cg_pictures.insert(member);
+                }
+            }
+        }
+    }
+    // Sound and replay modes play tracks of SOUND/BGM/, with their intros.
+    let sm = &inis["SOUNDMODE.INI"];
+    let rm = &inis["REPLAYMODE.INI"];
+    let tracks: Vec<&str> = (0..sm.int("TOTAL", "SOUNDMAX", 0))
+        .map(|i| sm.get(&format!("SOUND{i:03}"), "NAME").unwrap())
+        .chain(rm.get("TOTAL", "BGMNAME"))
+        .collect();
+    for t in &tracks {
+        need(&mut sound, &sounds, format!("BGM/{t}.OGG"), "mode INI");
+    }
+    let intros: Vec<String> = sound
+        .iter()
+        .map(|s| s.replacen("BGM/", "BGM/INTORO/", 1))
+        .filter(|s| sounds.contains(s))
+        .collect();
+    sound.extend(intros);
+    let mut replays = 0;
+    for i in 0..rm.int("TOTAL", "REPLAYMAX", 0) {
+        let script = rm.get(&format!("REPLAY{i:03}"), "SCRIPT").unwrap();
+        assert!(
+            script_names.contains(&format!("{script}.XML").to_uppercase()),
+            "{script}"
+        );
+        replays += 1;
+    }
+
+    let unused = |have: &std::collections::HashSet<String>, used: &BTreeSet<String>| {
+        let mut u: Vec<String> = have
+            .iter()
+            .filter(|m| !used.contains(*m))
+            .cloned()
+            .collect();
+        u.sort();
+        u
+    };
+    assert_eq!((messages, takes), (11_592, 5_319));
+    assert_eq!(
+        (ini_paths, cg_pictures.len(), tracks.len(), replays),
+        (18, 121, 15, 19)
+    );
+    // Only voices are missing: 93 takes of six scripts have no file in
+    // `VOICE.cmp`.
+    assert_eq!(
+        missing,
+        BTreeMap::from([
+            ("jishitsu2.XML".to_owned(), 15),
+            ("lastday2.XML".to_owned(), 5),
+            ("morning2.XML".to_owned(), 1),
+            ("natuhi.XML".to_owned(), 33),
+            ("natuhi2.XML".to_owned(), 38),
+            ("yhk_evt5.XML".to_owned(), 1),
+        ])
+    );
+
+    // Members nothing names.
+    assert_eq!(
+        unused(&graphics, &graphic),
+        [
+            "BG001_1.BGD",
+            "BG001_2.BGD",
+            "BG008_0.BGD",
+            "BG008_1.BGD",
+            "BG008_2.BGD",
+            "EV_KG4D.CGD",
+            "EV_KG4D_H.CGD",
+            "ST_WKB1B.CHR",
+            "ST_WKB1C.CHR",
+            "ST_WKB1D.CHR",
+            "ST_WKB2B.CHR",
+            "ST_WKB2C.CHR",
+            "ST_WKB2D.CHR",
+            "ST_WKB3B.CHR",
+            "ST_WKB3C.CHR",
+            "ST_WKB3D.CHR",
+            "ST_WKB5B.CHR",
+            "ST_WKB5C.CHR",
+            "ST_WKB5D.CHR",
+            "人物相関図.CGD",
+            "茶.BGD",
+        ]
+    );
+    assert_eq!(
+        unused(&sounds, &sound),
+        [
+            "001B.OGG",
+            "0100.OGG",
+            "169.OGG",
+            "170.OGG",
+            "171.OGG",
+            "172.OGG",
+            "173.OGG",
+            "60.OGG",
+            "LOGO_0016.OGG",
+            "LOGO_0020.OGG",
+            "SYSTEMMSG_0000.OGG",
+            "SYSTEMMSG_0004.OGG",
+            "SYSTEMMSG_0008.OGG",
+            "SYSTEMMSG_0012.OGG",
+            "SYSTEMMSG_0016.OGG",
+            "SYSTEMMSG_0020.OGG",
+            "SYSTEMMSG_0024.OGG",
+        ]
+    );
+    // Voices by the scene, the part of the name before the first `_`: the
+    // warning and system messages and the logo calls are never played.
+    let mut by_scene: BTreeMap<String, usize> = BTreeMap::new();
+    for v in unused(&voices, &voice) {
+        let scene = v.split_once('_').map_or(v.as_str(), |(s, _)| s).to_owned();
+        *by_scene.entry(scene).or_default() += 1;
+    }
+    let by_scene: Vec<(&str, usize)> = by_scene.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    assert_eq!(
+        by_scene,
+        [
+            ("JISHITSU", 1),
+            ("JISHUTSU2", 16),
+            ("LASTDAY", 10),
+            ("LOGO", 9),
+            ("MORNING", 7),
+            ("NATUHI", 1),
+            ("PRORO2", 12),
+            ("RINARIO", 1),
+            ("SYSTEMMSG", 7),
+            ("TOMARU", 2),
+            ("WARNING", 25),
+            ("YOHKO3", 1),
+        ]
+    );
 }
