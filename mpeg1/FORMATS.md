@@ -118,6 +118,11 @@ own can differ by one from the sum the full algorithm uses (for example
 round(0.785694958 × 8192) = 6436, against 9633 − 3196 = 6437); FFmpeg's
 code is not read here, only its output.
 
+The opening of サマー・ラディッシュ・バケーション！！ Ver1.1
+(`summer_op.mpg`, 129 MB, 3721 pictures at 8 Mbit/s) gives the same
+picture: 631 071 of 1 714 636 800 samples (0.037 %) differ, by at most 2,
+worst frame 76.4 dB.
+
 ## Audio, Layer II (`audio/`) ✅
 
 ### Frame
@@ -171,6 +176,7 @@ checks.
 FFmpeg's `mp2float` decoder gives the same 16 277 760 samples (7065
 frames); the largest difference is 7.6·10⁻⁶ (a quarter of a 16-bit
 step), RMS 2.1·10⁻⁷.
+For `summer_op.mpg`, 10 950 912 samples: at most 7.7·10⁻⁷, RMS 1.3·10⁻⁷.
 
 ## Robustness
 

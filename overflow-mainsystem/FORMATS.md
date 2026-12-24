@@ -744,6 +744,24 @@ FFmpeg decodes all 5 422 without an error.
 and ending themes: the opening `Sound.sdll` plays once before the track
 (see "Sound" under "XML scripts").
 
+### Opening movie (`summer_op.mpg`)
+
+A plain MPEG-1 program stream outside the packs, played by `PLAYMOVIE`
+(see "Pictures and wipes" under "XML scripts"). The `mpeg1` crate reads it
+unchanged:
+
+| Stream | Content |
+|---|---|
+| `0xE0` video | 640×480, 29.97 fps, 3 721 pictures (219 I, 1 045 P, 2 457 B) in 219 groups, 124.2 s, 8 Mbit/s |
+| `0xC0` audio | MPEG-1 Layer II, 44 100 Hz stereo, 192 kbit/s |
+| `0xBE` | padding (111 packets) |
+
+63 107 packs, mux rate 1 039 200 bytes/s. Compared with FFmpeg 9.1
+(`-idct int`): 631 071 of 1 714 636 800 picture samples (0.037 %) differ,
+by at most 2, worst frame 76.4 dB; the 10 950 912 sound samples differ by
+at most 7.7·10⁻⁷. Same profile and same IDCT rounding notes as the movie
+in `mpeg1/FORMATS.md`.
+
 ### XML scripts
 
 `SCRIPT.cmp` holds 167 `.xml` members: UTF-8 XML read by `SCRIPT.mod`

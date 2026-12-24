@@ -1038,3 +1038,30 @@ fn summer_radish_saves_parse_and_rebuild() {
     assert_eq!(globals, 1);
     assert!(locals > 0);
 }
+
+/// `summer_op.mpg`, the movie `PLAYMOVIE` plays from the game folder: a
+/// plain MPEG-1 program stream that the `mpeg1` crate reads. Only the
+/// headers are checked here; `mpeg1`'s reference test compares every
+/// frame and sample with another decoder.
+#[test]
+fn summer_radish_opening_movie_reads() {
+    let Some(dir) = std::env::var_os("SUMMER_RADISH_GAME_DIR") else {
+        return;
+    };
+    let data = fs::read(PathBuf::from(dir).join("summer_op.mpg")).unwrap();
+    let streams = mpeg1::ps::elementary_streams(&data).unwrap();
+    // Padding packets (0xBE) are left out.
+    assert_eq!(streams.keys().copied().collect::<Vec<_>>(), [0xC0, 0xE0]);
+
+    let v = mpeg1::video::summary(&streams[&0xE0]);
+    let seq = v.sequence.as_ref().unwrap();
+    assert_eq!((seq.width, seq.height, seq.frame_rate_code), (640, 480, 4));
+    assert_eq!(v.pictures.len(), 3721);
+    assert_eq!(v.gops, 219);
+    assert_eq!(v.count(mpeg1::PictureType::I), 219);
+
+    let audio = &streams[&0xC0];
+    let h = mpeg1::AudioHeader::parse(audio[..4].try_into().unwrap()).unwrap();
+    assert_eq!((h.layer, h.sample_rate, h.bit_rate), (2, 44_100, 192_000));
+    assert_eq!(h.channels(), 2);
+}

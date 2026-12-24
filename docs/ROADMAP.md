@@ -80,7 +80,9 @@ when a step is done.
 - [x] Text export for translation (PO): 11 592 messages and 335 choices; `ms text export|check` read `.scr` or `.xml`
 - [x] Profiles: UTF-16 INI members, `ENGINE.INI` (`StackWorkFile1.0`, pack LZ), `SMRADISH.INI` (engine writer), all back byte for byte
 - [x] Saves: `GLOBAL.DAT` (globals, GSCRIPT flags per file), `LOCALnnnn.DAT` (recorded steps, checkpoints with locals), all back byte for byte; `ms save`
-- [ ] Opening movie (`summer_op.mpg`), screens and extras
+- [x] Opening movie (`summer_op.mpg`): reads with `mpeg1` unchanged, compared with FFmpeg
+- [ ] Screens: save/load, selection, config and popup menu modules
+- [ ] Census of referenced vs present assets
 - [ ] Fuzz targets
 - [ ] VNRevival backend
 

@@ -12,5 +12,8 @@ repository.workspace = true
 thiserror.workspace = true
 vntools-po.workspace = true
 
+[dev-dependencies]
+mpeg1.workspace = true
+
 [lints]
 workspace = true
