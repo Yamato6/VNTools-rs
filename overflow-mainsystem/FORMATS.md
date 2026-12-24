@@ -741,8 +741,8 @@ FFmpeg decodes all 5 422 without an error.
 | `VOICE` | 5 228 / 8 | 1 / 2 | 44 100 |
 
 `BGM/INTORO/` holds a file named like each track of `BGM/` but the opening
-and ending themes: by its name, the opening played before the track loops
-(inferred; how the engine chains them belongs to the scripts).
+and ending themes: the opening `Sound.sdll` plays once before the track
+(see "Sound" under "XML scripts").
 
 ### XML scripts
 
@@ -958,9 +958,59 @@ to every handler (not a script argument) is `0x8000` or more; what it is
 was not traced in `SCRIPT.mod`. `WIPE` also does nothing while the engine's
 flag at `+0x118` is set.
 
-The other 18 functions called by the scripts are registered by
-`Sound.sdll` (`PLAYSE`, `PLAYBGM`, `STOPBGM`, `FADEOUTBGM`, `WAITSE`,
-`STOPSE`), `SummerRadish.sdll` (`BYTEVIEW`, `TOPLADY`, `MAPSELECT`,
+#### Sound
+
+`Sound.sdll` (SHA-256 `8a431807…ed0692f6`) registers `PLAYBGM`,
+`FADEOUTBGM`, `STOPBGM`, `PLAYSE`, `STOPSE`, `WAITSE`, `PLAYVOICE`,
+`STOPVOICE` and `WAITVOICE` (`RegisterSoundFunctions` `0x10004ac0`); the
+scripts never call the voice ones (message voices go through `MESSAGE`).
+Arguments are read as in `Graphic.sdll`.
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `PLAYBGM` (`0x100041f0`) | `STR` name, `INT` loop [1] | music `name`; nothing if it is already playing |
+| `FADEOUTBGM` (`0x10004360`) | `STR` unless [""], `INT` speed [0] | fades the music out, unless it is `unless` |
+| `STOPBGM` (`0x100044e0`) | none | stops the music at once (`Bgm_Stop` `0x10002580`) |
+| `PLAYSE` (`0x100044f0`) | `STR` name, `INT` [0] | sound effect `SOUND/<name>.ogg` (`Se_SetName` `0x10002e10`, `Se_Start` `0x10002ed0`) |
+| `STOPSE` (`0x10004680`) | none | stops the sound effect (`Se_Stop` `0x100031d0`) |
+| `WAITSE` (`0x10004690`) | `INT` timeout [-1], `INT` flags [0] | waits for the end of the sound effect, then stops it |
+
+Music has two channels that take turns (`+0x48` picks one, 0x38 bytes
+each). `PLAYBGM` (`Bgm_Prepare` `0x10001f50`) compares `name` with the
+playing track without regard to case: the same name changes nothing; another
+one fades the playing track out at speed 1 and moves to the other channel.
+An empty name only does that. `Bgm_Start` (`0x10002120`) opens
+`SOUND/BGM/INTORO/<name>.ogg`, if there is one, ahead of
+`SOUND/BGM/<name>.ogg`: the intro plays once, then the track (looped unless
+`loop` is 0). The scripts call `PLAYBGM` 439 times; all names are members,
+and 438 have an intro: the one without is `ENDING`'s `エンディング`, the
+only call with `loop` 0.
+
+`FADEOUTBGM` (`Bgm_FadeOutUnless` `0x100025e0`) fades over
+`xml_script::BGM_FADE_MS[speed]` (1 000, 500, 2 000 ms; 3 and above count
+as 0) scaled by (1000 − s) / 500, `s` a speed the host reports (as for
+`WIPE`). 26 calls have no argument; one passes `03神楽のテーマ`, so the
+music fades unless that track is playing.
+
+`PLAYSE` plays one effect at a time: a new one stops the playing one
+(inferred from `Se_SetName`). Its
+second `INT` does not reach the player (`Se_SetName` takes it and never
+reads it); it matters only when the handler's mode is `0x8000` or more (see
+below). The scripts call `PLAYSE` 480 times with names only, all members of
+`SOUND.cmp`.
+
+`WAITSE` returns when the effect ends, after `timeout` ms if it is not
+negative, or when one of two host checks (input, inferred) fires, unless bit
+0 of `flags` is set. The scripts call it 5 times with no argument.
+
+With mode `0x8000` or more, `PLAYBGM` sets the track up without starting
+it, `FADEOUTBGM` stops the music at once, `PLAYSE` only records the name
+when its second `INT` is not 0, and `WAITSE` does not wait.
+
+#### Functions not documented yet
+
+The other 12 functions called by the scripts are registered by
+`SummerRadish.sdll` (`BYTEVIEW`, `TOPLADY`, `MAPSELECT`,
 `UNISELECT`), `Engine.sdll` (`WAITTIME`, `SETQUITCODE`), `NameEntry.sdll`
 (`NAMEENTRY`, `SETDEFAULTNAME`), `EasyTitle.sdll` (`EASYTITLE`) and
 `EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`, `EASYREPLAYMODE`) (by

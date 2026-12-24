@@ -92,10 +92,34 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x100097b0L, "RegisterScriptFunction"},
     };
 
+    // module\Sound.sdll: music with intros, sound effects, voices.
+    private static final Object[][] SOUND_SDLL = {
+        {0x10001f50L, "Bgm_Prepare"},
+        {0x10002120L, "Bgm_Start"},
+        {0x10002580L, "Bgm_Stop"},
+        {0x100025e0L, "Bgm_FadeOutUnless"},
+        {0x10002e10L, "Se_SetName"},
+        {0x10002ed0L, "Se_Start"},
+        {0x100031d0L, "Se_Stop"},
+        {0x10003230L, "Se_IsPlaying"},
+        {0x100041f0L, "Fn_PLAYBGM"},
+        {0x10004360L, "Fn_FADEOUTBGM"},
+        {0x100044e0L, "Fn_STOPBGM"},
+        {0x100044f0L, "Fn_PLAYSE"},
+        {0x10004680L, "Fn_STOPSE"},
+        {0x10004690L, "Fn_WAITSE"},
+        {0x10004810L, "Fn_PLAYVOICE"},
+        {0x10004930L, "Fn_STOPVOICE"},
+        {0x10004950L, "Fn_WAITVOICE"},
+        {0x10004ac0L, "RegisterSoundFunctions"},
+        {0x100059b0L, "RegisterScriptFunction"},
+    };
+
     private static final Map<String, Object[][]> MODULES = Map.of(
         "3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD,
         "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL,
-        "70d8c5774b64824075973dc19789a25b76b303e48d471f7c60d27600232d2aa8", GRAPHIC_SDLL);
+        "70d8c5774b64824075973dc19789a25b76b303e48d471f7c60d27600232d2aa8", GRAPHIC_SDLL,
+        "8a4318079de272ee1e93663fec5e5d3ddf2664ecd431b58388bff04ded0692f6", SOUND_SDLL);
 
     private int created, renamed, kept, missing;
     private boolean overwrite;

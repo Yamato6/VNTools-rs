@@ -606,7 +606,8 @@ fn summer_radish_scripts_follow_the_engine() {
 /// Every call of a function whose handler has been read fits its signature,
 /// and every picture `Graphic.sdll` is asked for, with a constant suffix or
 /// one taken from a constant assigned to the suffix variable, is a member of
-/// `GRAPHIC.cmp` (FORMATS.md, "Pictures and wipes").
+/// `GRAPHIC.cmp` (FORMATS.md, "Pictures and wipes"); every BGM and sound
+/// effect `Sound.sdll` is asked for is a member of `SOUND.cmp` ("Sound").
 #[test]
 fn summer_radish_function_calls_fit_their_handlers() {
     use std::collections::{BTreeSet, HashSet};
@@ -614,17 +615,24 @@ fn summer_radish_function_calls_fit_their_handlers() {
     use overflow_mainsystem::xml_script::{
         Node, Operator, ValueKind, XmlScript, picture_suffix, signature,
     };
-    let (Some(script_path), Some(graphic_path)) = (pack_path("SCRIPT"), pack_path("GRAPHIC"))
-    else {
+    let (Some(script_path), Some(graphic_path), Some(sound_path)) = (
+        pack_path("SCRIPT"),
+        pack_path("GRAPHIC"),
+        pack_path("SOUND"),
+    ) else {
         eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
         return;
     };
-    let graphic = Pack::open(&graphic_path).unwrap();
-    let members: HashSet<String> = graphic
-        .entries()
-        .iter()
-        .map(|e| e.name.to_uppercase())
-        .collect();
+    let names = |path: PathBuf| -> HashSet<String> {
+        Pack::open(&path)
+            .unwrap()
+            .entries()
+            .iter()
+            .map(|e| e.name.to_uppercase())
+            .collect()
+    };
+    let members = names(graphic_path);
+    let sounds = names(sound_path);
     let mut pack = Pack::open(&script_path).unwrap();
     let scripts: Vec<(String, XmlScript)> = pack
         .entries()
@@ -655,6 +663,8 @@ fn summer_radish_function_calls_fit_their_handlers() {
     let mut calls: BTreeMap<&str, usize> = BTreeMap::new();
     let mut unread = BTreeSet::new();
     let (mut pictures, mut unresolved) = (0, 0);
+    // PLAYBGM calls by whether `SOUND/BGM/INTORO/` holds an intro for them.
+    let mut intros: BTreeMap<bool, usize> = BTreeMap::new();
     for (file, script) in &scripts {
         for n in script.walk() {
             let Node::Function { name, args } = n else {
@@ -666,6 +676,23 @@ fn summer_radish_function_calls_fit_their_handlers() {
             };
             assert!(sig.accepts(args), "{file}: {name} {args:?}");
             *calls.entry(sig.module).or_default() += 1;
+            let sound = match name.as_str() {
+                "PLAYBGM" => args[0].value(ValueKind::Str).map(|s| format!("BGM/{s}")),
+                "FADEOUTBGM" => args
+                    .first()
+                    .map(|a| format!("BGM/{}", a.value(ValueKind::Str).unwrap())),
+                "PLAYSE" => args[0].value(ValueKind::Str).map(str::to_string),
+                _ => None,
+            };
+            if let Some(sound) = sound {
+                let member = format!("{sound}.OGG").to_uppercase();
+                assert!(sounds.contains(&member), "{file}: {name} {member} missing");
+                if name == "PLAYBGM" {
+                    let intro = member.replacen("BGM/", "BGM/INTORO/", 1);
+                    *intros.entry(sounds.contains(&intro)).or_default() += 1;
+                }
+                continue;
+            }
             let folder = match name.as_str() {
                 "LOADBACK" | "LOADEVENT" | "LOADCHAR" => "",
                 "LOADADDCHAR" => "ADDCHAR/",
@@ -702,12 +729,17 @@ fn summer_radish_function_calls_fit_their_handlers() {
     }
     assert_eq!(
         calls,
-        BTreeMap::from([("Graphic.sdll", 5_265), ("Message.sdll", 11_726)])
+        BTreeMap::from([
+            ("Graphic.sdll", 5_265),
+            ("Message.sdll", 11_726),
+            ("Sound.sdll", 963),
+        ])
     );
+    assert_eq!(intros, BTreeMap::from([(false, 1), (true, 438)]));
     // The rest take a suffix computed from a choice (`2 + RESULT`) or set by
     // Config.sdll (`HAIR…`).
     assert_eq!((pictures, unresolved), (2_772, 445));
-    // Not read yet (Sound, SummerRadish, Engine, NameEntry, EasyTitle and
+    // Not read yet (SummerRadish, Engine, NameEntry, EasyTitle and
     // EasyOmakeMode modules).
     assert_eq!(
         unread,
@@ -717,18 +749,12 @@ fn summer_radish_function_calls_fit_their_handlers() {
             "EASYREPLAYMODE",
             "EASYSOUNDMODE",
             "EASYTITLE",
-            "FADEOUTBGM",
             "MAPSELECT",
             "NAMEENTRY",
-            "PLAYBGM",
-            "PLAYSE",
             "SETDEFAULTNAME",
             "SETQUITCODE",
-            "STOPBGM",
-            "STOPSE",
             "TOPLADY",
             "UNISELECT",
-            "WAITSE",
             "WAITTIME",
         ])
     );

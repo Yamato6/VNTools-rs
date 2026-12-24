@@ -521,7 +521,8 @@ use ArgKind::{Int, Str};
 
 /// The functions whose handlers have been read, in registration order per
 /// module. Registered but never called by the scripts, and not listed:
-/// `ADDVOICEANIMECHAR`, `QUAKEX`, `QUAKEY`, `SCROLLCG`, `SCROLLBG`.
+/// `ADDVOICEANIMECHAR`, `QUAKEX`, `QUAKEY`, `SCROLLCG`, `SCROLLBG`,
+/// `PLAYVOICE`, `STOPVOICE`, `WAITVOICE`.
 pub const SIGNATURES: &[Signature] = &[
     sig("MESSWINDOW", "Message.sdll", &[opt("show", Int)]),
     sig("MESSAGE", "Message.sdll", &[]),
@@ -571,7 +572,34 @@ pub const SIGNATURES: &[Signature] = &[
     ),
     sig("ERASECHAR", "Graphic.sdll", &[opt("slot", Int)]),
     sig("PLAYMOVIE", "Graphic.sdll", &[req("file", Str)]),
+    sig(
+        "PLAYBGM",
+        "Sound.sdll",
+        &[req("name", Str), opt("loop", Int)],
+    ),
+    sig(
+        "FADEOUTBGM",
+        "Sound.sdll",
+        &[opt("unless", Str), opt("speed", Int)],
+    ),
+    sig("STOPBGM", "Sound.sdll", &[]),
+    sig(
+        "PLAYSE",
+        "Sound.sdll",
+        &[req("name", Str), opt("arg1", Int)],
+    ),
+    sig("STOPSE", "Sound.sdll", &[]),
+    sig(
+        "WAITSE",
+        "Sound.sdll",
+        &[opt("timeout", Int), opt("flags", Int)],
+    ),
 ];
+
+/// Base length in milliseconds of a `FADEOUTBGM` fade, by its `speed`
+/// argument (3 and above count as 0). `Sound.sdll` scales it by
+/// `(1000 - s) / 500`, `s` being a speed the host reports.
+pub const BGM_FADE_MS: [u32; 3] = [1000, 500, 2000];
 
 /// The signature of an engine function, if its handler has been read.
 pub fn signature(name: &str) -> Option<&'static Signature> {
