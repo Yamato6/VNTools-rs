@@ -69,7 +69,8 @@ when a step is done.
 - [x] Pictures and sound: every `GRAPHIC.cmp` member decodes with the 妹でいこう！ decoders (`ADDCHAR/` mouth patches, 10 button maps); all 5 422 Ogg are whole Vorbis files at 44.1 kHz; `extract -c` keeps the extension when names collide
 - [x] XML scripts: parser and writer, all 167 scripts back byte for byte
 - [x] XML scripts: meaning of the elements, messages and choices (SCRIPT.mod, Message.sdll)
-- [ ] XML scripts: arguments of the other 25 functions (Graphic, Sound, SummerRadish, Engine, NameEntry, Easy* modules)
+- [x] XML scripts: Graphic.sdll functions (pictures, suffixes, character positions, wipes)
+- [ ] XML scripts: arguments of the other 18 functions (Sound, SummerRadish, Engine, NameEntry, Easy* modules)
 - [ ] XML scripts: listing in the CLI
 - [ ] Text export for translation (PO)
 - [ ] INI members, `ENGINE.INI`, saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`, `SMRADISH.INI`)

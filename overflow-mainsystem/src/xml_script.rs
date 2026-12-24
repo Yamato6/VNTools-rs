@@ -459,6 +459,182 @@ impl<'a> Target<'a> {
     }
 }
 
+/// What a function argument must evaluate to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgKind {
+    Int,
+    Str,
+    /// A variable the function writes (`SELECT`'s result).
+    Variable,
+    /// Any value or expression (`SELECT`'s enabling conditions).
+    Any,
+}
+
+/// One parameter of an engine function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Param {
+    pub name: &'static str,
+    pub kind: ArgKind,
+    /// A missing argument takes the handler's default.
+    pub optional: bool,
+}
+
+/// The parameters an engine function reads from its argument list, as its
+/// handler in the module that registers it reads them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Signature {
+    pub name: &'static str,
+    /// Module file in `module\` that registers it.
+    pub module: &'static str,
+    pub params: &'static [Param],
+    /// Read for every argument after `params` (`SELECT`'s one condition per
+    /// choice).
+    pub rest: Option<Param>,
+}
+
+const fn req(name: &'static str, kind: ArgKind) -> Param {
+    Param {
+        name,
+        kind,
+        optional: false,
+    }
+}
+
+const fn opt(name: &'static str, kind: ArgKind) -> Param {
+    Param {
+        name,
+        kind,
+        optional: true,
+    }
+}
+
+const fn sig(name: &'static str, module: &'static str, params: &'static [Param]) -> Signature {
+    Signature {
+        name,
+        module,
+        params,
+        rest: None,
+    }
+}
+
+use ArgKind::{Int, Str};
+
+/// The functions whose handlers have been read, in registration order per
+/// module. Registered but never called by the scripts, and not listed:
+/// `ADDVOICEANIMECHAR`, `QUAKEX`, `QUAKEY`, `SCROLLCG`, `SCROLLBG`.
+pub const SIGNATURES: &[Signature] = &[
+    sig("MESSWINDOW", "Message.sdll", &[opt("show", Int)]),
+    sig("MESSAGE", "Message.sdll", &[]),
+    Signature {
+        name: "SELECT",
+        module: "Message.sdll",
+        params: &[req("result", ArgKind::Variable)],
+        rest: Some(req("enabled", ArgKind::Any)),
+    },
+    sig("WIPE", "Graphic.sdll", &[opt("kind", Int)]),
+    sig(
+        "LOADEVENT",
+        "Graphic.sdll",
+        &[
+            req("name", Str),
+            opt("suffix", Int),
+            opt("arg2", Int),
+            opt("arg3", Int),
+        ],
+    ),
+    sig(
+        "LOADBACK",
+        "Graphic.sdll",
+        &[
+            req("name", Str),
+            opt("suffix", Int),
+            opt("arg2", Int),
+            opt("arg3", Int),
+        ],
+    ),
+    sig(
+        "LOADCHAR",
+        "Graphic.sdll",
+        &[
+            req("name", Str),
+            opt("suffix", Int),
+            opt("slot", Int),
+            opt("position", Int),
+            opt("arg4", Int),
+            opt("arg5", Int),
+        ],
+    ),
+    sig(
+        "LOADADDCHAR",
+        "Graphic.sdll",
+        &[req("name", Str), opt("suffix", Int), opt("slot", Int)],
+    ),
+    sig("ERASECHAR", "Graphic.sdll", &[opt("slot", Int)]),
+    sig("PLAYMOVIE", "Graphic.sdll", &[req("file", Str)]),
+];
+
+/// The signature of an engine function, if its handler has been read.
+pub fn signature(name: &str) -> Option<&'static Signature> {
+    SIGNATURES.iter().find(|s| s.name == name)
+}
+
+impl Signature {
+    /// Whether `args` fit: no required argument missing, none too many, and
+    /// every constant of the kind the handler reads. Variables and
+    /// expressions fit any value parameter (their kind is only known when
+    /// the script runs).
+    pub fn accepts(&self, args: &[Node]) -> bool {
+        let required = self.params.iter().filter(|p| !p.optional).count();
+        if args.len() < required || (self.rest.is_none() && args.len() > self.params.len()) {
+            return false;
+        }
+        args.iter().enumerate().all(|(i, arg)| {
+            let param = self.params.get(i).or(self.rest.as_ref());
+            param.is_some_and(|p| arg_fits(p.kind, arg))
+        })
+    }
+}
+
+fn arg_fits(kind: ArgKind, arg: &Node) -> bool {
+    use ValueKind as V;
+    match arg {
+        Node::Value { kind: k, .. } => match (kind, k) {
+            (_, V::Global | V::Local | V::GScript | V::LScript) => true,
+            (ArgKind::Variable, _) => false,
+            (ArgKind::Any, _) | (Int, V::Int) | (Str, V::Str) => true,
+            _ => false,
+        },
+        Node::Operator { .. } => kind != ArgKind::Variable,
+        _ => false,
+    }
+}
+
+/// `LOADCHAR` `position` flag: the position in the low 16 bits applies
+/// only when another character is on screen; alone, the character stands at
+/// position 0.
+pub const POSITION_UNLESS_ALONE: i32 = 0x4000_0000;
+
+/// The text `Graphic.sdll` appends to a picture name for a `suffix`
+/// argument (`Graphic_PictureSuffix` `0x10001420`): bits 12 to 14 give a
+/// digit count `n`; with `n` > 0 the low 12 bits are written as a decimal
+/// of `n` digits, with `n` = 0 as the letter `A` + value − 1 (nothing for
+/// 0). Bit 16 then appends `_H`. Picture names are not case sensitive.
+pub fn picture_suffix(value: i32) -> String {
+    let digits = ((value >> 12) & 7) as usize;
+    let n = value & 0xfff;
+    let mut s = if digits > 0 {
+        format!("{n:0digits$}")
+    } else if n > 0 {
+        char::from_u32(0x40 + n as u32).map_or_else(String::new, String::from)
+    } else {
+        String::new()
+    };
+    if value & 0x1_0000 != 0 {
+        s.push_str("_H");
+    }
+    s
+}
+
 fn misplaced(parent: &str, child: &Element) -> XmlScriptError {
     XmlScriptError::Misplaced {
         parent: parent.into(),
@@ -1159,5 +1335,48 @@ mod tests {
             parse("<SCRIPT a=\"&bad;\"/>"),
             XmlScriptError::Syntax(..)
         ));
+    }
+
+    fn value(kind: ValueKind, text: &str) -> Node {
+        Node::Value {
+            kind,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn signatures_check_arguments() {
+        let load_char = signature("LOADCHAR").unwrap();
+        let name = value(ValueKind::Str, "ST_MAI1a");
+        let int = value(ValueKind::Int, "5");
+        let local = value(ValueKind::Local, "制服番号");
+        assert!(load_char.accepts(&[name.clone(), local.clone(), int.clone()]));
+        assert!(!load_char.accepts(&[]));
+        assert!(!load_char.accepts(std::slice::from_ref(&int)));
+        assert!(!load_char.accepts(&[name.clone(), name.clone()]));
+        assert!(!load_char.accepts(&vec![name.clone(); 7]));
+
+        let select = signature("SELECT").unwrap();
+        let cond = Node::Operator {
+            op: Operator::Eq,
+            args: vec![local.clone(), int.clone()],
+        };
+        assert!(select.accepts(&[local.clone(), value(ValueKind::Bool, "TRUE"), cond.clone()]));
+        assert!(!select.accepts(&[cond, local]));
+        assert!(signature("MESSAGE").unwrap().accepts(&[]));
+        assert!(!signature("MESSAGE").unwrap().accepts(&[int]));
+        assert!(signature("QUAKEX").is_none());
+    }
+
+    #[test]
+    fn picture_suffixes() {
+        assert_eq!(picture_suffix(0), "");
+        assert_eq!(picture_suffix(2), "B");
+        assert_eq!(picture_suffix(24), "X");
+        assert_eq!(picture_suffix(0x1000), "0");
+        assert_eq!(picture_suffix(0x1002), "2");
+        assert_eq!(picture_suffix(0x3007), "007");
+        assert_eq!(picture_suffix(0x1_0000), "_H");
+        assert_eq!(picture_suffix(0x1_0000 + 25), "Y_H");
     }
 }

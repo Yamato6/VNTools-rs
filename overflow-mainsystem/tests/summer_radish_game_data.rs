@@ -602,3 +602,134 @@ fn summer_radish_scripts_follow_the_engine() {
     );
     assert_eq!((literal, whole_file, dynamic), (778, 16, 32));
 }
+
+/// Every call of a function whose handler has been read fits its signature,
+/// and every picture `Graphic.sdll` is asked for, with a constant suffix or
+/// one taken from a constant assigned to the suffix variable, is a member of
+/// `GRAPHIC.cmp` (FORMATS.md, "Pictures and wipes").
+#[test]
+fn summer_radish_function_calls_fit_their_handlers() {
+    use std::collections::{BTreeSet, HashSet};
+
+    use overflow_mainsystem::xml_script::{
+        Node, Operator, ValueKind, XmlScript, picture_suffix, signature,
+    };
+    let (Some(script_path), Some(graphic_path)) = (pack_path("SCRIPT"), pack_path("GRAPHIC"))
+    else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let graphic = Pack::open(&graphic_path).unwrap();
+    let members: HashSet<String> = graphic
+        .entries()
+        .iter()
+        .map(|e| e.name.to_uppercase())
+        .collect();
+    let mut pack = Pack::open(&script_path).unwrap();
+    let scripts: Vec<(String, XmlScript)> = pack
+        .entries()
+        .to_vec()
+        .into_iter()
+        .map(|e| {
+            let data = pack.read(&e).unwrap();
+            (e.name, XmlScript::parse(&data).unwrap())
+        })
+        .collect();
+
+    // Constants assigned to variables anywhere, for suffix arguments.
+    let mut assigned: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
+    for (_, script) in &scripts {
+        for n in script.walk() {
+            if let Node::Operator {
+                op: Operator::Assign,
+                args,
+            } = n
+                && let [Node::Value { text: var, .. }, value] = args.as_slice()
+                && let Some(v) = value.value(ValueKind::Int)
+            {
+                assigned.entry(var).or_default().insert(v.parse().unwrap());
+            }
+        }
+    }
+
+    let mut calls: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut unread = BTreeSet::new();
+    let (mut pictures, mut unresolved) = (0, 0);
+    for (file, script) in &scripts {
+        for n in script.walk() {
+            let Node::Function { name, args } = n else {
+                continue;
+            };
+            let Some(sig) = signature(name) else {
+                unread.insert(name.as_str());
+                continue;
+            };
+            assert!(sig.accepts(args), "{file}: {name} {args:?}");
+            *calls.entry(sig.module).or_default() += 1;
+            let folder = match name.as_str() {
+                "LOADBACK" | "LOADEVENT" | "LOADCHAR" => "",
+                "LOADADDCHAR" => "ADDCHAR/",
+                _ => continue,
+            };
+            let extension = match name.as_str() {
+                "LOADBACK" => "BGD",
+                "LOADEVENT" => "CGD",
+                _ => "CHR",
+            };
+            let base = args[0].value(ValueKind::Str).unwrap();
+            let suffixes: Vec<i32> = match args.get(1) {
+                None => vec![0],
+                Some(Node::Value { kind, text }) if *kind == ValueKind::Int => {
+                    vec![text.parse().unwrap()]
+                }
+                Some(Node::Value { text, .. }) if assigned.contains_key(text.as_str()) => {
+                    assigned[text.as_str()].iter().copied().collect()
+                }
+                Some(_) => {
+                    unresolved += 1;
+                    continue;
+                }
+            };
+            for s in suffixes {
+                let member = format!("{folder}{base}{}.{extension}", picture_suffix(s));
+                assert!(
+                    members.contains(&member.to_uppercase()),
+                    "{file}: {name} {member} missing"
+                );
+                pictures += 1;
+            }
+        }
+    }
+    assert_eq!(
+        calls,
+        BTreeMap::from([("Graphic.sdll", 5_265), ("Message.sdll", 11_726)])
+    );
+    // The rest take a suffix computed from a choice (`2 + RESULT`) or set by
+    // Config.sdll (`HAIR…`).
+    assert_eq!((pictures, unresolved), (2_772, 445));
+    // Not read yet (Sound, SummerRadish, Engine, NameEntry, EasyTitle and
+    // EasyOmakeMode modules).
+    assert_eq!(
+        unread,
+        BTreeSet::from([
+            "BYTEVIEW",
+            "EASYCGMODE",
+            "EASYREPLAYMODE",
+            "EASYSOUNDMODE",
+            "EASYTITLE",
+            "FADEOUTBGM",
+            "MAPSELECT",
+            "NAMEENTRY",
+            "PLAYBGM",
+            "PLAYSE",
+            "SETDEFAULTNAME",
+            "SETQUITCODE",
+            "STOPBGM",
+            "STOPSE",
+            "TOPLADY",
+            "UNISELECT",
+            "WAITSE",
+            "WAITTIME",
+        ])
+    );
+}

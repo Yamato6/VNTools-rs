@@ -66,9 +66,36 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x1000cca0L, "Resource_GetValue"},
     };
 
+    // module\Graphic.sdll: background, event picture, characters, wipes.
+    private static final Object[][] GRAPHIC_SDLL = {
+        {0x10001420L, "Graphic_PictureSuffix"},
+        {0x10001cc0L, "Graphic_LayoutChars"},
+        {0x100035f0L, "Graphic_StartWipe"},
+        {0x10003fd0L, "Graphic_EraseChar"},
+        {0x10004aa0L, "GetGraphic"},
+        {0x10004b00L, "Graphic_LoadChar"},
+        {0x10004c40L, "Graphic_LoadAddChar"},
+        {0x10004f40L, "Graphic_LoadEvent"},
+        {0x10004f70L, "Graphic_LoadBack"},
+        {0x10005110L, "Fn_WIPE"},
+        {0x10005250L, "Fn_LOADEVENT"},
+        {0x10005400L, "Fn_LOADBACK"},
+        {0x100055b0L, "Fn_LOADCHAR"},
+        {0x100057e0L, "Fn_LOADADDCHAR"},
+        {0x10005950L, "Fn_ERASECHAR"},
+        {0x100059d0L, "Fn_QUAKEX"},
+        {0x10005cd0L, "Fn_QUAKEY"},
+        {0x10005fd0L, "Fn_SCROLLCG"},
+        {0x10006260L, "Fn_PLAYMOVIE"},
+        {0x10006840L, "Fn_SCROLLBG"},
+        {0x10006d00L, "RegisterGraphicFunctions"},
+        {0x100097b0L, "RegisterScriptFunction"},
+    };
+
     private static final Map<String, Object[][]> MODULES = Map.of(
         "3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD,
-        "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL);
+        "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL,
+        "70d8c5774b64824075973dc19789a25b76b303e48d471f7c60d27600232d2aa8", GRAPHIC_SDLL);
 
     private int created, renamed, kept, missing;
     private boolean overwrite;

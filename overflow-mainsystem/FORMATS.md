@@ -884,8 +884,81 @@ as many enabling arguments (`BOOL TRUE`, or an `OPERATOR` in 12).
 `MESSWINDOW` (`Fn_MESSWINDOW` `0x1000ac70`) shows the message window when its
 `INT` argument is not 0, and hides it when it is 0 or missing.
 
-The other 25 functions are registered by `Graphic.sdll` (`LOADCHAR`,
-`LOADBACK`, `LOADEVENT`, `LOADADDCHAR`, `ERASECHAR`, `WIPE`, `PLAYMOVIE`),
+#### Pictures and wipes
+
+`Graphic.sdll` (SHA-256 `70d8c577…232d2aa8`) registers `WIPE`, `LOADEVENT`,
+`LOADBACK`, `LOADCHAR`, `LOADADDCHAR`, `ERASECHAR`, `QUAKEX`, `QUAKEY`,
+`SCROLLCG`, `SCROLLBG` and `PLAYMOVIE` (`RegisterGraphicFunctions`
+`0x10006d00`); the scripts never call the quake and scroll ones. A handler
+reads argument `i` through the list's method `+0x1c`, an integer through
+the value's `+0x84` and a string (up to 1 024 characters) through `+0x8c`;
+a missing argument keeps the default below. `xml_script::SIGNATURES` lists
+the parameters.
+
+Picture names are built from a base and an optional `suffix` integer
+(`Graphic_PictureSuffix` `0x10001420`, `xml_script::picture_suffix`):
+
+- bits 12 to 14 give a digit count `n`. With `n` > 0 the low 12 bits are
+  written as a decimal number of `n` digits (`時間` is 4096 to 4098 for
+  morning, day and evening: `BG013_` + `0`, `1`, `2`).
+- with `n` = 0 the low 12 bits `v` give the letter `A` + `v` − 1, and 0 gives
+  nothing (`制服番号` = 2 + the choice: `ST_MAI1` + `B`, `C`, `D`; `EV制服` =
+  24 + the choice: `X`, `Y`, `Z`).
+- bit 16 appends `_H`. The globals `HAIR<name>` passed to `LOADEVENT` are
+  set by `Config.sdll` (its string `HAIR%s`), so the `_h` variants of event
+  pictures follow a per-character option (inferred).
+
+Names are matched without regard to case: backgrounds are `<name>.BGD`,
+event pictures `<name>.CGD`, characters `<name>.CHR` at the top of
+`GRAPHIC.cmp`, added pictures `ADDCHAR/<name>.CHR` (from the members; the
+loader is not traced). Every name the scripts build from constants is a
+member (2 772); the 445 others depend on a choice or on `HAIR…`, and all
+their possible values are members too.
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `LOADBACK` (`0x10005400`) | `STR` name, `INT` suffix, `INT`, `INT` | background; removes the event picture (`Graphic_LoadBack` `0x10004f70`) |
+| `LOADEVENT` (`0x10005250`) | same | event picture; removes the background (`Graphic_LoadEvent` `0x10004f40`) |
+| `LOADCHAR` (`0x100055b0`) | `STR` name, `INT` suffix, `INT` slot [-1], `INT` position [-1], `INT`, `INT` | character in `slot`, replacing the one already there (`Graphic_LoadChar` `0x10004b00`) |
+| `LOADADDCHAR` (`0x100057e0`) | `STR` name, `INT` suffix, `INT` slot [-1] | picture kept in a second list under `slot`, replacing the one already there (`Graphic_LoadAddChar` `0x10004c40`) |
+| `ERASECHAR` (`0x10005950`) | `INT` slot [-1] | removes the character and the added picture of `slot` (`Graphic_EraseChar` `0x10003fd0`) |
+| `WIPE` (`0x10005110`) | `INT` kind [0] | shows the changes made since the last wipe, then waits for the end of the transition |
+| `PLAYMOVIE` (`0x10006260`) | `STR` file | plays a movie; nothing for an empty name (called once, with `summer_op.mpg`, which sits in the game folder) |
+
+The two trailing `INT`s of `LOADBACK`, `LOADEVENT` and `LOADCHAR` are kept
+with the picture (default 0) and never given by the scripts; what they do is
+not traced. The scripts use slots 2 to 8 and 14; `LOADADDCHAR` always uses
+slot 4.
+
+`position` (`Graphic_LayoutChars` `0x10001cc0`): a number `p` puts the
+character at screen position `p`. `0x40000000 | p`
+(`xml_script::POSITION_UNLESS_ALONE`) does the same unless the character is
+alone on screen, where it takes position 0. A negative position keeps the
+place the character had, position 0 when alone, and gives way to a
+character placed by number. The scripts use 0, 1, 2 and `0x40000001`,
+`0x40000002`.
+
+`WIPE` kinds (`Graphic_StartWipe` `0x100035f0`). Durations are scaled by
+(1000 − s) / 500, `s` being a setting that is, by its default, the wipe
+speed (`CONFIG.INI` `WipeSpeed` = 500, so as listed; inferred):
+
+| Kind | Transition | Uses |
+|---|---|--:|
+| 0 | none (also every kind below `0x8000` while another setting is 1000: wipes turned off, inferred) | 2 |
+| 1 | cross-fade, 300 ms | 948 |
+| 2 | cross-fade, 1 000 ms | 1 582 |
+| 3 | through white, 1 000 ms | 5 |
+| 4 | through black, 1 000 ms | 4 |
+| 5 | cross-fade, 3 000 ms | 0 |
+| `0x100` to `0x6ff` | mask `ALPMASK<nnnn>.ALP`, `nnnn` = low byte; the high byte picks the mask mode (1, 2, 3), from `0x400` up 3 000 ms instead of 1 000 | 0 |
+| `0x8000` | cross-fade, 4 000 ms, whatever the speed | 8 |
+
+`WIPE` and `PLAYMOVIE` do nothing when the second value `SCRIPT.mod` passes
+to every handler (not a script argument) is `0x8000` or more; what it is
+was not traced in `SCRIPT.mod`. `WIPE` also does nothing while the engine's
+flag at `+0x118` is set.
+
+The other 18 functions called by the scripts are registered by
 `Sound.sdll` (`PLAYSE`, `PLAYBGM`, `STOPBGM`, `FADEOUTBGM`, `WAITSE`,
 `STOPSE`), `SummerRadish.sdll` (`BYTEVIEW`, `TOPLADY`, `MAPSELECT`,
 `UNISELECT`), `Engine.sdll` (`WAITTIME`, `SETQUITCODE`), `NameEntry.sdll`
@@ -893,5 +966,6 @@ The other 25 functions are registered by `Graphic.sdll` (`LOADCHAR`,
 `EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`, `EASYREPLAYMODE`) (by
 where the names are stored). Their arguments are not documented yet.
 
-`tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`)
-checks all of this on the 167 scripts.
+`tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`,
+`summer_radish_function_calls_fit_their_handlers`) checks all of this on the
+167 scripts.
