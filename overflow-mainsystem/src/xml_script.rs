@@ -606,6 +606,11 @@ pub const SIGNATURES: &[Signature] = &[
     sig("SETQUITCODE", "Engine.sdll", &[opt("code", Int)]),
     sig("NAMEENTRY", "NameEntry.sdll", &[]),
     sig("SETDEFAULTNAME", "NameEntry.sdll", &[]),
+    sig(
+        "EASYTITLE",
+        "EasyTitle.sdll",
+        &[req("ini", Str), opt("page", Int)],
+    ),
 ];
 
 /// Base length in milliseconds of a `FADEOUTBGM` fade, by its `speed`

@@ -769,6 +769,7 @@ fn summer_radish_function_calls_fit_their_handlers() {
     assert_eq!(
         calls,
         BTreeMap::from([
+            ("EasyTitle.sdll", 1),
             ("Engine.sdll", 12),
             ("Graphic.sdll", 5_265),
             ("Message.sdll", 11_726),
@@ -781,9 +782,9 @@ fn summer_radish_function_calls_fit_their_handlers() {
     // The rest take a suffix computed from a choice (`2 + RESULT`) or set by
     // Config.sdll (`HAIR…`).
     assert_eq!((pictures, unresolved), (2_772, 445));
-    // Not read yet (EasyTitle and EasyOmakeMode modules).
+    // Not read yet (EasyOmakeMode module).
     assert_eq!(
         unread,
-        BTreeSet::from(["EASYCGMODE", "EASYREPLAYMODE", "EASYSOUNDMODE", "EASYTITLE"])
+        BTreeSet::from(["EASYCGMODE", "EASYREPLAYMODE", "EASYSOUNDMODE"])
     );
 }

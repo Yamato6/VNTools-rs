@@ -1134,12 +1134,64 @@ returns and set the integer `ChangePlayerName`: bit 0 when the family or
 given name differs, bit 1 when either reading does. `Message.sdll` uses bit
 0 for the name plate and bit 1 for the voice (see "Messages and choices").
 
+#### The title menu (`EasyTitle.sdll`)
+
+`EasyTitle.sdll` (SHA-256 `62132bf2…65d55c6907`) registers `EASYTITLE`
+(`InitSystem` `0x10001220`, `Fn_EASYTITLE` `0x100010a0`).
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `EASYTITLE` | `STR` ini, `INT` page [0] | shows the title menu that `ini` describes from page `page`, and stores the name of the chosen button in the `LOCAL` string `RESULT` |
+
+`START` calls it once, in block `TITLEMENU`, with `@INI/EASYTITLE.INI` and
+0, then compares `RESULT` with `START`, `_CG`, `_SOUND` and `_REPLAY` and
+jumps back to `TITLEMENU`. With a mode other than 0 it shows nothing and
+`RESULT` becomes empty.
+
+`EasyTitle_Load` (`0x10002ec0`) reads the INI (`INI.cmp` member, UTF-16LE
+without BOM, `KEY = value` lines under `[SECTION]`, `#` comments):
+
+- `[TOTAL]`: `TITLEMAX` pages, `TEXNAME` the picture the buttons are cut
+  from (`GRAPHIC/TITLE/TITLECHIP.TEXB`).
+- `[TITLEnnn]`, one per page: `BASE` background picture, `ALIGN-X` and
+  `ALIGN-Y` (`CENTER` 0, `TOP` or `LEFT` 1, `DOWN` or `RIGHT` 2, `ABSOLUTE` 3,
+  table at `0x10012044`) placing the buttons inside `DRAWAREA`, `CHIPMAX`
+  and `CHIPnnn` = the number of a `[CHIPnnn]` section. Buttons stack
+  vertically, `SIZE` pixels each.
+- `[CHIPnnn]`: `NAME`, `FLAG`, `AREA` (the button in `TEXNAME`),
+  `DRAWAREA`, `CLICKAREA` and `SIZE`. Rectangles are
+  `x,y,width,height,0`.
+
+A button is kept when `EasyTitle_ChipEnabled` (`0x100013d0`) says so:
+`START`, `CONFIG` and `EXIT` always; `LOAD` when a host call answers yes
+(there are saves, inferred); any other only when `FLAG` is empty or names
+a variable whose integer is not 0 (looked up with message `0x1C` of the
+variable service, by the whole text: `$clear` is the global `clear`, set
+to 1 by the endings in `lastday` and `rnro_end`). A name `PAGEn` turns
+to page `n` instead of returning.
+
+`EasyTitle_Run` (`0x100024b0`) follows the mouse and the keys and returns
+the name clicked; `EasyTitle_Choose` (`0x10002420`) handles three of them
+itself:
+
+- `LOAD` opens the load screen; it returns only when a game was loaded
+  (host message 10, `Host_IsQuitting` `0x10004530`), else it shows the page
+  again (a load stops the script, inferred).
+- `CONFIG` opens the settings and stays.
+- `EXIT` hides the menu and sets the quit code −1 (host message 12,
+  `Host_SetQuitCode` `0x10004570`).
+
+In the game, page 0 holds `START`, `LOAD`, `CONFIG`, `PAGE01` (once
+`clear`) and `EXIT`; page 1 the three `$clear` extras `_CG`, `_SOUND` and
+`_REPLAY`, and `PAGE00`.
+
 #### Functions not documented yet
 
-The other 4 functions called by the scripts are registered by
-`EasyTitle.sdll` (`EASYTITLE`) and `EasyOmakeMode.sdll` (`EASYCGMODE`,
-`EASYSOUNDMODE`, `EASYREPLAYMODE`) (by where the names are stored). Their
-arguments are not documented yet.
+The other 3 functions called by the scripts are registered by
+`EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`, `EASYREPLAYMODE`) (by
+where the names are stored). Their arguments are not documented yet; each
+is called once, from `START`, with its INI (`@INI/CGMODE.INI`,
+`@INI/SOUNDMODE.INI`, `@INI/REPLAYMODE.INI`).
 
 `tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`,
 `summer_radish_function_calls_fit_their_handlers`) checks all of this on the
