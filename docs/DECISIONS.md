@@ -72,3 +72,11 @@ address in a FORMATS.md is for the build whose SHA-256 heads that file
 compare the program's hash with it; another build of the same game can
 keep its data addresses and move its code, so a name script run on it
 creates functions in the middle of others.
+
+**D17. XML scripts use a small parser of their own.** Summer Radish
+Vacation!! scripts are a closed XML subset (13 element names, at most one
+attribute, text only in `CREATE`, one element per line). `xml_script.rs`
+parses and writes it without a dependency: `roxmltree` and `xmlparser` only
+read, and with `quick-xml` the shipped layout (`&#xF8F1;` references,
+self-closing empty elements) would still be written by hand. The writer
+emits that one layout, so files edited by other tools come back normalised.

@@ -743,3 +743,38 @@ FFmpeg decodes all 5 422 without an error.
 `BGM/INTORO/` holds a file named like each track of `BGM/` but the opening
 and ending themes: by its name, the opening played before the track loops
 (inferred; how the engine chains them belongs to the scripts).
+
+### XML scripts
+
+`SCRIPT.cmp` holds 167 `.xml` members: UTF-8 XML read by `SCRIPT.mod`
+through xerces-c 2.4, not compiled. Every file has the same layout: the
+declaration `<?xml version="1.0"?>`, then one element per line, LF line
+ends, no indentation, no comments, a LF at the end. Empty elements are
+self-closing (`<FUNCTION name="MESSAGE"/>`, `<RETURN/>`). Only `CREATE`
+holds text. `&`, `<` and `>` appear only as `&amp; &lt; &gt;` in `OPERATOR`
+types; text uses the character references `&#xF8F0;` (10) and `&#xF8F1;`
+(356), private-use characters standing for the hero's names (meaning:
+E4). `overflow_mainsystem::xml_script` reads and writes this layout; all 167
+come back byte for byte.
+
+| Element | Attribute | Children | Count |
+|---|---|---|--:|
+| `SCRIPT` | | `BLOCK`s | 167 |
+| `BLOCK` | `label` (2 without, the first block of `START` and `ENDING`) | statements | 775 |
+| `CREATE` | `type` = `INT STR BOOL GLOBAL LOCAL GSCRIPT` | text | 80 197 |
+| `OPERATOR` | `type` = `= == != < <= > >= + - && \|\| MINUS` | 1 (`MINUS`) or 2 operands | 2 552 |
+| `FUNCTION` | `name` (28 names) | arguments, often none | 17 994 |
+| `RESOURCE` | `no` (decimal) | `INT GSCRIPT STR …` values | 11 724 |
+| `IFBLOCK` | | 1 to 14 `IF` | 338 |
+| `IF` | | condition (`OPERATOR`, or `INT` in 5), then statements | 745 |
+| `JUMP`, `CALL` | | 1 target: `STR` (`file::label`) or `LOCAL` | 611, 199 |
+| `RETURN`, `GAMESTART`, `GAMEEND` | | none | 444, 1, 1 |
+
+Statements in a block are `FUNCTION`, `RESOURCE`, `OPERATOR` (`=`
+assignments), `IFBLOCK`, `JUMP`, `CALL`, `RETURN`, `GAMEEND` and, once, a
+lone `CREATE type="LOCAL"`. A `RESOURCE` is a statement of its own, before the
+`FUNCTION` that uses it: every line of text is `RESOURCE` (`INT`, `GSCRIPT`,
+`STR` text, `INT`, `INT`, optional `STR` voice, optional `STR`) then
+`<FUNCTION name="MESSAGE"/>`; the 132 `RESOURCE`s of `INT` then 2 to 4
+`GSCRIPT`/`STR` pairs match the 132 `SELECT` calls (choices, by the count). Arguments a function takes, and what the slots mean,
+are E3b.

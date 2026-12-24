@@ -414,3 +414,37 @@ fn summer_radish_every_sound_is_ogg_vorbis() {
         ]
     );
 }
+
+#[test]
+fn summer_radish_every_script_parses_and_writes_back() {
+    use overflow_mainsystem::xml_script::{Node, XmlScript};
+    let Some(path) = pack_path("SCRIPT") else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let (mut blocks, mut functions, mut messages) = (0, 0, 0);
+    let mut unlabelled = Vec::new();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let script = XmlScript::parse(&data).unwrap_or_else(|err| panic!("{}: {err}", e.name));
+        assert!(script.to_bytes() == data, "{}: write-back differs", e.name);
+        blocks += script.blocks.len();
+        unlabelled.extend(
+            script
+                .blocks
+                .iter()
+                .filter(|b| b.label.is_none())
+                .map(|_| e.name.clone()),
+        );
+        for n in script.walk() {
+            if let Node::Function { name, .. } = n {
+                functions += 1;
+                messages += usize::from(name == "MESSAGE");
+            }
+        }
+    }
+    assert_eq!(pack.entries().len(), 167);
+    assert_eq!((blocks, functions, messages), (775, 17_994, 11_592));
+    assert_eq!(unlabelled, ["ENDING.XML", "START.XML"]);
+}
