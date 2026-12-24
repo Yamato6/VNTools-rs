@@ -40,7 +40,7 @@ when a step is done.
 - [x] Saves, opening movie (`mpeg1`), census, fuzzing
 - [x] VNRevival backend (`vnr-tcd3`, complete in 0.10.0)
 - [x] Verify a real `SAVEnnn.DAT` slot (layout, state words, scene list)
-- [ ] Check the command handler addresses in FORMATS.md and `Tcd3NameFunctions.java` against the dispatcher `0x4160e0` (most have no caller; IF and CALL fixed)
+- [x] Check the command handler addresses against `Vm_Run`'s switch (`0x416090`): all right for the fixed `AO_VO.exe` but IF and CALL; addresses taken from the unfixed build moved back; the slot's last 🔶 fields (state word 6, history records, words 1–99 at `0x52f100`, the header's season) explained
 
 ### Overflow MainSystem — 妹でいこう！ (`overflow-mainsystem`)
 - [x] `.CMP` packs (read and write), all picture formats, `.CMAP`, mouth animations, `.MANP`

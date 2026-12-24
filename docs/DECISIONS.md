@@ -65,3 +65,10 @@ EXE's function runs in an x86 emulator (`re/*.py`, Python with `unicorn`
 and `pefile`), with only Windows imports and logging replaced. The test
 that compares it with the crate is skipped unless the EXE path variable
 (`ADV3_EXE`) is set, so CI does not need Python.
+
+**D16. Addresses name one build, checked by hash.** Every executable
+address in a FORMATS.md is for the build whose SHA-256 heads that file
+(TOPCAT: `AO_VO.exe` with the 2009-11-02 fix). Before a Ghidra step,
+compare the program's hash with it; another build of the same game can
+keep its data addresses and move its code, so a name script run on it
+creates functions in the middle of others.

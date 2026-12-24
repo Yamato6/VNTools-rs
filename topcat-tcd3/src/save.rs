@@ -260,7 +260,7 @@ pub struct SystemData {
     pub records: Vec<Record>,
     /// Scenes visited (`0x4e74ac`), as [`scene_id`] numbers, in the order
     /// they were left; the first [`setting::SCENE_COUNT`] entries are used.
-    /// The label handler (`0x4133d0`) appends the scene it leaves when the
+    /// The `SC` handler (`0x413380`) appends the scene it leaves when the
     /// scene is not listed yet; entering a scene that is not listed sets
     /// the unread bit (2) of `0x4f87b8`. Labels that are not scene names
     /// (`INITIALIZE`, `INIT_WORK`) are not listed; the prologue
@@ -379,14 +379,17 @@ pub struct SlotHeader {
     pub hour: u32,
     pub minute: u32,
     pub second: u32,
-    /// `0x52fbfc − 1`, at least 0 (🔶).
-    pub progress: u32,
+    /// The season being played, 0 始業式, 1 spring, 2 summer, 3 autumn,
+    /// 4 winter, 5 the extra story: `0x52fbfc − 1`, which the title's
+    /// season select sets to the row chosen (`0x409a24`) and a load sets
+    /// back from this word (`SaveLoad_Screen`).
+    pub season: u32,
     /// Words 9–15; word 11 is the thumbnail's unpacked size.
     pub rest: [u32; 7],
 }
 
 /// Indexes into [`State::info`] (state words 1–9, `State_Snapshot`).
-/// A load stages them (`State_Restore`) and applies them in `0x414530`.
+/// A load stages them (`State_Restore`) and applies them in `0x4144e0`.
 pub mod info {
     /// Always 0 when saved; nothing reads it back.
     pub const ZERO: usize = 0;
@@ -398,13 +401,17 @@ pub mod info {
     pub const LINE: usize = 2;
     /// First line of the message page on screen (`0x52ffdc`). When it
     /// differs from [`LINE`], a load runs again the message blocks of the
-    /// last history record to fill the window (`0x411190`).
+    /// last history record to fill the window (`0x411130`).
     pub const PAGE_LINE: usize = 3;
     /// Picture layers in use (`0x52f0b8`).
     pub const LAYERS: usize = 4;
-    /// 🔶 While non-zero the right-click menu and shortcut keys do nothing
-    /// (`0x52f0dc`, read by `0x416530`).
-    pub const INPUT_LOCK: usize = 5;
+    /// Session without the cockpit (`0x52f0dc`); always 0 in the game.
+    /// A load stages it in `0x520184`, and only a 1 there makes the game
+    /// start (`0x40c330`) set it: sound keeps playing, `SYS00` is 0 so
+    /// `INIT` skips building the windows, the cockpit buttons are not
+    /// built and the shortcut keys do nothing (`0x4164e0`). Nothing else
+    /// sets it, so the game's own saves hold 0.
+    pub const NO_COCKPIT: usize = 5;
     /// `CALL` depth, 0–3 (`0x4f8814`).
     pub const CALL_DEPTH: usize = 6;
     /// Message window (`0x52f0ec`): a load keeps 3 and otherwise picks 1
@@ -415,7 +422,7 @@ pub mod info {
 }
 
 /// The scene number of a label such as `S1-R0-01-A`
-/// (`0x4133d0`): the digits at 1, 4, 6 and 7 read as one number, times
+/// (`0x413380`): the digits at 1, 4, 6 and 7 read as one number, times
 /// 100, plus the letter at 9 minus `'A'`. `None` when those places are
 /// not digits (the engine then stores −2).
 pub fn scene_id(label: &str) -> Option<u32> {
@@ -457,20 +464,22 @@ pub struct State {
     /// `CALL` frames (`0x4f5f00`): the line to return to, the pack's
     /// script index or −1 for a script named by path, and a 32-byte
     /// script name stored plus `0x11 * frame`. `RET` resets a frame to
-    /// −1, −1 and zeros (`0x40e8b0`).
+    /// −1, −1 and zeros (`0x40e850`).
     pub calls: Vec<Named<2, 32>>,
     /// 0xC08 bytes: `1`, the number of history records walked, then the
     /// newest 0xC00 bytes of the message history chain. A record is
-    /// `link, a, n, kind, n words`, `link` being the word index of the
-    /// record before; kind 4 lists the byte offsets of the message blocks
-    /// on one page (🔶 `a` and kind 3).
+    /// `link, window, n, script, n words` (written by `0x40bd70`), `link`
+    /// being the word index of the record before, `window` 1 for the
+    /// `NOR` windows and 2 for the `EVENT` one, `script` the pack index of
+    /// the script, and the words the byte offsets of the message blocks
+    /// (name records) on one page.
     pub history: Vec<u8>,
     /// The 32 sound channels (`0x4b9b60`): 8 words and a 32-byte file
     /// name stored plus `0x3D * byte index`.
     pub sounds: Vec<Named<8, 32>>,
     /// 100 words from `0x52f100`, stored minus `0x62A93E55 * i`. Word 0
-    /// is the current scene ([`scene_id`] of the last label); 🔶 the
-    /// others.
+    /// is the current scene ([`scene_id`] of the last label); the engine
+    /// only ever clears, saves and loads the others, so they are 0.
     pub locals: Vec<u32>,
 }
 
@@ -570,6 +579,45 @@ impl State {
         locals.iter().for_each(|v| put_u32(out, *v));
         debug_assert_eq!(out.len() - start, STATE_SIZE);
     }
+
+    /// The records of [`State::history`], oldest first; the walk stops at
+    /// the first record with no words or that runs past the block.
+    pub fn history_records(&self) -> Vec<HistoryRecord> {
+        let words: Vec<u32> = (8..self.history.len())
+            .step_by(4)
+            .map(|at| u32_at(&self.history, at))
+            .collect();
+        let mut records = Vec::new();
+        let mut i = 0;
+        while i + 4 <= words.len() {
+            let n = words[i + 2] as usize;
+            let end = i + 4 + n;
+            if n == 0 || end > words.len() {
+                break;
+            }
+            records.push(HistoryRecord {
+                link: words[i],
+                window: words[i + 1],
+                script: words[i + 3],
+                offsets: words[i + 4..end].to_vec(),
+            });
+            i = end;
+        }
+        records
+    }
+}
+
+/// One page of the message history (`0x40bd70`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryRecord {
+    /// Word index of the record before in the engine's chain.
+    pub link: u32,
+    /// 1 for the `NOR` windows, 2 for the `EVENT` one.
+    pub window: u32,
+    /// Pack index of the script.
+    pub script: u32,
+    /// Byte offsets of the page's message blocks (their name records).
+    pub offsets: Vec<u32>,
 }
 
 /// Thumbnail size: 160×120 BGR, rows top-down.
@@ -624,7 +672,7 @@ impl SaveSlot {
             hour: h[5],
             minute: h[6],
             second: h[7],
-            progress: h[8],
+            season: h[8],
             rest: h[9..].try_into().unwrap(),
         };
         let state = State::parse(&data[SLOT_HEADER_SIZE..min]);
@@ -656,7 +704,7 @@ impl SaveSlot {
         let h = &self.header;
         let mut out = Vec::new();
         for v in [
-            h.version, h.year, h.month, h.day, h.weekday, h.hour, h.minute, h.second, h.progress,
+            h.version, h.year, h.month, h.day, h.weekday, h.hour, h.minute, h.second, h.season,
         ]
         .iter()
         .chain(&h.rest)
@@ -696,7 +744,7 @@ mod tests {
 
     #[test]
     fn scene_ids_follow_the_label_handler() {
-        // 0x4133d0: digits 1, 4, 6, 7 times 100, plus the letter at 9
+        // 0x413380: digits 1, 4, 6, 7 times 100, plus the letter at 9
         // minus 'A'.
         assert_eq!(scene_id("S1-R0-01-A"), Some(100_100));
         assert_eq!(scene_id("S1-R0-00-A"), Some(100_000));

@@ -12,7 +12,12 @@ Addresses are for `AO_VO.exe` 1.0.0.1 after the 2009-11-02 fix
 (425 984 bytes,
 SHA-256 `464d456ba44522e3560c2e01bfbce571f4bd9c3826759094e5bee1e8f3e64837`).
 The function names used below are applied to a Ghidra project by
-`re/ghidra/Tcd3NameFunctions.java`.
+`re/ghidra/Tcd3NameFunctions.java`. The build before the fix (dated
+2009-10-07, same size,
+SHA-256 `50d468bf1f98ebd1ff2f8f13e2abb5f096a6cc6fe572d86fd0ebb609bc255dd1`)
+has the same data addresses but different code: most functions after
+`Vm_Jump` sit 0x60 higher, and from `Cmd_Sound` on 0x50 higher. Check the
+hash before using the addresses.
 Prior work: GARbro's `ArcFormats/TopCat` (MIT) reads `TCD2`/`TCD3` and
 `SPD`; it was used as a map, and every field below was checked in the
 executable.
@@ -409,9 +414,9 @@ listed in order; `-` marks the usual omitted ones.
 | `SC n` | `0x413380` | Scene start: `n` is the label number. Sets the current scene name; for names like `S1-R0-01-A` it records the previous scene as read and enables skip only if this scene was read before (`SysButtons_Update`, `0x4107a0`). ✅ |
 | `FL flag = e` | `0x40df20` | Set (`e ≠ 0`) or clear a flag. ✅ |
 | `FW var = e` | `0x40df50` | Assign a variable (clamped). ✅ |
-| `IF e` / `ELSEIF e` / `ELSE` / `ENDIF` | `0x40e150` | Nested blocks: a false `IF` scans forward to the matching `ELSEIF`/`ELSE`/`ENDIF`; reaching `ELSE`/`ELSEIF` from a taken branch skips to `ENDIF`. ✅ |
+| `IF e` / `ELSEIF e` / `ELSE` / `ENDIF` | `0x40e0f0` | Nested blocks: a false `IF` scans forward to the matching `ELSEIF`/`ELSE`/`ENDIF`; reaching `ELSE`/`ELSEIF` from a taken branch skips to `ENDIF`. ✅ |
 | `GO *label` | `0x40df70` | Jump to a label, in another script if the script number is given. ✅ |
-| `CALL *label` / `RET` | `0x40e8b0` | Call with a 3-deep stack; the return point is stored as (script, source line of the next record) and `RET` finds that line again (`Vm_Jump`, `0x40b720`, mode 2). ✅ |
+| `CALL *label` / `RET` | `0x40e850` | Call with a 3-deep stack; the return point is stored as (script, source line of the next record) and `RET` finds that line again (`Vm_Jump`, `0x40b720`, mode 2). ✅ |
 | `SEL [e]` / `CASE "text", [cond]` / `BREAK` / `ENDSEL` | `0x40dae0`, `0x40dca0` | `SEL` collects up to 6 `CASE`s up to its `ENDSEL` (nested `SEL`s skipped); a `CASE` is shown if `cond` is omitted or non-zero. The choice continues after its `CASE`; `BREAK` jumps to the matching `ENDSEL`. `SEL`'s own argument is stored (0x51eb80) but unused in the game (always `-`). ✅ |
 | `SELTXT` | `0x4143b0` | Marks the following text as the text after a choice in the system-button state (bit 0 of `0x4f87b8`). 🔶 |
 | `WAIT n` / `WAITM n` | `0x40e0b0` | Wait `n` seconds / milliseconds; skip ends it. ✅ |
@@ -434,7 +439,7 @@ listed in order; `-` marks the usual omitted ones.
 | `FW_INIT name, init, min, max` | `0x40f180` | Define a variable. ✅ |
 | `SET_PIC`, `SET_TXT`, `SET_FONT`, `SET_LINE`, `SET_STR`, `SET_FRAME`, `SET_ANIM`, `SET_ANIT` | `0x40f9d0`…`0x410220` | Message window and UI set-up, only in `INIT`. See [UI set-up](#ui-set-up-init). ✅ |
 | `SET_GM`/`SET_GMD`/`SET_MM`/`SET_SM` | `0x40f3d0` | Gallery tables, only in `OMAKE`. See [UI set-up](#ui-set-up-init). ✅ |
-| `ROLL_*`, `TKCNR`, `TRND`, `AUTOSAVE`, `GTS`/`GTE`, `TM`, `MOVIE`, `GRA`, `LJUMP`, `DEF_GL` | | Handlers named in Ghidra (`Cmd_*`); used once (`ROLL_SET`/`ROLL_END` in the credits) or never. |
+| `ROLL_*`, `TKCNR`, `TRND`, `AUTOSAVE`, `GTS`/`GTE`, `TM`, `MOVIE`, `GRA`, `LJUMP`, `DEF_GL` | `0x413d80`, `0x414100`, `0x40eb10`, `0x40eb50`, `0x414120`, `0x414340`, `0x40eb70`, `0x412d80`, `0x40ebd0`, `0x4143e0` | Used once (`ROLL_SET`/`ROLL_END` in the credits) or never. |
 
 Sound `mode` (table `0x459ca8`): `NM` play once, `LP` loop, `NW` play once
 and wait for the end. `vol` is 0–100 (default 100). `a` (fade time in the
@@ -767,7 +772,7 @@ A record whose name is empty in memory is stored as zeros only after a
 default file is loaded once (the load subtracts `0x25 × index`, the save
 adds it back).
 
-Scenes visited: the label handler (`0x4133d0`) turns a label such as
+Scenes visited: the `SC` handler (`Cmd_SC`, `0x413380`) turns a label such as
 `S1-R0-01-A` into a scene number, the digits at 1, 4, 6 and 7 read as one
 number, times 100, plus the letter at 9 minus `'A'` (100100 here), and
 keeps it in state word `0x52f100`. Labels whose places are not digits
@@ -806,11 +811,17 @@ flags to 0/1 and the percentages to 0–100):
 ```text
 +0x00  16 × u32  header (0x4f5b40): 100 once written, then year, month,
                  day, weekday, hour, minute, second (SaveSlot_StampTime
-                 0x41d4c0), 🔶 progress (0x52fbfc − 1); word 11 is the
+                 0x41d4c0), season (0x52fbfc − 1); word 11 is the
                  thumbnail's unpacked size
 +0x40  state     0x2A8C bytes, below
 then   "TCTH", u32 packed size, u32 unpacked size, LZ data
 ```
+
+The season word is 0 始業式, 1 spring, 2 summer, 3 autumn, 4 winter or 5
+the extra story, the save row's season picture. `0x52fbfc` is the season
+plus one: the title's season select stores the row chosen (`0x409a24`), a
+load sets it from this word (`SaveLoad_Screen`), and `Ending_Record` and
+the season start (`0x407b20`) index their tables with it.
 
 The thumbnail is a 160×120 BGR picture (rows top-down) packed with the
 same LZ as the images (`Thumb_Pack` `0x41d7a0`, `Thumb_Unpack`
@@ -830,36 +841,40 @@ The state (`State_Snapshot` `0x408690`, `State_Restore` `0x408ac0`):
 +0x14F4  0xC08 bytes  u32 1, u32 records walked, 0xC00 bytes of message history
 +0x20FC  32 × 64      sound channels (0x4b9b60): 8 × u32, 32-byte file name + 0x3D × byte index
 +0x28FC  100 × u32    words from 0x52f100, stored as value − 0x62A93E55 × i;
-                       word 0 is the current scene (🔶 the others)
+                       word 0 is the current scene; the others are only
+                       cleared, saved and loaded, so always 0
 ```
 
 `State_Restore` does not write the live globals: it fills staging copies
 (`0x520110`–`0x520184`, `0x52f0b4`, the name at `0x520160`, the layers at
 `0x51cd80`, the sound channels at `0x4b9360`, the history in a new
-`0xC28`-byte block), and `0x414530` applies them.
+`0xC28`-byte block), and `0x4144e0` applies them.
 
 | Word | Saved from | Meaning on load |
 |---:|---|---|
 | 1 | — | always 0; staged at `0x52f0b0`, never read |
 | 2 | `0x5322f0` | byte offset of the current statement in the script; staged, never read |
 | 3 | `0x52ffd8` | line of the current statement: `Vm_Jump(1, 2)` opens the script and seeks the statement whose line field (header `+6`) matches |
-| 4 | `0x52ffdc` | first line of the message page on screen; when it differs from word 3, `0x411190` runs the message blocks of the last history record again to fill the window |
+| 4 | `0x52ffdc` | first line of the message page on screen; when it differs from word 3, `0x411130` runs the message blocks of the last history record again to fill the window |
 | 5 | `0x52f0b8` | picture layers in use; layers past it hold −1 in their word 2 |
-| 6 | `0x52f0dc` | 🔶 while non-zero the right-click menu and shortcut keys do nothing (`0x416530`) |
-| 7 | `0x4f8814` | `CALL` depth, 0–3 (`0x40e8b0`) |
+| 6 | `0x52f0dc` | session without the cockpit, always 0 in the game: staged in `0x520184`, and only a 1 there makes the game start (`Game_Start`, `0x40c330`) set it, keep the sound playing, set `SYS00` to 0 (so `INIT` skips building the windows) and not build the cockpit buttons; while set the shortcut keys do nothing (`0x4164e0`). Only a load sets `0x520184` to 1, so the game's own saves hold 0 |
+| 7 | `0x4f8814` | `CALL` depth, 0–3 (`0x40e850`) |
 | 8 | `0x52f0ec` | message window: 3 is kept, anything else becomes 1 or 2 from setting 16 |
-| 9 | `0x532320` | `IF` nesting depth (`0x40e150`) |
+| 9 | `0x532320` | `IF` nesting depth (`0x40e0f0`) |
 
 A `CALL` frame holds the line to return to, the pack's script index or
 −1 for a script named by path, and the script name; `RET` resets it to
 −1, −1 and zeros.
 
 The message history is copied from the engine's record chain
-(`0x5200ac`), the newest records that fit in 0xC00 bytes. A record is
-`link, a, n, kind, n words`, `link` being the word index of the record
-before. In kind 4 records the words are the byte offsets of the message
-blocks of one page; the last record ends at the offset in word 2.
-🔶 `a` (1 or 2) and kind 3 (one small number).
+(`0x5200ac`, blocks of 0x10020 bytes), the newest records that fit in
+0xC00 bytes. `History_AddMessage` (`0x40bd70`) writes a record per page:
+`link, window, n, script, n words`, `link` being the word index of the
+record before, `window` 1 for the `NOR` windows and 2 for the `EVENT` one
+(`0x52f0ec` = 3), `script` the pack index of the script (`0x520204`), and
+the words the byte offsets of the page's message blocks (their name
+records). On a load `0x411130` opens the record's script if it is not the
+current one. The last record ends at the offset in word 2.
 
 Checked on a real slot (`SAVE001.DAT`, saved on 2026-12-23 at line 176 of
 `S1-R0-01-A`): the header (100, date, weekday 3, thumbnail size 57 600 in
@@ -868,7 +883,10 @@ and the file writes back byte for byte. The words read 4334, 176, 166, 2,
 0, 0, 1, 0, which matches the screen: the window shows lines 166–178,
 with background `GRP39B`, sprite `YUKA03` and school ambience
 `SE\BG_GAKKOU`. The last history record holds three offsets, one per
-speaker on the page (4027, 4130, 4334), the last being word 2.
+speaker on the page (4027, 4130, 4334, the name records of lines 166, 170
+and 176), the last being word 2. The first five records are pages of
+script 3 (`S0-R0-00-A`, the prologue) in the `EVENT` window, the rest of
+script 4 (`S1-R0-01-A`) in a `NOR` window; the season word is 0.
 
 ## Opening movie (`TITLE.DAT`) ✅
 

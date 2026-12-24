@@ -430,8 +430,8 @@ fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
     let slot = SaveSlot::parse(&data).map_err(fail)?;
     let h = &slot.header;
     println!(
-        "saved {}-{:02}-{:02} {:02}:{:02}:{:02}, progress {}",
-        h.year, h.month, h.day, h.hour, h.minute, h.second, h.progress
+        "saved {}-{:02}-{:02} {:02}:{:02}:{:02}, season {}",
+        h.year, h.month, h.day, h.hour, h.minute, h.second, h.season
     );
     let st = &slot.state;
     let i = |k: usize| st.info[k] as i32;
@@ -444,12 +444,12 @@ fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
         st.locals[0] as i32
     );
     println!(
-        "layers in use {}, call depth {}, if depth {}, window {}, input lock {}",
+        "layers in use {}, call depth {}, if depth {}, window {}, no cockpit {}",
         i(info::LAYERS),
         i(info::CALL_DEPTH),
         i(info::IF_DEPTH),
         i(info::WINDOW),
-        i(info::INPUT_LOCK)
+        i(info::NO_COCKPIT)
     );
     for (i, call) in slot.state.calls.iter().enumerate() {
         let name = c_str(&call.name);

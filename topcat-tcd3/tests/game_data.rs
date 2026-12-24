@@ -393,7 +393,7 @@ fn save_slots_read_and_write_back_unchanged() {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let scripts = Pack::open(game_file("DATA2.TCD").unwrap()).unwrap();
+    let mut scripts = Pack::open(game_file("DATA2.TCD").unwrap()).unwrap();
     for entry in entries {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().to_uppercase();
@@ -414,10 +414,40 @@ fn save_slots_read_and_write_back_unchanged() {
             .entries()
             .iter()
             .find(|e| e.stem == member)
+            .cloned()
             .unwrap_or_else(|| panic!("{name}: {script}"));
         assert!(st.info[info::PAGE_LINE] <= st.info[info::LINE], "{name}");
         assert_eq!(st.info[info::ZERO], 0, "{name}");
         assert!(st.info[info::CALL_DEPTH] < 4, "{name}");
+        assert_eq!(st.info[info::NO_COCKPIT], 0, "{name}");
+        assert!(h.season <= 5, "{name}");
+        assert!(st.locals[1..].iter().all(|&w| w == 0), "{name}");
+        // The history walk covers as many records as the engine counted;
+        // the last page is in the saved script and ends at the saved
+        // statement, and every offset starts a text record.
+        let records = st.history_records();
+        assert_eq!(
+            records.len() as u32,
+            u32::from_le_bytes(st.history[4..8].try_into().unwrap()),
+            "{name}"
+        );
+        let last = records.last().expect("history");
+        assert_eq!(last.script, entry.index, "{name}");
+        assert_eq!(last.offsets.last(), Some(&st.info[info::PC]), "{name}");
+        for r in &records {
+            assert!(r.window == 1 || r.window == 2, "{name}");
+            let member = scripts
+                .entries()
+                .iter()
+                .find(|e| e.index == r.script)
+                .cloned()
+                .unwrap_or_else(|| panic!("{name}: script {}", r.script));
+            let code = topcat_tcd3::tct::unpack(&scripts.read(&member).unwrap()).unwrap();
+            for &o in &r.offsets {
+                let op = u16::from_le_bytes([code[o as usize], code[o as usize + 1]]);
+                assert_eq!(op, 0, "{name}: {} at {o}", member.stem);
+            }
+        }
         // Layers past the count in use are free (−1 in word 2).
         let used = st.info[info::LAYERS] as usize;
         assert!(used <= 32, "{name}");
