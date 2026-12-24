@@ -975,9 +975,23 @@ speed (`CONFIG.INI` `WipeSpeed` = 500, so as listed; inferred):
 | `0x8000` | cross-fade, 4 000 ms, whatever the speed | 8 |
 
 `WIPE` and `PLAYMOVIE` do nothing when the second value `SCRIPT.mod` passes
-to every handler (not a script argument) is `0x8000` or more; what it is
-was not traced in `SCRIPT.mod`. `WIPE` also does nothing while the engine's
-flag at `+0x118` is set.
+to every handler (not a script argument) is `0x8000` or more. `WIPE` also
+does nothing while the engine's flag at `+0x118` is set.
+
+That value, the mode (`GetFunctionMode` `0x100010e0` in `SCRIPT.mod`), is
+0 while the script runs and `0x8000` while `SCRIPT.mod` replays its
+history. The interpreter records the steps of a game in a list (results
+of choices, resource positions, checkpoints that carry every `LOCAL`);
+host message `0x16` (`History_Load` `0x10004e70`) reads that list back
+from a stream, and message `0x18` (`History_ReplayTo` `0x10004930`) goes
+back to step `n`. It drops the later steps, clears the locals, restores
+them from the last checkpoint at or before `n`, sets the mode to `0x8000`
+and restarts the script there; each recorded step it meets is taken from
+the list instead of the player (`History_StepReplay` `0x10001050`), and the
+mode returns to 0 at step `n`. So a handler with mode `0x8000` rebuilds the
+state it would leave without showing, playing or waiting. Which module sends
+messages `0x16` and `0x18` (the save and load screens, presumably) is not
+traced.
 
 #### Sound
 
@@ -1077,8 +1091,9 @@ The shop pictures of `BYTEVIEW` (`xml_script::BYTE_PICTURES`) are
 the argument list, see "Pictures and wipes") they show nothing and take the
 recorded result back (message 14, `Host_RestoreResult` `0x10006a10`),
 writing the log line `ユニフォームロードに失敗しました。` or
-`マップロードに失敗しました。` when there is none: the mode looks like a replay
-of the script when a save is loaded (inferred). Both screens give up with
+`マップロードに失敗しました。` when there is none: the history replay of
+"Pictures and wipes" gives the player's earlier choice back. Both screens
+give up with
 the result −1 when host message 10 answers yes (`Host_IsQuitting`
 `0x10006940`, the engine closing, inferred). `BYTEVIEW` does nothing with a
 mode of `0x8000` or more; `TOPLADY` ignores the mode.
@@ -1122,18 +1137,49 @@ The hero's name lives in four string variables: `PlayerName00` family name
 (`間`), `PlayerName01` given name (`瞬`), `PlayerName02` and `PlayerName03`
 their readings (`はざま`, `しゅん`); those are the values in `SAVE\GLOBAL.DAT`
 and `LOCAL0000.DAT` of an install whose name was never changed. The module
-reads and writes them through a variable service of the host, by message:
-1 creates a value, 2 and 4 store it, 3 and 5 look a variable up
-(`NameEntry_GetVariable` `0x10002180` message 3,
-`NameEntry_GetSavedVariable` `0x100022e0` message 5,
-`NameEntry_SetGlobalString` `0x100020f0` message 2,
-`NameEntry_SetString` `0x10002250` and `NameEntry_SetInt` `0x100021c0`
-message 4; values are written through `+0x88` for a string and `+0x80`
-for an integer). `GLOBAL.DAT` holds `PlayerName0n` and `ChangeName0n`,
-`LOCAL0000.DAT` holds `PlayerName0n` and `ChangePlayerName`, so 2 looks
-like a global store and 4 a store saved with the game (inferred); what
-separates 3 from 5 is not traced. No script reads or writes these
-variables, and what first sets the global `PlayerName0n` is not traced.
+reads and writes them through the variable service of `SCRIPT.mod`, whose
+host messages are a table of handlers indexed by number (`0x100270f0`,
+registered by `InitModule`). Variables live in two tables, global
+(`0x10028298`) and local (`0x1002829c`, cleared when the history is loaded
+or replayed, `Vars_ResetLocals` `0x1000f9a0`):
+
+| Message | Handler | Effect |
+|---|---|---|
+| 1 | `HostMsg01_CreateValue` `0x10008a50` | a new value (NIL) |
+| 2 | `HostMsg02_SetGlobal` `0x10008ac0` | stores a global (`Var_SetGlobal` `0x1000df30`) |
+| 3 | `HostMsg03_GetGlobal` `0x10008ae0` | looks a global up (`Var_GetGlobal` `0x1000df10`) |
+| 4 | `HostMsg04_SetLocal` `0x10008b00` | stores a local (`Var_SetLocal` `0x1000df70`) |
+| 5 | `HostMsg05_GetLocal` `0x10008b20` | looks a local up (`Var_GetLocal` `0x1000df50`) |
+| `0x1B` | `HostMsg1B_SetByPrefix` `0x10008df0` | stores by a prefixed name (`Var_SetByPrefix` `0x1000e0a0`) |
+| `0x1C` | `HostMsg1C_GetByPrefix` `0x10008e10` | looks a prefixed name up (`Var_GetByPrefix` `0x1000e050`) |
+
+A prefixed name starts with `$` for a global or `@` for a local; the rest
+is the variable's name. A name with another first character is not stored
+and looks up as NIL. A lookup (`VarTable_Get` `0x10006d10`) answers a copy,
+or a new NIL value when there is no such variable, so a missing variable
+reads as 0. NameEntry uses `NameEntry_GetVariable` `0x10002180` (message 3),
+`NameEntry_GetSavedVariable` `0x100022e0` (message 5),
+`NameEntry_SetGlobalString` `0x100020f0` (message 2) and
+`NameEntry_SetString` `0x10002250` / `NameEntry_SetInt` `0x100021c0`
+(message 4); values are written through `+0x88` for a string and `+0x80`
+for an integer. This matches the saves: `GLOBAL.DAT` holds `PlayerName0n`
+and `ChangeName0n`, `LOCAL0000.DAT` holds `PlayerName0n` and
+`ChangePlayerName`. No script reads or writes these variables.
+
+The first values come from `Config.sdll` (SHA-256 `7ccd82f2…6423bb14`):
+its `InitSystem` export runs `Config_Load` (`0x10006900`), which reads
+`@INI/CONFIG.INI` and, for `n` from 0 while `[Player] PlayerNamenn` is
+not empty, stores the value as both a global and a local of that name
+(`Config_SetGlobalString` `0x10007720`, message 2;
+`Config_SetLocalString` `0x100077f0`, message 4). Text values in
+`CONFIG.INI` are written as UTF-8 bytes in hexadecimal (`PlayerName00 =
+E99693` is `間`) unless they start with `@`, which keeps the rest as it is
+(`Config_DecodeString` `0x10003cf0`); `[Char] CHRnnnName` uses the same
+form. The same pass sets the global integer `HAIR<name>` to `0x10000` or 0
+from bit 0 of `CHRnnnCgFlag` when that value has bit `0x8000`
+(`Config_SetGlobalInt` `0x10007690`), the variable `FIXFLAGnnn` of the CG
+mode reads; per-character settings in `SAVE\SMRADISH.INI` `[CharConfig]`
+override those of `[Char]`.
 
 - `NAMEENTRY` (`Fn_NAMEENTRY` `0x100019b0`) opens dialog resource `0x65`
   over the host window (`NameEntry_DialogProc` `0x10001110`). It fills the
@@ -1187,7 +1233,8 @@ A button is kept when `EasyTitle_ChipEnabled` (`0x100013d0`) says so:
 `START`, `CONFIG` and `EXIT` always; `LOAD` when a host call answers yes
 (there are saves, inferred); any other only when `FLAG` is empty or names
 a variable whose integer is not 0 (looked up with message `0x1C` of the
-variable service, by the whole text: `$clear` is the global `clear`, set
+variable service, by the whole text, so a missing one locks the button:
+`$clear` is the global `clear`, set
 to 1 by the endings in `lastday` and `rnro_end`). A name `PAGEn` turns
 to page `n` instead of returning.
 
@@ -1236,10 +1283,27 @@ the variable its `FLAG` names (`$name`, a global) is not 0.
   `FIXFLAGnnn` (`$HAIR<name>`: `_H`). A click shows the next picture;
   the keys scroll one larger than the screen by 64 pixels. The 31 entries
   give 121 pictures, all in `GRAPHIC.cmp`.
-- Sound mode: `SOUNDMAX` sections `[SOUNDnnn]` with `NAME` (a BGM of
-  `SOUND.cmp`), `LOOP` (`TRUE` or empty), `FLAG` and `AREA` (the title in
-  `TEXNAME`), placed by `[TITLEnnn]` `NO`/`POS`; `ANIME*` keys animate the
-  player (not traced beyond the names).
+- Sound mode (`SoundMode_Load` `0x10008fe0`): `SOUNDMAX` sections
+  `[SOUNDnnn]` (`SoundModeEntry_Load` `0x100082d0`) with `NAME`, `AREA`
+  (the title's picture in `TEXNAME`: x, y, width, height and two unused
+  zeros), `LOOP` (`TRUE`, compared without regard to case, or anything
+  else for once) and `FLAG`; `TITLEMAX` sections `[TITLEnnn]`
+  (`SoundModeTitle_Load` `0x100075e0`) with `NO`, `POS` and `ANIME`
+  (x, y; not in this game's INI), the slots of
+  one page: track `i` shows on page `i / TITLEMAX` in slot `i % TITLEMAX`.
+  Each entry is read inside its own `try`: an empty `NAME`, a negative
+  `NO`, or a `FLAG` variable that is missing or 0 drops that entry and
+  the later ones move up. Picking a track (`SoundMode_Play` `0x10007be0`)
+  hands `NAME` and the loop flag to the host's music interface (the
+  object behind `PLAYBGM`), so `NAME` is a track of `SOUND/BGM/` and its
+  intro plays first as in "Sound"; all 14 names are members. The screen
+  stops the music when it opens and when it closes (`SoundMode_Run`
+  `0x10007760`). While a track plays, `ANIMEMAX` frames of `ANIMEAREA`
+  (laid side by side in `TEXNAME`) cycle every `ANIMETIMING` ms
+  (`SoundMode_Animate` `0x10007ec0`), drawn at `ANIMEPOS`, or, when it is
+  empty, at the playing slot's `ANIME` while its page shows. `PLAYNO`,
+  `STOPNO`, `PREVNO`, `NEXTNO` and `EXITNO` are the buttons in the click
+  map.
 - Replay mode: `REPLAYMAX` sections `[REPLAYnnn]` with `SCRIPT` and
   `FLAG` (`ReplayEntry_Load` `0x10006270`), placed by `[INDEXnnn]`. Picking
   an unlocked one (`ReplayMode_Click` `0x10005dc0`) stores `SCRIPT` in the

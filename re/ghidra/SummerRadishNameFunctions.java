@@ -29,10 +29,32 @@ public class SummerRadishNameFunctions extends GhidraScript {
 
     // module\SCRIPT.mod: the XML script parser and interpreter.
     private static final Object[][] SCRIPT_MOD = {
+        {0x10001050L, "History_StepReplay"},
+        {0x100010e0L, "GetFunctionMode"},
         {0x100047f0L, "RecordResourcePosition"},
+        {0x10004930L, "History_ReplayTo"},
+        {0x10004e70L, "History_Load"},
+        {0x10006d10L, "VarTable_Get"},
         {0x10007fa0L, "FindScriptFunction"},
+        {0x10008a50L, "HostMsg01_CreateValue"},
+        {0x10008ac0L, "HostMsg02_SetGlobal"},
+        {0x10008ae0L, "HostMsg03_GetGlobal"},
+        {0x10008b00L, "HostMsg04_SetLocal"},
+        {0x10008b20L, "HostMsg05_GetLocal"},
+        {0x10008cf0L, "HostMsg16_LoadHistory"},
+        {0x10008d30L, "HostMsg18_ReplayHistory"},
+        {0x10008df0L, "HostMsg1B_SetByPrefix"},
+        {0x10008e10L, "HostMsg1C_GetByPrefix"},
         {0x1000d3b0L, "Sax_EndElement"},
         {0x1000d690L, "Sax_StartElement"},
+        {0x1000de40L, "Vars_Init"},
+        {0x1000df10L, "Var_GetGlobal"},
+        {0x1000df30L, "Var_SetGlobal"},
+        {0x1000df50L, "Var_GetLocal"},
+        {0x1000df70L, "Var_SetLocal"},
+        {0x1000e050L, "Var_GetByPrefix"},
+        {0x1000e0a0L, "Var_SetByPrefix"},
+        {0x1000f9a0L, "Vars_ResetLocals"},
         {0x1000fe80L, "LoadScriptFile"},
         {0x10011190L, "Call_Execute"},
         {0x10011740L, "Create_SetType"},
@@ -181,9 +203,25 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x100054a0L, "Fn_EASYREPLAYMODE"},
         {0x10005dc0L, "ReplayMode_Click"},
         {0x10006270L, "ReplayEntry_Load"},
+        {0x100075e0L, "SoundModeTitle_Load"},
+        {0x10007760L, "SoundMode_Run"},
+        {0x10007be0L, "SoundMode_Play"},
+        {0x10007ec0L, "SoundMode_Animate"},
+        {0x100082d0L, "SoundModeEntry_Load"},
+        {0x10008ee0L, "SoundMode_Construct"},
+        {0x10008fe0L, "SoundMode_Load"},
         {0x1000cdb0L, "Omake_SetString"},
         {0x1000ce00L, "RegisterScriptFunction"},
         {0x1000cf10L, "Host_RunScript"},
+    };
+
+    // module\Config.sdll: CONFIG.INI and the player's settings.
+    private static final Object[][] CONFIG_SDLL = {
+        {0x10003cf0L, "Config_DecodeString"},
+        {0x10006900L, "Config_Load"},
+        {0x10007690L, "Config_SetGlobalInt"},
+        {0x10007720L, "Config_SetGlobalString"},
+        {0x100077f0L, "Config_SetLocalString"},
     };
 
     private static final Map<String, Object[][]> MODULES = Map.of(
@@ -195,7 +233,8 @@ public class SummerRadishNameFunctions extends GhidraScript {
         "6f14a3cebdde637646de0cca4e8225fdc1232f25381c1dcb03214e5607f4c412", ENGINE_SDLL,
         "0650077e49f30a58ebb4f1a48f85184c2f6d064618a21833b9aa5b92e8394037", NAMEENTRY_SDLL,
         "62132bf23d202f8b15cd0fdbaeebce5a25296c8d89f05ea091b35e65d55c6907", EASYTITLE_SDLL,
-        "d9fe9c08c325187abe15f7d777f4f61785402344bd000069794139750c613501", EASYOMAKEMODE_SDLL);
+        "d9fe9c08c325187abe15f7d777f4f61785402344bd000069794139750c613501", EASYOMAKEMODE_SDLL,
+        "7ccd82f226e22e2a74ecf87251eeadca7ec9a5c50506b8d7a69bfd246423bb14", CONFIG_SDLL);
 
     private int created, renamed, kept, missing;
     private boolean overwrite;
