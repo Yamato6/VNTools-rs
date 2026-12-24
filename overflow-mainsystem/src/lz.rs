@@ -29,7 +29,9 @@ pub enum LzError {
 /// Decodes `size` bytes from `src`. Returns the output and the number of
 /// input bytes consumed.
 pub fn decompress(src: &[u8], size: usize) -> Result<(Vec<u8>, usize), LzError> {
-    let mut out = Vec::with_capacity(size);
+    // A token makes at most 16 bytes per input byte (a 2-byte match of 32),
+    // so a stated size beyond that is never reached: do not reserve it.
+    let mut out = Vec::with_capacity(size.min(src.len().saturating_mul(16)));
     let mut i = 0;
     let truncated = |produced| LzError::Truncated { produced, size };
     while out.len() < size {
@@ -158,6 +160,14 @@ mod tests {
             Err(LzError::Truncated {
                 produced: 0,
                 size: 6
+            })
+        );
+        // A huge stated size fails on the stream, without reserving it.
+        assert_eq!(
+            decompress(&[0x00, 7], u32::MAX as usize),
+            Err(LzError::Truncated {
+                produced: 1,
+                size: u32::MAX as usize
             })
         );
     }

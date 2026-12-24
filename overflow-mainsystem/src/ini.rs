@@ -26,6 +26,8 @@
 //! engine's own writer (`Profile_Save` `0x100012d0`) writes, which is how
 //! `SMRADISH.INI` is made.
 
+use std::collections::HashMap;
+
 use thiserror::Error;
 
 use crate::lz;
@@ -198,29 +200,31 @@ impl Profile {
     fn index(&mut self) {
         self.sections.clear();
         self.places.clear();
+        // Positions by name, so that a file with many keys stays linear.
+        let mut section_at: HashMap<String, usize> = HashMap::new();
+        let mut entry_at: Vec<HashMap<String, usize>> = Vec::new();
         let mut current = String::new();
         for (n, line) in self.lines.iter().enumerate() {
             match line.kind() {
                 Kind::Section(name) => current = name,
                 Kind::Entry { key, value } => {
-                    let s = match self.sections.iter().position(|s| s.name == current) {
-                        Some(s) => s,
-                        None => {
-                            self.sections.push(Section {
-                                name: current.clone(),
-                                entries: Vec::new(),
-                            });
-                            self.places.push(Vec::new());
-                            self.sections.len() - 1
-                        }
-                    };
+                    let s = *section_at.entry(current.clone()).or_insert_with(|| {
+                        self.sections.push(Section {
+                            name: current.clone(),
+                            entries: Vec::new(),
+                        });
+                        self.places.push(Vec::new());
+                        entry_at.push(HashMap::new());
+                        self.sections.len() - 1
+                    });
                     let section = &mut self.sections[s];
-                    match section.entries.iter().position(|(k, _)| *k == key) {
-                        Some(e) => {
+                    match entry_at[s].get(&key) {
+                        Some(&e) => {
                             section.entries[e].1 = value;
                             self.places[s][e] = n;
                         }
                         None => {
+                            entry_at[s].insert(key.clone(), section.entries.len());
                             section.entries.push((key, value));
                             self.places[s].push(n);
                         }

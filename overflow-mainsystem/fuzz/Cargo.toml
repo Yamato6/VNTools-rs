@@ -48,3 +48,24 @@ path = "fuzz_targets/save.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "xml_script"
+path = "fuzz_targets/xml_script.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ini_utf16"
+path = "fuzz_targets/ini_utf16.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xml_save"
+path = "fuzz_targets/xml_save.rs"
+test = false
+doc = false
+bench = false
