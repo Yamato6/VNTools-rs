@@ -1062,13 +1062,41 @@ the result −1 when host message 10 answers yes (`Host_IsQuitting`
 `0x10006940`, the engine closing, inferred). `BYTEVIEW` does nothing with a
 mode of `0x8000` or more; `TOPLADY` ignores the mode.
 
+#### Waits and the quit code (`Engine.sdll`)
+
+`Engine.sdll` (SHA-256 `6f14a3ce…5607f4c412`) registers `WAITTIME` and
+`SETQUITCODE` (`RegisterEngineFunctions` `0x10001b50`,
+`RegisterScriptFunction` `0x10006b70`).
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `WAITTIME` (`0x100019e0`) | `INT` ms [0], `INT` flags [0] | waits `ms` milliseconds (`WaitTime` `0x100038e0`) |
+| `SETQUITCODE` (`0x10001ad0`) | `INT` code [0] | hands `code` to the host (message 12, `Host_SetQuitCode` `0x10006c50`) |
+
+`WaitTime` returns when `ms` have passed, when host message 10 answers yes
+(`Host_IsQuitting` `0x10006c10`), or on one of the same two host checks as
+`WAITSE` (input, inferred) unless bit 0 of `flags` is set; bit `0x8000` of
+`flags` reads the time with another host call (message 4 instead of 5 of
+the same service; what differs is not traced). Two other checks pass a
+window message to the host (0 or 1) and keep waiting. With a mode of
+`0x8000` or more `WAITTIME` does nothing; `SETQUITCODE` ignores the mode.
+
+The handler of `WAITTIME` reads the value of its first argument twice:
+when a second argument is given, `flags` is `ms`, not that argument. The
+scripts call it 3 times with one argument (3 000 and 5 000 ms in `START`
+and `DATEVIEW`) and 7 times in `ENDING` with 26 000 or 36 000 ms and
+`0x8001`, which is never read: 26 000 gives `flags` 0 (input ends the
+wait) and 36 000 (`0x8CA0`) sets bit `0x8000`. `ENDING` and `REPLAY` end
+with `SETQUITCODE 1`, then jump to their own `LOOP` block forever: the host
+stops the script on that code (inferred).
+
 #### Functions not documented yet
 
-The other 8 functions called by the scripts are registered by
-`Engine.sdll` (`WAITTIME`, `SETQUITCODE`), `NameEntry.sdll`
-(`NAMEENTRY`, `SETDEFAULTNAME`), `EasyTitle.sdll` (`EASYTITLE`) and
-`EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`, `EASYREPLAYMODE`) (by
-where the names are stored). Their arguments are not documented yet.
+The other 6 functions called by the scripts are registered by
+`NameEntry.sdll` (`NAMEENTRY`, `SETDEFAULTNAME`), `EasyTitle.sdll`
+(`EASYTITLE`) and `EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`,
+`EASYREPLAYMODE`) (by where the names are stored). Their arguments are not
+documented yet.
 
 `tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`,
 `summer_radish_function_calls_fit_their_handlers`) checks all of this on the

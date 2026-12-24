@@ -134,12 +134,23 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10006a10L, "Host_RestoreResult"},
     };
 
+    private static final Object[][] ENGINE_SDLL = {
+        {0x100019e0L, "Fn_WAITTIME"},
+        {0x10001ad0L, "Fn_SETQUITCODE"},
+        {0x10001b50L, "RegisterEngineFunctions"},
+        {0x100038e0L, "WaitTime"},
+        {0x10006b70L, "RegisterScriptFunction"},
+        {0x10006c10L, "Host_IsQuitting"},
+        {0x10006c50L, "Host_SetQuitCode"},
+    };
+
     private static final Map<String, Object[][]> MODULES = Map.of(
         "3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD,
         "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL,
         "70d8c5774b64824075973dc19789a25b76b303e48d471f7c60d27600232d2aa8", GRAPHIC_SDLL,
         "8a4318079de272ee1e93663fec5e5d3ddf2664ecd431b58388bff04ded0692f6", SOUND_SDLL,
-        "1b921ea79fd69ef1d24839e1ad5ceb801f518539fd016bd76493ddfc59576565", SUMMERRADISH_SDLL);
+        "1b921ea79fd69ef1d24839e1ad5ceb801f518539fd016bd76493ddfc59576565", SUMMERRADISH_SDLL,
+        "6f14a3cebdde637646de0cca4e8225fdc1232f25381c1dcb03214e5607f4c412", ENGINE_SDLL);
 
     private int created, renamed, kept, missing;
     private boolean overwrite;

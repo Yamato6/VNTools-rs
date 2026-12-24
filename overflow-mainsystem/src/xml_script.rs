@@ -598,6 +598,12 @@ pub const SIGNATURES: &[Signature] = &[
     sig("MAPSELECT", "SummerRadish.sdll", &[opt("map", Int)]),
     sig("TOPLADY", "SummerRadish.sdll", &[]),
     sig("BYTEVIEW", "SummerRadish.sdll", &[]),
+    sig(
+        "WAITTIME",
+        "Engine.sdll",
+        &[opt("ms", Int), opt("flags", Int)],
+    ),
+    sig("SETQUITCODE", "Engine.sdll", &[opt("code", Int)]),
 ];
 
 /// Base length in milliseconds of a `FADEOUTBGM` fade, by its `speed`
