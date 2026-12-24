@@ -73,7 +73,8 @@ pub enum Command {
 #[derive(Subcommand)]
 pub enum TextCommand {
     /// Write one PO file per script with the text shown to the player
-    /// (dialogue, speakers and choices), ready for translation.
+    /// (dialogue, speakers and choices), ready for translation. Reads the
+    /// .scr or .xml scripts of the pack.
     Export {
         /// Path to SCRIPT.cmp.
         pack: PathBuf,
@@ -255,23 +256,40 @@ fn save_info(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Every script of a pack, parsed.
-fn read_scripts(path: &Path) -> Result<Vec<(String, Script)>, String> {
+/// A script of either build: compiled `.scr` or XML `.xml`.
+enum AnyScript {
+    Scr(Script),
+    Xml(XmlScript),
+}
+
+/// Every script of a pack, parsed by extension (`.scr` or `.xml`).
+fn read_scripts(path: &Path) -> Result<Vec<(String, AnyScript)>, String> {
     let mut pack = open(path)?;
     let mut scripts = Vec::new();
     for entry in pack.entries().to_vec() {
-        if extension(&entry.name) != "scr" {
-            continue;
-        }
+        let xml = match extension(&entry.name).as_str() {
+            "scr" => false,
+            "xml" => true,
+            _ => continue,
+        };
         let data = pack
             .read(&entry)
             .map_err(|e| format!("{}: {e}", entry.name))?;
-        let parsed = Script::parse(&data).map_err(|e| format!("{}: {e}", entry.name))?;
+        let parsed = if xml {
+            XmlScript::parse(&data)
+                .map(AnyScript::Xml)
+                .map_err(|e| e.to_string())
+        } else {
+            Script::parse(&data)
+                .map(AnyScript::Scr)
+                .map_err(|e| e.to_string())
+        }
+        .map_err(|e| format!("{}: {e}", entry.name))?;
         scripts.push((entry.name, parsed));
     }
     if scripts.is_empty() {
         return Err(format!(
-            "{}: no scripts (.scr) in this pack",
+            "{}: no scripts (.scr or .xml) in this pack",
             path.display()
         ));
     }
@@ -283,7 +301,11 @@ fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<()
         .iter()
         .map(|(name, script)| {
             let file = output.join(format!("{}.po", text::script_key(name)));
-            (file, text::export(name, script, lang))
+            let catalog = match script {
+                AnyScript::Scr(s) => text::export(name, s, lang),
+                AnyScript::Xml(s) => text::export_xml(name, s, lang),
+            };
+            (file, catalog)
         })
         .collect();
     crate::write_catalogs(output, catalogs, force)
@@ -304,7 +326,10 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
     let (mut total, mut translated) = (0, 0);
     let mut rows = Vec::new();
     for (name, script) in &scripts {
-        let (progress, found) = translation.check(name, script);
+        let (progress, found) = match script {
+            AnyScript::Scr(s) => translation.check(name, s),
+            AnyScript::Xml(s) => translation.check_xml(name, s),
+        };
         total += progress.total;
         translated += progress.translated;
         if progress.translated > 0 {

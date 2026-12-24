@@ -313,6 +313,35 @@ impl XmlScript {
             Some(node)
         })
     }
+
+    /// The text of every `STR` constant, in [`XmlScript::walk`] order.
+    pub fn strings_mut(&mut self) -> Vec<&mut String> {
+        fn collect<'a>(node: &'a mut Node, out: &mut Vec<&'a mut String>) {
+            match node {
+                Node::Value {
+                    kind: ValueKind::Str,
+                    text,
+                } => out.push(text),
+                Node::Value { .. } | Node::Return | Node::GameStart | Node::GameEnd => {}
+                Node::Operator { args, .. } | Node::Function { args, .. } => {
+                    args.iter_mut().for_each(|a| collect(a, out));
+                }
+                Node::Resource { values, .. } => values.iter_mut().for_each(|v| collect(v, out)),
+                Node::IfBlock(ifs) => {
+                    for i in ifs {
+                        collect(&mut i.condition, out);
+                        i.body.iter_mut().for_each(|b| collect(b, out));
+                    }
+                }
+                Node::Jump(target) | Node::Call(target) => collect(target, out),
+            }
+        }
+        let mut out = Vec::new();
+        for block in &mut self.blocks {
+            block.body.iter_mut().for_each(|n| collect(n, &mut out));
+        }
+        out
+    }
 }
 
 impl Node {
@@ -1468,6 +1497,24 @@ mod tests {
             s.listing(),
             "block\n  F(local:12, local:\"a b\", int:x, \"q\\\"\\\\\\n\", bool:TRUE, nil:\"\", !(1 == 2))\n"
         );
+    }
+
+    #[test]
+    fn strings_mut_follows_walk_order() {
+        let mut s = XmlScript::parse(SAMPLE.as_bytes()).unwrap();
+        let walked: Vec<String> = s
+            .walk()
+            .filter_map(|n| n.value(ValueKind::Str))
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(walked, ["あら。　\u{f8f1}くん。", "day::昼"]);
+        let mut strings = s.strings_mut();
+        assert_eq!(strings.len(), 2);
+        *strings[0] = "<Hi> & bye".into();
+        let bytes = s.to_bytes();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(text.contains("<CREATE type=\"STR\">&lt;Hi&gt; &amp; bye</CREATE>"));
+        assert_eq!(XmlScript::parse(&bytes).unwrap(), s);
     }
 
     #[test]

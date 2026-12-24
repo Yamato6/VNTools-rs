@@ -21,6 +21,16 @@
 //! translation should keep them.
 //! The engine turns text into the system's ANSI code page (Shift-JIS on a
 //! Japanese system) before drawing it and wraps lines itself.
+//!
+//! XML scripts (Summer Radish Vacation!!, [`XmlScript`]) hold their text in
+//! `STR` constants of a `RESOURCE`: the text of a `MESSAGE` and every choice
+//! of a `SELECT` ([`Node::resource_view`]). The position in a key is the
+//! number of the `STR` among all the `STR` constants of the file, in file
+//! order ([`XmlScript::strings_mut`]), so it plays the part of the string
+//! table index. The characters `U+F8F0 + n` that the engine replaces with
+//! `PlayerName0n` are written `*n` in the PO files ([`xml_to_po`]), which no
+//! shipped text contains: `*0` is the hero's family name, `*1` his given
+//! name.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -29,6 +39,7 @@ use std::path::Path;
 use vntools_po::{Catalog, Message};
 
 use crate::script::{Insn, Script};
+use crate::xml_script::{Node, PLAYER_NAME_BASE, ResourceView, ValueKind, XmlScript};
 
 /// How a string is shown to the player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -149,16 +160,106 @@ pub fn placeholders(text: &str) -> Vec<String> {
     found
 }
 
-/// Builds the PO catalog for one script, with empty translations.
-/// `language` goes to the `Language` header (may be empty).
-pub fn export(name: &str, script: &Script, language: &str) -> Catalog {
-    let key = script_key(name);
+/// How many `PlayerName0n` variables a message can show.
+pub const XML_PLAYER_NAMES: u32 = 8;
+
+/// An XML script text as it is written in a PO file: `U+F8F0 + n` becomes
+/// `*n`.
+pub fn xml_to_po(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let n = (c as u32).wrapping_sub(PLAYER_NAME_BASE as u32);
+        if n < XML_PLAYER_NAMES {
+            out.push('*');
+            out.extend(char::from_digit(n, 10));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The reverse of [`xml_to_po`]: `*n` (n = 0 to 7) becomes `U+F8F0 + n`.
+pub fn po_to_xml(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let n = chars.peek().and_then(|d| d.to_digit(10));
+        match n.filter(|&n| c == '*' && n < XML_PLAYER_NAMES) {
+            Some(n) => {
+                chars.next();
+                out.extend(char::from_u32(PLAYER_NAME_BASE as u32 + n));
+            }
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// A string an XML script shows to the player.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct XmlTextEntry {
+    /// Number of the `STR` among the file's `STR` constants.
+    pub index: u32,
+    /// [`Role::Dialogue`] or [`Role::Choice`].
+    pub role: Role,
+    /// `no` of the `RESOURCE` that holds it.
+    pub resource: String,
+    /// For a choice, its number in the `SELECT` (the result), from 0.
+    pub choice: Option<usize>,
+    /// For dialogue, the row of the name plate, if it has one.
+    pub name_plate: Option<i32>,
+    /// The text, with name placeholders as `*n` ([`xml_to_po`]).
+    pub text: String,
+}
+
+/// The strings an XML script shows to the player, in file order.
+pub fn analyze_xml(script: &XmlScript) -> Vec<XmlTextEntry> {
+    let is_str = |n: &Node| n.value(ValueKind::Str).is_some();
+    let mut entries = Vec::new();
+    let mut strings = 0u32;
+    for node in script.walk() {
+        if is_str(node) {
+            strings += 1;
+        }
+        let (Some(view), Node::Resource { no, values }) = (node.resource_view(), node) else {
+            continue;
+        };
+        // The index of the `STR` at `values[i]`: its children come right
+        // after the resource in walk order.
+        let index = |i: usize| strings + values[..i].iter().filter(|v| is_str(v)).count() as u32;
+        match view {
+            ResourceView::Message(m) => entries.push(XmlTextEntry {
+                index: index(2),
+                role: Role::Dialogue,
+                resource: no.clone(),
+                choice: None,
+                name_plate: (m.name_plate >= 0).then_some(m.name_plate),
+                text: xml_to_po(m.text),
+            }),
+            ResourceView::Choices(choices) => {
+                entries.extend(choices.iter().enumerate().map(|(k, c)| XmlTextEntry {
+                    index: index(2 + 2 * k),
+                    role: Role::Choice,
+                    resource: no.clone(),
+                    choice: Some(k),
+                    name_plate: None,
+                    text: xml_to_po(c.text),
+                }));
+            }
+        }
+    }
+    entries
+}
+
+/// A PO catalog with the usual headers and no messages.
+fn new_catalog(name: &str, key: &str, language: &str) -> Catalog {
     let mut catalog = Catalog {
         header_comments: vec![format!("Text of {name}, extracted by vntools.")],
         ..Catalog::default()
     };
     for (field, value) in [
-        ("Project-Id-Version", key.as_str()),
+        ("Project-Id-Version", key),
         ("MIME-Version", "1.0"),
         ("Content-Type", "text/plain; charset=UTF-8"),
         ("Content-Transfer-Encoding", "8bit"),
@@ -167,6 +268,14 @@ pub fn export(name: &str, script: &Script, language: &str) -> Catalog {
     ] {
         catalog.set_header_field(field, value);
     }
+    catalog
+}
+
+/// Builds the PO catalog for one script, with empty translations.
+/// `language` goes to the `Language` header (may be empty).
+pub fn export(name: &str, script: &Script, language: &str) -> Catalog {
+    let key = script_key(name);
+    let mut catalog = new_catalog(name, &key, language);
     for entry in analyze(script) {
         let Some(original) = script.strings.get(entry.index as usize) else {
             continue;
@@ -183,6 +292,30 @@ pub fn export(name: &str, script: &Script, language: &str) -> Catalog {
             id: original.clone(),
             extracted_comments: comments,
             references: vec![format!("{name}:{}", entry.insn)],
+            ..Message::default()
+        });
+    }
+    catalog
+}
+
+/// Builds the PO catalog for one XML script, with empty translations.
+/// References point at the `RESOURCE` (`<file>:<no>`).
+pub fn export_xml(name: &str, script: &XmlScript, language: &str) -> Catalog {
+    let key = script_key(name);
+    let mut catalog = new_catalog(name, &key, language);
+    for entry in analyze_xml(script) {
+        let mut comments = vec![entry.role.name().to_owned()];
+        if let Some(row) = entry.name_plate {
+            comments.push(format!("name plate {row}"));
+        }
+        if let Some(k) = entry.choice {
+            comments.push(format!("choice {k}"));
+        }
+        catalog.messages.push(Message {
+            context: Some(format!("{key}:{}", entry.index)),
+            id: entry.text,
+            extracted_comments: comments,
+            references: vec![format!("{name}:{}", entry.resource)],
             ..Message::default()
         });
     }
@@ -216,8 +349,8 @@ pub enum Issue {
         original: Vec<String>,
         translated: Vec<String>,
     },
-    /// The translation has a line break, which the engine does not handle
-    /// (it wraps lines itself). It is counted anyway.
+    /// The translation has a line break, which no original text has (the
+    /// engine wraps lines itself). It is counted anyway.
     LineBreak { script: String, index: u32 },
 }
 
@@ -252,7 +385,7 @@ impl fmt::Display for Issue {
             ),
             Self::LineBreak { script, index } => write!(
                 f,
-                "{script}:{index}: line break in the translation (the engine wraps lines itself)"
+                "{script}:{index}: line break in the translation (no original text has one)"
             ),
         }
     }
@@ -355,44 +488,43 @@ impl Translation {
         Ok((translation, issues))
     }
 
-    /// Goes through the translations of `name` against `script`: counts
-    /// them and finds their problems, and with `apply` replaces the texts
-    /// of the ones whose original still matches.
-    fn visit(&self, name: &str, script: &mut Script, apply: bool) -> (Progress, Vec<Issue>) {
+    /// Goes through the translations of `name` against the texts the
+    /// script shows (`shown`, position to original as written in the PO
+    /// files): counts them, finds their problems, and calls `apply` with
+    /// the ones whose original still matches.
+    fn visit(
+        &self,
+        name: &str,
+        shown: &BTreeMap<u32, String>,
+        mut apply: impl FnMut(u32, &str),
+    ) -> (Progress, Vec<Issue>) {
         let key = script_key(name);
-        let entries = analyze(script);
         let mut progress = Progress {
-            total: entries.len(),
+            total: shown.len(),
             translated: 0,
         };
         let mut issues = Vec::new();
         let Some(texts) = self.scripts.get(&key) else {
             return (progress, issues);
         };
-        let shown: BTreeSet<u32> = entries.iter().map(|e| e.index).collect();
         for (&index, t) in texts {
-            let Some(found) = script
-                .strings
-                .get(index as usize)
-                .filter(|_| shown.contains(&index))
-                .cloned()
-            else {
+            let Some(found) = shown.get(&index) else {
                 issues.push(Issue::UnknownEntry {
                     script: key.clone(),
                     index,
                 });
                 continue;
             };
-            if found != t.source {
+            if *found != t.source {
                 issues.push(Issue::Stale {
                     script: key.clone(),
                     index,
                     expected: t.source.clone(),
-                    found,
+                    found: found.clone(),
                 });
                 continue;
             }
-            let (original, translated) = (placeholders(&found), placeholders(&t.text));
+            let (original, translated) = (placeholders(found), placeholders(&t.text));
             if original != translated {
                 issues.push(Issue::Placeholders {
                     script: key.clone(),
@@ -407,25 +539,57 @@ impl Translation {
                     index,
                 });
             }
-            if apply {
-                script.strings[index as usize] = t.text.clone();
-            }
+            apply(index, &t.text);
             progress.translated += 1;
         }
         (progress, issues)
     }
 
+    /// The texts `script` shows, by string table index.
+    fn shown(script: &Script) -> BTreeMap<u32, String> {
+        analyze(script)
+            .iter()
+            .filter_map(|e| Some((e.index, script.strings.get(e.index as usize)?.clone())))
+            .collect()
+    }
+
+    /// The texts an XML script shows, by `STR` number, as in the PO files.
+    fn shown_xml(script: &XmlScript) -> BTreeMap<u32, String> {
+        analyze_xml(script)
+            .into_iter()
+            .map(|e| (e.index, e.text))
+            .collect()
+    }
+
     /// Checks the translations of `name` against `script`.
     pub fn check(&self, name: &str, script: &Script) -> (Progress, Vec<Issue>) {
-        let mut copy = script.clone();
-        self.visit(name, &mut copy, false)
+        self.visit(name, &Self::shown(script), |_, _| {})
     }
 
     /// Replaces the texts of `script` (named `name`) with their
     /// translations. Translations whose original no longer matches are
     /// skipped; the others are applied, and problems are returned.
     pub fn apply(&self, name: &str, script: &mut Script) -> (Progress, Vec<Issue>) {
-        self.visit(name, script, true)
+        let shown = Self::shown(script);
+        self.visit(name, &shown, |index, text| {
+            script.strings[index as usize] = text.to_owned();
+        })
+    }
+
+    /// Checks the translations of `name` against an XML script.
+    pub fn check_xml(&self, name: &str, script: &XmlScript) -> (Progress, Vec<Issue>) {
+        self.visit(name, &Self::shown_xml(script), |_, _| {})
+    }
+
+    /// Replaces the texts of an XML script with their translations, like
+    /// [`Translation::apply`]; `*n` placeholders become `U+F8F0 + n`
+    /// ([`po_to_xml`]).
+    pub fn apply_xml(&self, name: &str, script: &mut XmlScript) -> (Progress, Vec<Issue>) {
+        let shown = Self::shown_xml(script);
+        let mut strings = script.strings_mut();
+        self.visit(name, &shown, |index, text| {
+            *strings[index as usize] = po_to_xml(text);
+        })
     }
 
     /// Issues for translated scripts that are not among `names`.
@@ -594,5 +758,120 @@ mod tests {
         let (progress, issues) = t.check("a.scr", &s);
         assert_eq!(progress.translated, 1);
         assert!(issues.is_empty());
+    }
+
+    /// A `JUMP` (not text), a message with the hero's given name, then a
+    /// `SELECT` of two choices.
+    const XML: &str = r#"<?xml version="1.0"?>
+<SCRIPT>
+<BLOCK label="a">
+<JUMP>
+<CREATE type="STR">::b</CREATE>
+</JUMP>
+<RESOURCE no="0">
+<CREATE type="INT">0</CREATE>
+<CREATE type="GSCRIPT">0</CREATE>
+<CREATE type="STR">&#xF8F1;くん、おはよう。</CREATE>
+<CREATE type="INT">3</CREATE>
+<CREATE type="INT">5</CREATE>
+<CREATE type="STR">v001</CREATE>
+</RESOURCE>
+<FUNCTION name="MESSAGE"/>
+<RESOURCE no="1">
+<CREATE type="INT">1</CREATE>
+<CREATE type="GSCRIPT">1</CREATE>
+<CREATE type="STR">はい</CREATE>
+<CREATE type="GSCRIPT">2</CREATE>
+<CREATE type="STR">いいえ</CREATE>
+</RESOURCE>
+<FUNCTION name="SELECT">
+<CREATE type="LOCAL">RESULT</CREATE>
+<CREATE type="BOOL">TRUE</CREATE>
+<CREATE type="BOOL">TRUE</CREATE>
+</FUNCTION>
+</BLOCK>
+</SCRIPT>
+"#;
+
+    #[test]
+    fn placeholders_in_xml_text() {
+        assert_eq!(xml_to_po("\u{f8f0}\u{f8f1}\u{f8f8}"), "*0*1\u{f8f8}");
+        assert_eq!(po_to_xml("*0 *1 *8 *"), "\u{f8f0} \u{f8f1} *8 *");
+        assert_eq!(po_to_xml(&xml_to_po("あ\u{f8f7}い")), "あ\u{f8f7}い");
+    }
+
+    #[test]
+    fn finds_xml_text() {
+        let s = XmlScript::parse(XML.as_bytes()).unwrap();
+        let found: Vec<_> = analyze_xml(&s)
+            .into_iter()
+            .map(|e| (e.index, e.role, e.resource, e.choice, e.name_plate, e.text))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    1,
+                    Role::Dialogue,
+                    "0".into(),
+                    None,
+                    Some(3),
+                    "*1くん、おはよう。".into()
+                ),
+                (3, Role::Choice, "1".into(), Some(0), None, "はい".into()),
+                (4, Role::Choice, "1".into(), Some(1), None, "いいえ".into()),
+            ]
+        );
+        let catalog = export_xml("DAY.XML", &s, "en");
+        assert_eq!(catalog.messages.len(), 3);
+        assert_eq!(catalog.messages[0].context.as_deref(), Some("day:1"));
+        assert_eq!(catalog.messages[0].id, "*1くん、おはよう。");
+        assert_eq!(
+            catalog.messages[0].extracted_comments,
+            ["dialogue", "name plate 3"]
+        );
+        assert_eq!(
+            catalog.messages[2].extracted_comments,
+            ["choice", "choice 1"]
+        );
+        assert_eq!(catalog.messages[2].references, ["DAY.XML:1"]);
+    }
+
+    #[test]
+    fn applies_xml_translation() {
+        let mut s = XmlScript::parse(XML.as_bytes()).unwrap();
+        let mut catalog = export_xml("day.xml", &s, "en");
+        catalog.messages[0].string = "Morning, *1 <3".into();
+        catalog.messages[1].string = "Yes".into();
+        let mut t = Translation::new();
+        assert!(
+            t.add_catalog("day.po", &Catalog::parse(&catalog.write()).unwrap())
+                .is_empty()
+        );
+        t.insert("day", 0, "::b".into(), "x".into());
+        t.insert("day", 4, "old".into(), "No".into());
+
+        let (progress, issues) = t.apply_xml("DAY.XML", &mut s);
+        assert_eq!(
+            progress,
+            Progress {
+                total: 3,
+                translated: 2
+            }
+        );
+        assert_eq!(issues.len(), 2);
+        assert!(issues.contains(&Issue::UnknownEntry {
+            script: "day".into(),
+            index: 0
+        }));
+        assert!(matches!(issues[1], Issue::Stale { index: 4, .. }));
+        let bytes = s.to_bytes();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(text.contains("<CREATE type=\"STR\">Morning, &#xF8F1; &lt;3</CREATE>"));
+        assert!(text.contains("<CREATE type=\"STR\">::b</CREATE>"));
+        let back = XmlScript::parse(&bytes).unwrap();
+        assert_eq!(back, s);
+        let texts: Vec<_> = analyze_xml(&back).into_iter().map(|e| e.text).collect();
+        assert_eq!(texts, ["Morning, *1 <3", "Yes", "いいえ"]);
     }
 }

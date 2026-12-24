@@ -19,5 +19,5 @@ pub use graphic::{AnimPart, Bgd, Cgd, Chr, Cmap, Image, ImageError, Manp, SeqOp,
 pub use pack::{Entry, Pack, PackError};
 pub use save::{Flags, History, HistoryKind, HistoryRecord, Save, SaveError, SavedHistory};
 pub use script::{Insn, Script, ScriptError};
-pub use text::{Role, TextEntry, Translation};
+pub use text::{Role, TextEntry, Translation, XmlTextEntry};
 pub use xml_script::{XmlScript, XmlScriptError};

@@ -905,6 +905,16 @@ as many enabling arguments (`BOOL TRUE`, or an `OPERATOR` in 12).
 `MESSWINDOW` (`Fn_MESSWINDOW` `0x1000ac70`) shows the message window when its
 `INT` argument is not 0, and hides it when it is 0 or missing.
 
+The player sees only these texts: the scripts hold no speaker names (the
+name plate is a picture) and the other `STR` constants are jump targets,
+picture, sound and INI names. `text.rs` exports 11 592 messages and 335
+choices from 150 of the 167 scripts. The key of each text is the number of
+its `STR` among all the `STR` constants of the file, in file order (D18).
+The PO files write `U+F8F0 + n` as `*n` (`*0` 10 times, `*1` 356 times),
+since no text contains `*`. No text has a line break. A translated text is
+escaped like the rest (`&lt;`, `&amp;`, `&#xF8F1;`), so the script still
+parses (test `summer_radish_text_exports_and_applies`).
+
 #### Pictures and wipes
 
 `Graphic.sdll` (SHA-256 `70d8c577…232d2aa8`) registers `WIPE`, `LOADEVENT`,

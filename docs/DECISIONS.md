@@ -80,3 +80,12 @@ parses and writes it without a dependency: `roxmltree` and `xmlparser` only
 read, and with `quick-xml` the shipped layout (`&#xF8F1;` references,
 self-closing empty elements) would still be written by hand. The writer
 emits that one layout, so files edited by other tools come back normalised.
+
+**D18. XML script texts are keyed by `STR` number.** Under D6, the position
+in a Summer Radish Vacation!! key is the number of the `STR` constant among
+all the `STR` constants of the file, in file order: the counterpart of the
+string table index, one number per text even when a `RESOURCE` holds several
+choices. The `U+F8F0 + n` characters the engine replaces with `PlayerName0n`
+are written `*n` in PO files, since translators cannot see private-use
+characters and no shipped text contains `*`; `text::po_to_xml` turns them
+back when a translation is applied.

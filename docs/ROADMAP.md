@@ -77,7 +77,7 @@ when a step is done.
 - [x] XML scripts: EasyTitle.sdll function (title menu)
 - [x] XML scripts: EasyOmakeMode.sdll functions (CG, sound and replay modes)
 - [x] XML scripts: listing in the CLI (`ms disasm`)
-- [ ] Text export for translation (PO)
+- [x] Text export for translation (PO): 11 592 messages and 335 choices; `ms text export|check` read `.scr` or `.xml`
 - [ ] INI members, `ENGINE.INI`, saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`, `SMRADISH.INI`)
 - [ ] Opening movie (`summer_op.mpg`), screens and extras
 - [ ] Fuzz targets

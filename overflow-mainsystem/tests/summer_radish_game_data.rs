@@ -796,3 +796,94 @@ fn summer_radish_function_calls_fit_their_handlers() {
     // Every function the scripts call has a signature.
     assert!(unread.is_empty(), "{unread:?}");
 }
+
+#[test]
+fn summer_radish_text_exports_and_applies() {
+    use overflow_mainsystem::text::{self, Progress, Role, Translation};
+    use overflow_mainsystem::xml_script::XmlScript;
+    use vntools_po::Catalog;
+    let Some(path) = pack_path("SCRIPT") else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let mut roles = BTreeMap::new();
+    let (mut with_text, mut placeholders) = (0, BTreeMap::new());
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let script = XmlScript::parse(&data).unwrap();
+        let entries = text::analyze_xml(&script);
+        for entry in &entries {
+            *roles.entry(entry.role).or_insert(0) += 1;
+            for p in text::placeholders(&entry.text) {
+                *placeholders.entry(p).or_insert(0) += 1;
+            }
+        }
+        if entries.is_empty() {
+            continue;
+        }
+        with_text += 1;
+
+        // Untouched texts give the file back byte for byte.
+        let mut catalog = text::export_xml(&e.name, &script, "en");
+        assert_eq!(catalog.messages.len(), entries.len());
+        for m in &mut catalog.messages {
+            m.string = m.id.clone();
+        }
+        let mut same = Translation::new();
+        let issues = same.add_catalog("same.po", &Catalog::parse(&catalog.write()).unwrap());
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut copy = script.clone();
+        let (progress, issues) = same.apply_xml(&e.name, &mut copy);
+        assert!(issues.is_empty(), "{}: {issues:?}", e.name);
+        assert_eq!(progress.translated, entries.len());
+        assert!(
+            copy.to_bytes() == data,
+            "{}: identity changed the file",
+            e.name
+        );
+
+        // A full translation that keeps the placeholders and needs escaping.
+        let mut t = Translation::new();
+        for entry in &entries {
+            let names: String = text::placeholders(&entry.text).concat();
+            t.insert(
+                &e.name,
+                entry.index,
+                entry.text.clone(),
+                format!("<{}> & {names}", entry.index),
+            );
+        }
+        let (progress, issues) = t.check_xml(&e.name, &script);
+        assert!(issues.is_empty(), "{}: {issues:?}", e.name);
+        let mut translated = script.clone();
+        assert_eq!(
+            t.apply_xml(&e.name, &mut translated),
+            (progress, Vec::new())
+        );
+        assert_eq!(
+            progress,
+            Progress {
+                total: entries.len(),
+                translated: entries.len()
+            }
+        );
+        let back = XmlScript::parse(&translated.to_bytes()).unwrap();
+        assert_eq!(back, translated, "{}", e.name);
+        let after = text::analyze_xml(&back);
+        assert_eq!(after.len(), entries.len());
+        for (a, b) in after.iter().zip(&entries) {
+            assert_eq!((a.index, a.role), (b.index, b.role));
+            assert!(a.text.starts_with(&format!("<{}> & ", b.index)), "{a:?}");
+        }
+    }
+    assert_eq!(with_text, 150);
+    assert_eq!(
+        roles,
+        BTreeMap::from([(Role::Dialogue, 11_592), (Role::Choice, 335)])
+    );
+    assert_eq!(
+        placeholders,
+        BTreeMap::from([("*0".to_owned(), 10), ("*1".to_owned(), 356)])
+    );
+}
