@@ -522,7 +522,7 @@ use ArgKind::{Int, Str};
 /// The functions whose handlers have been read, in registration order per
 /// module. Registered but never called by the scripts, and not listed:
 /// `ADDVOICEANIMECHAR`, `QUAKEX`, `QUAKEY`, `SCROLLCG`, `SCROLLBG`,
-/// `PLAYVOICE`, `STOPVOICE`, `WAITVOICE`.
+/// `PLAYVOICE`, `STOPVOICE`, `WAITVOICE`, `AUTOSAVE`, `TITLE`.
 pub const SIGNATURES: &[Signature] = &[
     sig("MESSWINDOW", "Message.sdll", &[opt("show", Int)]),
     sig("MESSAGE", "Message.sdll", &[]),
@@ -594,12 +594,84 @@ pub const SIGNATURES: &[Signature] = &[
         "Sound.sdll",
         &[opt("timeout", Int), opt("flags", Int)],
     ),
+    sig("UNISELECT", "SummerRadish.sdll", &[]),
+    sig("MAPSELECT", "SummerRadish.sdll", &[opt("map", Int)]),
+    sig("TOPLADY", "SummerRadish.sdll", &[]),
+    sig("BYTEVIEW", "SummerRadish.sdll", &[]),
 ];
 
 /// Base length in milliseconds of a `FADEOUTBGM` fade, by its `speed`
 /// argument (3 and above count as 0). `Sound.sdll` scales it by
 /// `(1000 - s) / 500`, `s` being a speed the host reports.
 pub const BGM_FADE_MS: [u32; 3] = [1000, 500, 2000];
+
+/// Places by number: the value `MAPSELECT` stores in `移動場所`, and the
+/// variable `CHAR_<place>` whose value picks the face shown on the place.
+pub const PLACES: [&str; 15] = [
+    "寮",
+    "夏蕪",
+    "駅",
+    "道路",
+    "海",
+    "ロビー",
+    "瞬",
+    "神楽",
+    "踊子",
+    "舞",
+    "フロア",
+    "レジ",
+    "倉庫",
+    "カフェ",
+    "店前",
+];
+
+/// One of the maps `MAPSELECT` shows; the paths are `GRAPHIC.cmp` members.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaceMap {
+    pub picture: &'static str,
+    /// Click map whose area `n` + 1 is place `places[n]`.
+    pub click_map: &'static str,
+    /// Highlight of each place.
+    pub chips: &'static str,
+    /// Place numbers (indices into [`PLACES`]) by area.
+    pub places: &'static [u8],
+}
+
+/// The maps by `MAPSELECT`'s argument (`SummerRadish.sdll` table at
+/// `0x100154b0`, 9 words each). Faces come from `MAP/FACE.TEXB`.
+pub const MAPS: [PlaceMap; 3] = [
+    PlaceMap {
+        picture: "MAP/MAP_HIRU.CGD",
+        click_map: "MAP/MAP_MAP.CMAP",
+        chips: "MAP/MAP_CHIP.TEXB",
+        places: &[0, 1, 2, 3, 4],
+    },
+    PlaceMap {
+        picture: "MAP/MAP_YORU.CGD",
+        click_map: "MAP/MAP_YORU.CMAP",
+        chips: "MAP/MAP_CHIP.TEXB",
+        places: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    },
+    PlaceMap {
+        picture: "MAP/TENNAI.CGD",
+        click_map: "MAP/TENNAI_MAP.CMAP",
+        chips: "MAP/TENNAI.TEXB",
+        places: &[11, 10, 12, 13, 14],
+    },
+];
+
+/// Pictures `BYTEVIEW` shows for places 10 to 14 (`GRAPHIC.cmp` members).
+pub const BYTE_PICTURES: [&str; 5] = [
+    "BYTE/FLOOR.CGD",
+    "BYTE/REGISTER.CGD",
+    "BYTE/SOUKO.CGD",
+    "BYTE/OPENCAFE.CGD",
+    "BYTE/MISEMAE.CGD",
+];
+
+/// The value `TOPLADY` stores in `FLAG020`, by which of `FLAG001` to
+/// `FLAG004` is the largest (the first one on a tie).
+pub const TOPLADY_RESULTS: [i32; 4] = [4, 5, 3, 6];
 
 /// The signature of an engine function, if its handler has been read.
 pub fn signature(name: &str) -> Option<&'static Signature> {

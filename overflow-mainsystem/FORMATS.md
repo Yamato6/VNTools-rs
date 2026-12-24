@@ -1007,11 +1007,65 @@ With mode `0x8000` or more, `PLAYBGM` sets the track up without starting
 it, `FADEOUTBGM` stops the music at once, `PLAYSE` only records the name
 when its second `INT` is not 0, and `WAITSE` does not wait.
 
+#### Maps, uniforms and the job (`SummerRadish.sdll`)
+
+`SummerRadish.sdll` (SHA-256 `1b921ea7…59576565`) is the game's own module.
+Its `InitSystem` export registers `UNISELECT`, `MAPSELECT`, `AUTOSAVE`,
+`TOPLADY`, `BYTEVIEW` and `TITLE` (`RegisterScriptFunction` `0x100068f0`);
+the scripts never call `AUTOSAVE` (`INT`, `STR`, `STR`) or `TITLE`. The
+functions read and write script variables by name, not through results.
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `UNISELECT` (`0x10003d00`) | none | uniform screen (`UNIFORM/UNICHOICE.*`, `KAKUNIN.*`, `kakunin_a` to `_c`; `Uniform_Run` `0x100052c0`, not traced further); the choice `c` (0 to 2, inferred) sets `制服番号` = `c` + 2 and `EV制服` = `c` + 24, the suffixes of "Pictures and wipes" |
+| `MAPSELECT` (`0x100044d0`) | `INT` map [0] | map screen; sets `移動場所` to the number of the place clicked |
+| `TOPLADY` (`0x10004350`) | none | sets `FLAG020` to 4, 5, 3 or 6 when `FLAG001`, `FLAG002`, `FLAG003` or `FLAG004` is the largest, the first one on a tie (`xml_script::TOPLADY_RESULTS`) |
+| `BYTEVIEW` (`0x10003ce0`) | none | when `移動場所` is a place of the shop (10 to 14), shows its picture at (216, 161) for 2 000 ms, scaled as for `WIPE`, or until a click or key (`ByteView_Show` `0x10001080`) |
+
+Places are numbered as in `xml_script::PLACES`: 0 `寮`, 1 `夏蕪`, 2 `駅`,
+3 `道路`, 4 `海`, 5 `ロビー`, 6 `瞬`, 7 `神楽`, 8 `踊子`, 9 `舞`, 10 `フロア`,
+11 `レジ`, 12 `倉庫`, 13 `カフェ`, 14 `店前`. The maps (`xml_script::MAPS`,
+table at `0x100154b0`, 9 words each: picture, click map, highlight
+texture, area count, then pointers to per-area tables: two of rectangles
+(16 bytes each), keyboard moves (four per area, inferred), place numbers
+and face positions):
+
+| Map | Picture | Places, by click-map area |
+|--:|---|---|
+| 0 | `MAP/MAP_HIRU.CGD` (day) | 0 to 4 |
+| 1 | `MAP/MAP_YORU.CGD` (night) | 0 to 9 |
+| 2 | `MAP/TENNAI.CGD` (inside the shop) | 11, 10, 12, 13, 14 |
+
+`Map_Open` (`0x10001f30`) draws on each place the face of cell `v` − 2 of
+`MAP/FACE.TEXB` (98 × 62 cells), `v` being the variable `CHAR_<place>`
+(14 is cell 7); no face outside cells 0 to 7, nor on place 0 of map 1.
+`Map_Run` (`0x10001510`) lights the place under the mouse (area of the
+click map − 1) or the one the keys move to, and returns its number on
+a click. `DAY` calls each map once and the scripts compare `移動場所` with
+every place number; `arb_taiou` calls `BYTEVIEW` 17 times. `CHAR_瞬` is
+never set, so that place never shows a face. `CHAR_バイト` is not a place:
+the scripts set it to 0 or to the heroine of the job shift, which `DAY`
+uses to pick a scene (3 `神楽`, 4 `踊子`, 5 `舞`).
+
+The shop pictures of `BYTEVIEW` (`xml_script::BYTE_PICTURES`) are
+`BYTE/FLOOR`, `REGISTER`, `SOUKO`, `OPENCAFE` and `MISEMAE.CGD`, for places
+10 to 14.
+
+`UNISELECT` and `MAPSELECT` record their result with the host (message 13,
+`Host_RecordResult` `0x100069c0`). With a mode other than 0 (the value after
+the argument list, see "Pictures and wipes") they show nothing and take the
+recorded result back (message 14, `Host_RestoreResult` `0x10006a10`),
+writing the log line `ユニフォームロードに失敗しました。` or
+`マップロードに失敗しました。` when there is none: the mode looks like a replay
+of the script when a save is loaded (inferred). Both screens give up with
+the result −1 when host message 10 answers yes (`Host_IsQuitting`
+`0x10006940`, the engine closing, inferred). `BYTEVIEW` does nothing with a
+mode of `0x8000` or more; `TOPLADY` ignores the mode.
+
 #### Functions not documented yet
 
-The other 12 functions called by the scripts are registered by
-`SummerRadish.sdll` (`BYTEVIEW`, `TOPLADY`, `MAPSELECT`,
-`UNISELECT`), `Engine.sdll` (`WAITTIME`, `SETQUITCODE`), `NameEntry.sdll`
+The other 8 functions called by the scripts are registered by
+`Engine.sdll` (`WAITTIME`, `SETQUITCODE`), `NameEntry.sdll`
 (`NAMEENTRY`, `SETDEFAULTNAME`), `EasyTitle.sdll` (`EASYTITLE`) and
 `EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`, `EASYREPLAYMODE`) (by
 where the names are stored). Their arguments are not documented yet.

@@ -71,7 +71,8 @@ when a step is done.
 - [x] XML scripts: meaning of the elements, messages and choices (SCRIPT.mod, Message.sdll)
 - [x] XML scripts: Graphic.sdll functions (pictures, suffixes, character positions, wipes)
 - [x] XML scripts: Sound.sdll functions (music with intros, fades, sound effects)
-- [ ] XML scripts: arguments of the other 12 functions (SummerRadish, Engine, NameEntry, Easy* modules)
+- [x] XML scripts: SummerRadish.sdll functions (maps and places, uniforms, job pictures)
+- [ ] XML scripts: arguments of the other 8 functions (Engine, NameEntry, Easy* modules)
 - [ ] XML scripts: listing in the CLI
 - [ ] Text export for translation (PO)
 - [ ] INI members, `ENGINE.INI`, saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`, `SMRADISH.INI`)

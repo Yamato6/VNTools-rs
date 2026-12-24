@@ -607,13 +607,16 @@ fn summer_radish_scripts_follow_the_engine() {
 /// and every picture `Graphic.sdll` is asked for, with a constant suffix or
 /// one taken from a constant assigned to the suffix variable, is a member of
 /// `GRAPHIC.cmp` (FORMATS.md, "Pictures and wipes"); every BGM and sound
-/// effect `Sound.sdll` is asked for is a member of `SOUND.cmp` ("Sound").
+/// effect `Sound.sdll` is asked for is a member of `SOUND.cmp` ("Sound");
+/// the pictures of `SummerRadish.sdll` are members, and the place numbers
+/// and `CHAR_` variables the scripts use are its places ("Maps").
 #[test]
 fn summer_radish_function_calls_fit_their_handlers() {
     use std::collections::{BTreeSet, HashSet};
 
     use overflow_mainsystem::xml_script::{
-        Node, Operator, ValueKind, XmlScript, picture_suffix, signature,
+        BYTE_PICTURES, MAPS, Node, Operator, PLACES, ValueKind, XmlScript, picture_suffix,
+        signature,
     };
     let (Some(script_path), Some(graphic_path), Some(sound_path)) = (
         pack_path("SCRIPT"),
@@ -659,6 +662,42 @@ fn summer_radish_function_calls_fit_their_handlers() {
             }
         }
     }
+
+    for m in &MAPS {
+        for path in [m.picture, m.click_map, m.chips] {
+            assert!(members.contains(&path.to_uppercase()), "{path} missing");
+        }
+    }
+    for path in BYTE_PICTURES.iter().chain(&["MAP/FACE.TEXB"]) {
+        assert!(members.contains(&path.to_uppercase()), "{path} missing");
+    }
+    // `移動場所` is only compared with place numbers, and every `CHAR_`
+    // variable but `CHAR_バイト` (the job of the day) is a place.
+    let (mut places, mut char_vars) = (BTreeSet::new(), BTreeSet::new());
+    for (_, script) in &scripts {
+        for n in script.walk() {
+            match n {
+                Node::Operator { args, .. } => {
+                    if let [Node::Value { text: var, .. }, value] = args.as_slice()
+                        && var == "移動場所"
+                        && let Some(v) = value.value(ValueKind::Int)
+                    {
+                        places.insert(v.parse::<usize>().unwrap());
+                    }
+                }
+                Node::Value { text, .. } => {
+                    if let Some(place) = text.strip_prefix("CHAR_") {
+                        char_vars.insert(place);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(places, (0..PLACES.len()).collect());
+    let mut expected: BTreeSet<&str> = PLACES.into_iter().filter(|p| *p != "瞬").collect();
+    expected.insert("バイト");
+    assert_eq!(char_vars, expected);
 
     let mut calls: BTreeMap<&str, usize> = BTreeMap::new();
     let mut unread = BTreeSet::new();
@@ -733,28 +772,24 @@ fn summer_radish_function_calls_fit_their_handlers() {
             ("Graphic.sdll", 5_265),
             ("Message.sdll", 11_726),
             ("Sound.sdll", 963),
+            ("SummerRadish.sdll", 22),
         ])
     );
     assert_eq!(intros, BTreeMap::from([(false, 1), (true, 438)]));
     // The rest take a suffix computed from a choice (`2 + RESULT`) or set by
     // Config.sdll (`HAIR…`).
     assert_eq!((pictures, unresolved), (2_772, 445));
-    // Not read yet (SummerRadish, Engine, NameEntry, EasyTitle and
-    // EasyOmakeMode modules).
+    // Not read yet (Engine, NameEntry, EasyTitle and EasyOmakeMode modules).
     assert_eq!(
         unread,
         BTreeSet::from([
-            "BYTEVIEW",
             "EASYCGMODE",
             "EASYREPLAYMODE",
             "EASYSOUNDMODE",
             "EASYTITLE",
-            "MAPSELECT",
             "NAMEENTRY",
             "SETDEFAULTNAME",
             "SETQUITCODE",
-            "TOPLADY",
-            "UNISELECT",
             "WAITTIME",
         ])
     );

@@ -115,11 +115,31 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x100059b0L, "RegisterScriptFunction"},
     };
 
+    // InitSystem (0x10004820), the export that registers the functions,
+    // keeps its name.
+    private static final Object[][] SUMMERRADISH_SDLL = {
+        {0x10001080L, "ByteView_Show"},
+        {0x10001510L, "Map_Run"},
+        {0x10001f30L, "Map_Open"},
+        {0x10003cd0L, "Fn_TITLE"},
+        {0x10003ce0L, "Fn_BYTEVIEW"},
+        {0x10003d00L, "Fn_UNISELECT"},
+        {0x10004350L, "Fn_TOPLADY"},
+        {0x100044d0L, "Fn_MAPSELECT"},
+        {0x10004600L, "Fn_AUTOSAVE"},
+        {0x100052c0L, "Uniform_Run"},
+        {0x100068f0L, "RegisterScriptFunction"},
+        {0x10006940L, "Host_IsQuitting"},
+        {0x100069c0L, "Host_RecordResult"},
+        {0x10006a10L, "Host_RestoreResult"},
+    };
+
     private static final Map<String, Object[][]> MODULES = Map.of(
         "3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD,
         "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL,
         "70d8c5774b64824075973dc19789a25b76b303e48d471f7c60d27600232d2aa8", GRAPHIC_SDLL,
-        "8a4318079de272ee1e93663fec5e5d3ddf2664ecd431b58388bff04ded0692f6", SOUND_SDLL);
+        "8a4318079de272ee1e93663fec5e5d3ddf2664ecd431b58388bff04ded0692f6", SOUND_SDLL,
+        "1b921ea79fd69ef1d24839e1ad5ceb801f518539fd016bd76493ddfc59576565", SUMMERRADISH_SDLL);
 
     private int created, renamed, kept, missing;
     private boolean overwrite;
