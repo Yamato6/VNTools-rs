@@ -685,3 +685,61 @@ it is `0x0200000n` with `n` = 0 (157 scripts), 1 (6), 2 (2) or 3 (2) (inferred;
 nothing in the script text explains `n`). `pack::write` keeps it, so every
 unpacked index rebuilds byte for byte; members and their offsets are
 contiguous from `0x6400`, and every LZ stream ends at its member's end.
+
+### Pictures
+
+Every GRAPHIC member decodes with the 妹でいこう！ decoders above, unchanged,
+and passes the same checks: sizes in the headers, streams that end at the
+4-byte boundary before the animation block, blocks that end at the member's
+end, event frame 0 equal to the picture under it, sprites clear under their
+parts (`tests/summer_radish_game_data.rs`). What differs is how the game uses
+them:
+
+| | 妹でいこう！ | Summer Radish Vacation!! |
+|---|---|---|
+| `.CGD` without an animation block | 34 | none: all 175 carry one, most of them empty |
+| `.CHR` in the pack | compressed | stored |
+| animated parts | 561, mouths of 3 frames, characters 1-17 | 234 (116 in events, 118 in sprites), mouths of 3 frames, characters 2-8 and 14 |
+| sprite parts outside the sprite | 2 | none |
+| `.CMAP` | 1 (recollection screen) | 10: message frame, backlog, maps, CG/recollection/sound modes, uniform choice |
+| `.ALP`, `.MANP` | 29, 55 | none |
+| picture sizes | 800x600 screens | 800x600, but the 5 `BYTE/` scenes are 368x278 |
+
+The folders of GRAPHIC:
+
+| Folder | Holds |
+|---|---|
+| (root) | backgrounds `BGnnn_n.BGD` and plain `白`/`茶`/`黒.BGD`, events `EV_*.CGD`, ending events `ED_*.CGD`, sprites `ST_*.CHR` (116), and `doujin01`-`04`, `pinup`, `shift`, `人物相関図` (`.CGD`) |
+| `ADDCHAR/` | 20 `.CHR` named like a root sprite (`ST_YHK2a`…`ST_YHK5e`): a 23x17 patch of the skin around the mouth, at the same screen position, with a hole and three mouth frames. Most of those sprites have their mouth painted in and no part, so the patch adds the lip movement; where both are opaque the patch equals the sprite (only `ST_YHK4d` has a mouth part of its own, whose hole the patch partly covers). How the engine picks it is not known yet (inferred from the pixels). |
+| `BYTE/` | the part-time job (バイト) scenes: `floor`, `misemae`, `opencafe`, `register`, `souko` |
+| `DATE/` | day cards `805`…`818` (August 5 to 18) |
+| `END/` | `END1`…`END7`, staff roll screens |
+| `FRAME/` | message frame, speaker names (`MESSNAME`), backlog and choice buttons (`SELECT`), all `.TEXB`, with the `.CMAP` of their buttons |
+| `MAP/` | the town (day, night) and shop maps (`.CGD`), their buttons (`.CMAP`), place chips and character faces (`.TEXB`) |
+| `MODE/` | CG, recollection (`kaisou`) and sound modes: background, buttons and thumbnails |
+| `TITLE/` | logo, warning, title screen and its menu chips |
+| `UNIFORM/` | the uniform choice screen and its confirmation |
+
+Several screens keep a picture, its button map and its chips under one name
+(`MODE/CG.CGD`, `CG.CMAP`, `CG.TEXB`; also `MAP/tennai.CGD` with
+`TENNAI.TEXB`, which Windows does not tell apart). `vntools ms extract -c`
+then keeps the extension in the file names: `CG.cgd.png`, `CG.cmap.png`,
+`CG.texb.png`.
+
+### Sound
+
+Every member of SOUND and VOICE is a whole Ogg Vorbis file (libVorbis I
+20020717): one logical stream, pages in order with valid checksums up to the
+member's last byte, beginning and end flagged. No member carries loop tags.
+FFmpeg decodes all 5 422 without an error.
+
+| Pack / folder | Files | Channels | Rate |
+|---|--:|--:|--:|
+| `SOUND` root (effects) | 147 / 13 | 1 / 2 | 44 100 |
+| `SOUND/BGM/` | 14 | 2 | 44 100 |
+| `SOUND/BGM/INTORO/` | 12 | 2 | 44 100 |
+| `VOICE` | 5 228 / 8 | 1 / 2 | 44 100 |
+
+`BGM/INTORO/` holds a file named like each track of `BGM/` but the opening
+and ending themes: by its name, the opening played before the track loops
+(inferred; how the engine chains them belongs to the scripts).

@@ -1,6 +1,6 @@
 //! Overflow MainSystem engine (妹でいこう！) commands: `vntools mainsystem ...`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -40,7 +40,10 @@ pub enum Command {
         filter: Option<String>,
         /// Convert pictures (.BGD, .CGD, .CHR, .TEXB, .ALP, .MANP, .CMAP) to
         /// PNG, with the mouth frames of .CGD/.CHR and a text listing of each
-        /// .MANP's animation; other members are written unpacked.
+        /// .MANP's animation; other members are written unpacked. When
+        /// members of one folder share a name but not the extension (as
+        /// MODE/CG.CGD, CG.CMAP and CG.TEXB), their files keep it:
+        /// CG.cgd.png, CG.cmap.png, CG.texb.png.
         #[arg(short, long)]
         convert: bool,
     },
@@ -386,6 +389,25 @@ fn matches(entry: &Entry, filter: Option<&str>) -> bool {
     filter.is_none_or(|f| entry.name.to_lowercase().contains(&f.to_lowercase()))
 }
 
+/// A member's folder and name without the extension, in lower case: the
+/// files converted from it are named after this, and Windows folders do not
+/// tell case apart.
+fn stem_key(name: &str) -> String {
+    name.rsplit_once('.')
+        .map_or(name, |(s, _)| s)
+        .to_lowercase()
+}
+
+/// The stem keys that more than one member has.
+fn shared_stems<'a>(names: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    names
+        .into_iter()
+        .map(stem_key)
+        .filter(|key| !seen.insert(key.clone()))
+        .collect()
+}
+
 fn extension(name: &str) -> String {
     name.rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
@@ -429,6 +451,7 @@ fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
 fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> Result<(), String> {
     let mut pack = open(path)?;
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    let shared = shared_stems(pack.entries().iter().map(|e| e.name.as_str()));
     let entries: Vec<Entry> = pack
         .entries()
         .iter()
@@ -451,6 +474,11 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
         match pictures {
             Some(pictures) => {
                 let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+                let stem = if shared.contains(&stem_key(&entry.name)) {
+                    format!("{stem}.{}", extension(name))
+                } else {
+                    stem.to_owned()
+                };
                 if extension(name) == "manp" {
                     let manp = Manp::parse(&data).map_err(|e| format!("{}: {e}", entry.name))?;
                     let target = dir.join(format!("{stem}.txt"));
@@ -588,4 +616,24 @@ fn write_png(path: &Path, image: &Image, position: Option<(i32, i32)>) -> Result
         .write_image_data(&image.rgba)
         .map_err(|e| e.to_string())?;
     writer.finish().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_stems_ignore_case_and_keep_folders_apart() {
+        let shared = shared_stems([
+            "MODE/CG.CGD",
+            "MODE/CG.CMAP",
+            "MAP/TENNAI.TEXB",
+            "MAP/tennai.CGD",
+            "MAP/tennai_map.CMAP",
+            "CG.CGD",
+            "OTHER/CG.TEXB",
+        ]);
+        let expected: BTreeSet<String> = ["map/tennai", "mode/cg"].map(String::from).into();
+        assert_eq!(shared, expected);
+    }
 }

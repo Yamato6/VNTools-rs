@@ -3,6 +3,8 @@
 //! Set `SUMMER_RADISH_GAME_DIR` to the folder that contains `PACK\`. Without
 //! it these tests are skipped, so CI never needs copyrighted data.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Cursor;
@@ -197,4 +199,218 @@ fn every_pack_rebuilds() {
             assert_eq!(&out[..end], &file[..end], "{name}: members");
         }
     }
+}
+
+#[test]
+fn summer_radish_every_graphic_decodes() {
+    use overflow_mainsystem::Cmap;
+    use overflow_mainsystem::graphic::Chr;
+
+    let Some(path) = pack_path("GRAPHIC") else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pictures = common::Pictures::default();
+    let mut maps = BTreeMap::new();
+    let mut sprites = BTreeMap::new();
+    let mut pack = Pack::open(&path).unwrap();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let ext = common::extension(&e.name);
+        let what = format!("GRAPHIC/{}", e.name);
+        assert!(pictures.check(&ext, &data, &what), "{what}: not a picture");
+        match ext.as_str() {
+            "CMAP" => {
+                let map = Cmap::parse(&data).unwrap();
+                let max = map.ids.iter().copied().max().unwrap();
+                maps.insert(e.name.clone(), (map.width, map.height, max));
+            }
+            "CHR" => {
+                let h = Chr::parse(&data).unwrap();
+                let (image, _) = Chr::decode(&data).unwrap();
+                sprites.insert(e.name.clone(), (h.x, h.y, image));
+            }
+            _ => {}
+        }
+    }
+    let counts: Vec<(&str, usize)> = pictures
+        .counts
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("BGD", 45),
+            ("CGD", 175),
+            ("CHR", 136),
+            ("CMAP", 10),
+            ("TEXB", 13)
+        ]
+    );
+    // Unlike 妹でいこう！, every .CGD carries an animation block, most of
+    // them empty.
+    assert_eq!(pictures.cgd_without_block, 0);
+    assert_eq!(pictures.cgd_parts, 116);
+    assert_eq!(pictures.chr_parts, 118);
+    assert_eq!(pictures.chr_outside, 0);
+    // Mouths of three frames, as in 妹でいこう！.
+    assert_eq!(pictures.shapes, BTreeMap::from([((3, 0, 0), 234)]));
+    assert_eq!(
+        pictures.characters.iter().copied().collect::<Vec<_>>(),
+        [2, 3, 4, 5, 6, 7, 8, 14]
+    );
+    // Full screen backgrounds and events; only the part-time job scenes
+    // (BYTE/) are smaller.
+    for ((ext, w, h), n) in &pictures.sizes {
+        match ext.as_str() {
+            "BGD" => assert_eq!((*w, *h, *n), (800, 600, 45)),
+            "CGD" => assert!((*w, *h, *n) == (800, 600, 170) || (*w, *h, *n) == (368, 278, 5)),
+            _ => {}
+        }
+    }
+    // The clickable regions of the screens; ids count from 1.
+    let maps: Vec<(&str, (u32, u32, u8))> = maps.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    assert_eq!(
+        maps,
+        [
+            ("FRAME/BACKLOG.CMAP", (56, 600, 6)),
+            ("FRAME/MESSFRAME.CMAP", (800, 209, 6)),
+            ("MAP/map_map.CMAP", (800, 600, 10)),
+            ("MAP/map_yoru.CMAP", (800, 600, 10)),
+            ("MAP/tennai_map.CMAP", (800, 600, 5)),
+            ("MODE/CG.CMAP", (800, 600, 15)),
+            ("MODE/kaisou.CMAP", (800, 600, 13)),
+            ("MODE/sound.CMAP", (800, 600, 19)),
+            ("UNIFORM/kakunin.CMAP", (225, 27, 2)),
+            ("UNIFORM/unichoice.CMAP", (800, 600, 3)),
+        ]
+    );
+    // ADDCHAR/ holds, for 20 sprites of the root, a patch of the skin
+    // around the mouth with a hole for the mouth frames it carries: drawn
+    // over the sprite, it adds the lip movement the sprite lacks. Where both
+    // are opaque they are equal; only ST_YHK4d has a mouth of its own, whose
+    // hole the patch partly covers.
+    let mut patches = 0;
+    let mut filled = BTreeMap::new();
+    for (name, (x, y, patch)) in &sprites {
+        let Some(base) = name.strip_prefix("ADDCHAR/") else {
+            continue;
+        };
+        let (bx, by, sprite) = &sprites[base];
+        let (dx, dy) = ((x - bx) as u32, (y - by) as u32);
+        assert!(dx + patch.width <= sprite.width && dy + patch.height <= sprite.height);
+        for j in 0..patch.height {
+            for i in 0..patch.width {
+                let p = ((j * patch.width + i) * 4) as usize;
+                let b = (((dy + j) * sprite.width + dx + i) * 4) as usize;
+                if patch.rgba[p + 3] != 0 && sprite.rgba[b + 3] == 0 {
+                    *filled.entry(name.as_str()).or_insert(0) += 1;
+                } else if patch.rgba[p + 3] != 0 {
+                    assert_eq!(patch.rgba[p..p + 4], sprite.rgba[b..b + 4], "{name}");
+                }
+            }
+        }
+        patches += 1;
+    }
+    assert_eq!(patches, 20);
+    assert_eq!(filled, BTreeMap::from([("ADDCHAR/ST_YHK4d.CHR", 90)]));
+}
+
+/// The Ogg CRC: polynomial 0x04C11DB7, no reflection, starting at 0.
+fn ogg_crc(data: &[u8]) -> u32 {
+    data.iter().fold(0u32, |mut crc, &b| {
+        crc ^= u32::from(b) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 != 0 {
+                (crc << 1) ^ 0x04C1_1DB7
+            } else {
+                crc << 1
+            };
+        }
+        crc
+    })
+}
+
+/// Walks the Ogg pages of a whole file: one logical stream, pages in order
+/// with good checksums up to the last byte, beginning and end flagged, and a
+/// Vorbis identification header first. Returns (channels, sample rate).
+fn check_ogg(data: &[u8], what: &str) -> (u8, u32) {
+    let mut at = 0;
+    let mut sequence = 0;
+    let mut serial = None;
+    let mut last_flags = 0;
+    let mut first_page = Vec::new();
+    while at < data.len() {
+        let page = &data[at..];
+        assert!(
+            page.len() >= 27 && &page[..4] == b"OggS",
+            "{what}: page at {at:#x}"
+        );
+        assert_eq!(page[4], 0, "{what}: version");
+        let flags = page[5];
+        assert_eq!(flags & 2 != 0, at == 0, "{what}: beginning flag at {at:#x}");
+        let page_serial = u32::from_le_bytes(page[14..18].try_into().unwrap());
+        assert_eq!(*serial.get_or_insert(page_serial), page_serial, "{what}");
+        let page_sequence = u32::from_le_bytes(page[18..22].try_into().unwrap());
+        assert_eq!(page_sequence, sequence, "{what}: page at {at:#x}");
+        let segments = usize::from(page[26]);
+        let body: usize = page[27..27 + segments]
+            .iter()
+            .map(|&n| usize::from(n))
+            .sum();
+        let size = 27 + segments + body;
+        let mut copy = page[..size].to_vec();
+        copy[22..26].fill(0);
+        let crc = u32::from_le_bytes(page[22..26].try_into().unwrap());
+        assert_eq!(ogg_crc(&copy), crc, "{what}: checksum of page at {at:#x}");
+        if at == 0 {
+            first_page = page[27 + segments..size].to_vec();
+        }
+        last_flags = flags;
+        sequence += 1;
+        at += size;
+    }
+    assert_eq!(at, data.len(), "{what}");
+    assert!(last_flags & 4 != 0, "{what}: no end flag");
+    assert_eq!(&first_page[..7], b"\x01vorbis", "{what}");
+    let channels = first_page[11];
+    let rate = u32::from_le_bytes(first_page[12..16].try_into().unwrap());
+    (channels, rate)
+}
+
+#[test]
+fn summer_radish_every_sound_is_ogg_vorbis() {
+    let mut formats = BTreeMap::new();
+    for name in ["SOUND", "VOICE"] {
+        let Some(path) = pack_path(name) else {
+            eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+            return;
+        };
+        let mut pack = Pack::open(&path).unwrap();
+        for e in pack.entries().to_vec() {
+            let data = pack.read(&e).unwrap();
+            let what = format!("{name}/{}", e.name);
+            let folder = e.name.rsplit_once('/').map_or("", |(d, _)| d).to_owned();
+            let format = check_ogg(&data, &what);
+            *formats.entry((name, folder, format)).or_insert(0usize) += 1;
+        }
+    }
+    // (pack, folder, channels, rate): all 44.1 kHz; BGM/INTORO/ holds the
+    // openings of 12 of the 14 tracks in BGM/.
+    let formats: Vec<(&str, &str, u8, u32, usize)> = formats
+        .iter()
+        .map(|((pack, folder, (channels, rate)), n)| (*pack, folder.as_str(), *channels, *rate, *n))
+        .collect();
+    assert_eq!(
+        formats,
+        [
+            ("SOUND", "", 1, 44100, 147),
+            ("SOUND", "", 2, 44100, 13),
+            ("SOUND", "BGM", 2, 44100, 14),
+            ("SOUND", "BGM/INTORO", 2, 44100, 12),
+            ("VOICE", "", 1, 44100, 5228),
+            ("VOICE", "", 2, 44100, 8),
+        ]
+    );
 }

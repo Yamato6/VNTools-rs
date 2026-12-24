@@ -66,7 +66,7 @@ when a step is done.
 ### Overflow MainSystem, XML scripts — サマー・ラディッシュ・バケーション！！ Ver1.1 (`overflow-mainsystem`)
 - [x] Identified: same `.CMP` packs (member names with folders), plain XML scripts, UTF-16 INI members, new save files
 - [x] Packs: member folders in `extract`, round trip of all five packs
-- [ ] Pictures and sound: every `GRAPHIC.cmp` member and every Ogg
+- [x] Pictures and sound: every `GRAPHIC.cmp` member decodes with the 妹でいこう！ decoders (`ADDCHAR/` mouth patches, 10 button maps); all 5 422 Ogg are whole Vorbis files at 44.1 kHz; `extract -c` keeps the extension when names collide
 - [ ] XML scripts: parser with exact write-back, meaning of the elements and the 28 functions, listing in the CLI
 - [ ] Text export for translation (PO)
 - [ ] INI members, `ENGINE.INI`, saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`, `SMRADISH.INI`)
