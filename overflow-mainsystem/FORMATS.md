@@ -1017,9 +1017,8 @@ them from the last checkpoint at or before `n`, sets the mode to `0x8000`
 and restarts the script there; each recorded step it meets is taken from
 the list instead of the player (`History_StepReplay` `0x10001050`), and the
 mode returns to 0 at step `n`. So a handler with mode `0x8000` rebuilds the
-state it would leave without showing, playing or waiting. Which module sends
-messages `0x16` and `0x18` (the save and load screens, presumably) is not
-traced.
+state it would leave without showing, playing or waiting. `Engine.sdll`
+sends both messages, from `Engine_Run` (see "Save and load dialog").
 
 #### Sound
 
@@ -1451,6 +1450,8 @@ little-endian; text is a `u16` count of UTF-16 units, then the units.
 | Message | Handler | Effect |
 |---|---|---|
 | `0x0D` | `HostMsg0D_RecordChoice` `0x10008bf0` | records a choice in the history (`History_RecordChoice` `0x100045c0`) |
+| `0x10` | `HostMsg10_StepValue` `0x10008c50` | value `j` of recorded step `i` (`History_StepValue` `0x10001b70`): it reads the step's `RESOURCE` again from its script; 0 for a step before the last restart |
+| `0x11` | `HostMsg11_StepCount` `0x10008c70` | number of recorded steps (`History_StepCount` `0x10001200`) |
 | `0x13` | `HostMsg13_SaveGlobal` `0x10008c90` | writes `GLOBAL.DAT` (`Global_Save` `0x1000e220`) |
 | `0x14` | `HostMsg14_SaveHistory` `0x10008cb0` | writes a `LOCAL` file (`History_Save` `0x10001e20`) |
 | `0x15` | `HostMsg15_LoadGlobal` `0x10008cd0` | reads `GLOBAL.DAT` (`Global_Load` `0x1000f260`) |
@@ -1541,8 +1542,32 @@ a module registers with `SaveService_SetMenu` (slot 0). Of its methods:
 | `+0x08` | `SaveService_Load` `0x10003c00` | keeps the slot and sets quit code `0x40` (`Engine_RequestLoad` `0x100036a0`); `Engine_Run` (`0x100036d0`) restarts the script from that save |
 | `+0x0C` / `+0x10` | `SaveService_CanSave` / `CanLoad` | in a game and the menu says yes (menu `+0x08` / `+0x04`) |
 | `+0x14` / `+0x18` | `SaveService_OpenSave` / `OpenLoad` | menu `Open(1)` / `Open(0)` |
+| `+0x1C` | `SaveService_QuickSave` `0x10003cf0` | sends the main window the engine's registered message with `wParam` 4 (`Engine_SendServiceMsg` `0x10004fe0`); its handler (`Engine_ServiceMsgProc` `0x10005c80`) calls `SaveService_DoQuickSave` (`0x10003b20`), menu `+0x0C` |
 | `+0x20` | `SaveService_HasSaves` | menu `+0x04` (the title's `LOAD` button) |
 | `+0x2C` | `SaveService_QuickLoad` `0x10003d90` | loads the menu's quick slot when menu `+0x10` says so |
+
+`Engine_Run` (`0x100036d0`) runs the game as a loop over quit codes. Each
+pass sets the variables `初回起動` and `ロゴ表示`, runs a script, then calls
+`SaveService_Save(−1)`, which writes only `GLOBAL.DAT`. The first pass and
+quit code `0x80` (タイトルに戻る) run the `START` script (host message `0x1D`,
+`Host_RunScript` `0x10006e90`). Quit code 1 (the end of a replay scene) sets
+`次回ロゴ` to 0 (inferred) and runs `START` again. Quit code `0x40` replays
+from the value `Engine_RequestLoad` (`0x100036a0`) stored:
+
+- **−1** comes from `SaveService_Load` and `QuickLoad`, which first put the
+  slot at `+0x0C`. `SaveService_LocalReadable` (`0x10003a60`) opens
+  `LOCAL%04d.DAT` and hands it to `SCRIPT.mod` (message `0x16`,
+  `History_Load`). If that works, the engine asks for the number of
+  recorded steps (message `0x11`, `Host_HistoryStepCount` `0x10006c90`)
+  and replays to the last one (message `0x18`, `Host_ReplayTo`
+  `0x10006e10`). If the file is missing or does not read, no script runs:
+  the quit code stays −1 and the loop ends, so the game closes.
+- **A step `n` ≥ 0** comes from the host's `+0x4C` method
+  (`Host_RequestReplay` `0x10002c40`). The history in memory is replayed
+  to step `n` directly, with no file read.
+
+Any other quit code ends the loop and the game. Examples are `0x81`
+(ゲームを終了する) and −1 (`EXIT`).
 
 `SummerRadish.sdll` registers the menu (`SaveMenu_Instance` `0x10002950`,
 vtable `0x100125ec`):
@@ -1600,11 +1625,67 @@ A right click opens a Windows menu (`Popup_ShowGameMenu` `0x10001640`);
 `Popup_GameCommand` (`0x100019a0`): `0xC9` LOAD and `0xCA` SAVE open the
 save service's dialogs when `CanLoad` / `CanSave` allow; `0xCB` asks
 through a host call (`+0x48` with `0x80`; 6 = yes) and then goes back to
-the previous choice (inferred); `0xD2` (title) and `0xD3` (quit) use the
-same host call with 1 and 0. `Popup_GameKey`
-(`0x10001890`) maps the letters to the same commands. The message window
-also has a `QUICKSAVE` button (`MESSAGE.INI` `Menu06`; `Message.sdll` maps
-the name to `0x8015`).
+the previous choice (below); `0xD2` (title) and `0xD3` (quit) use the
+same host call with 1 and 0. That call is `Host_Confirm` (`Engine.sdll`
+`0x10002be0`). It passes the kind to a handler that a module registers
+through host `+0x44`. With no handler it answers 7 (no). After a yes (6),
+kind 0 sets quit code `0x81` and kind 1 sets `0x80`; for any other kind it
+only returns the answer. `Popup_GameKey`
+(`0x10001890`) maps the letters to the same commands.
+
+Modules find each other through host service `0x80`, a registry of five
+objects. Each object has a setter and a getter. `Message.sdll`
+(`Message_RegisterServices` `0x10001480`) registers its message window
+object (vtable `0x100183e8`) through `+0x0C`, and the getter for it is
+`+0x10`. The voice player is behind getter `+0x18`, and the message
+settings (skip, auto) are behind `+0x20`. `PopupMenu.sdll` looks up the
+same objects, so `0xCB` calls the message window's `+0x20` with 1, which is
+`Message_BackToChoice` (`0x10001b20`):
+
+- It asks `SCRIPT.mod` for the number of recorded steps (message `0x11`)
+  and reads value 0 of each step (message `0x10`) from the last one back.
+  A step is a `RESOURCE` that ran (`RecordResourcePosition`), so value 0 is
+  0 for a message and 1 for choices. A script run through message `0x1D`
+  adds a step of its own (`History_RecordRestart`) whose only value is
+  `INT −1`. When the last step itself has value 1, the
+  search starts one step earlier, so right after a choice it goes back to
+  the choice before that one (inferred).
+- It stops at the first step whose value is 1 (a choice) and calls host
+  `+0x4C` (`Host_RequestReplay`) with that index. The replay then stops
+  at the choice, and the player picks again.
+- If it meets −1 first (the start of the current script run), or there
+  are no steps left, it does nothing and returns false.
+
+Called with 0, it only reports whether such a step exists. That is how the
+popup greys out 一つ前の選択肢に戻る.
+
+The message window also has a `QUICKSAVE` button (`MESSAGE.INI` `Menu06`).
+`Message_ButtonCode` (`0x10001050`) turns button names into codes:
+
+| Name | Code |
+|---|---|
+| `SKIP` | `0x8010` |
+| `AUTO` | `0x8011` |
+| `BACKLOG` | `0x12` |
+| `SYSTEM` | `0x13` |
+| `CLOSE` | `0x14` |
+| `CONFIG` | `0x17` |
+| `QUICKSAVE` | `0x8015` |
+| `QUICKLOAD` | `0x8016` |
+| anything else | 0 |
+
+A click goes to the window's input handler (`Message_OnInput`
+`0x100087e0`, which the host calls each frame). For `0x8015` the handler
+does the following:
+
+1. Shows the `QSaveArea` picture at `QSavePos` (`MESSAGE.INI`), when there
+   is one.
+2. Calls `SaveService_QuickSave` (service 2, `+0x1C`), which saves slot 100.
+3. Waits 500 ms.
+4. Hides the picture again.
+
+`0x8016` calls `SaveService_QuickLoad` (`+0x2C`), which does nothing here
+because the save menu turns quick load off.
 
 #### Settings (`Config.sdll`) and key selection (`EasySelect.sdll`)
 
@@ -1649,9 +1730,22 @@ Everything is a member except 93 voices of six scripts: `natuhi` 33,
 `natuhi2` 38, `jishitsu2` 15, `lastday2` 5, `morning2` 1 and `yhk_evt5` 1
 (for example `JISHITSU2_0392`, `NATUHI_1288`). `VOICE.cmp` is the only
 place voices come from, so those lines have no voice in this install.
-`Message_Show` (`0x10004030`) hands the name to the host's voice interface
-without looking for the file; what the host does with a missing one is not
-traced, and a player should play nothing.
+`Message_Show` (`0x10004030`) hands the name to the voice player without
+looking for the file. The player is the `Sound.sdll` object (vtable
+`0x100101d0`), which registers itself in service `0x80` through `+0x14`
+(`Sound_RegisterServices` `0x10003570`):
+
+1. `Voice_SetName` (`+0x0C`, `0x10002880`) stops the voice that is
+   playing and keeps the new name.
+2. `Voice_Start` (`+0x10`, `0x10002960`) opens `VOICE/<name>.ogg` through
+   `FileSystem.mod` (message 1). When the file is missing, the open
+   returns 0 and `Voice_Start` returns 0. It shows no error and leaves the
+   playing flag clear.
+3. `Voice_IsPlaying` (`+0x18`) then answers 0, so auto mode waits only
+   its text delay, as on a line with no voice.
+
+A missing voice is therefore silent and stops the voice of the line
+before. A player should do the same.
 
 Members nothing names:
 
