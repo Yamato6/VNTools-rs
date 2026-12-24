@@ -75,7 +75,7 @@ when a step is done.
 - [x] XML scripts: Engine.sdll functions (waits, quit code)
 - [x] XML scripts: NameEntry.sdll functions (hero's name)
 - [x] XML scripts: EasyTitle.sdll function (title menu)
-- [ ] XML scripts: arguments of the other 3 functions (EasyOmakeMode)
+- [x] XML scripts: EasyOmakeMode.sdll functions (CG, sound and replay modes)
 - [ ] XML scripts: listing in the CLI
 - [ ] Text export for translation (PO)
 - [ ] INI members, `ENGINE.INI`, saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`, `SMRADISH.INI`)

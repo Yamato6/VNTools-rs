@@ -769,6 +769,7 @@ fn summer_radish_function_calls_fit_their_handlers() {
     assert_eq!(
         calls,
         BTreeMap::from([
+            ("EasyOmakeMode.sdll", 3),
             ("EasyTitle.sdll", 1),
             ("Engine.sdll", 12),
             ("Graphic.sdll", 5_265),
@@ -782,9 +783,6 @@ fn summer_radish_function_calls_fit_their_handlers() {
     // The rest take a suffix computed from a choice (`2 + RESULT`) or set by
     // Config.sdll (`HAIR…`).
     assert_eq!((pictures, unresolved), (2_772, 445));
-    // Not read yet (EasyOmakeMode module).
-    assert_eq!(
-        unread,
-        BTreeSet::from(["EASYCGMODE", "EASYREPLAYMODE", "EASYSOUNDMODE"])
-    );
+    // Every function the scripts call has a signature.
+    assert!(unread.is_empty(), "{unread:?}");
 }

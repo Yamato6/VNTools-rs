@@ -1185,13 +1185,50 @@ In the game, page 0 holds `START`, `LOAD`, `CONFIG`, `PAGE01` (once
 `clear`) and `EXIT`; page 1 the three `$clear` extras `_CG`, `_SOUND` and
 `_REPLAY`, and `PAGE00`.
 
-#### Functions not documented yet
+#### The extras (`EasyOmakeMode.sdll`)
 
-The other 3 functions called by the scripts are registered by
-`EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`, `EASYREPLAYMODE`) (by
-where the names are stored). Their arguments are not documented yet; each
-is called once, from `START`, with its INI (`@INI/CGMODE.INI`,
-`@INI/SOUNDMODE.INI`, `@INI/REPLAYMODE.INI`).
+`EasyOmakeMode.sdll` (SHA-256 `d9fe9c08…750c613501`) registers
+`EASYSOUNDMODE`, `EASYCGMODE` and `EASYREPLAYMODE` (`InitSystem`
+`0x100055b0`). Each takes the `STR` path of its INI, does nothing with a
+mode other than 0, and runs its screen until the player leaves it. `START`
+calls each once, for the title buttons `_SOUND`, `_CG` and `_REPLAY`.
+
+| Function | Handler | INI |
+|---|---|---|
+| `EASYSOUNDMODE` | `Fn_EASYSOUNDMODE` `0x10005280` | `@INI/SOUNDMODE.INI` |
+| `EASYCGMODE` | `Fn_EASYCGMODE` `0x10005390` | `@INI/CGMODE.INI` |
+| `EASYREPLAYMODE` | `Fn_EASYREPLAYMODE` `0x100054a0` | `@INI/REPLAYMODE.INI` |
+
+The INIs use the layout of `EASYTITLE.INI`. All three have `[TOTAL]`
+`BASENAME`, `TEXNAME` and `MAPNAME` (background, button pictures, click
+map) and button numbers in the click map (`EXITNO`; `PREVPAGENO`,
+`NEXTPAGENO` or `PREVNO`, `NEXTNO`, `PLAYNO`, `STOPNO`). The CG and replay
+screens show `INDEXMAX` thumbnails a page; an entry stays locked until
+the variable its `FLAG` names (`$name`, a global) is not 0.
+
+- CG mode: `CGMAX` sections `[GRAPHICnnn]` of `COUNT` pictures
+  (`CGModeEntry_Load` `0x100039f0`), each `CGnnn` base name, `FLAGnnn`,
+  `MODEnnn` and `FIXFLAGnnn`. The viewer (`CGMode_View` `0x10002090`)
+  opens `GRAPHIC/<base><suffix>.CGD`, the suffix encoded as in "Pictures
+  and wipes" from each value of the `MODEnnn` list in turn (`24,25,26`:
+  `X`, `Y`, `Z`), OR the integers of the variables listed in
+  `FIXFLAGnnn` (`$HAIR<name>`: `_H`). A click shows the next picture;
+  the keys scroll one larger than the screen by 64 pixels. The 31 entries
+  give 121 pictures, all in `GRAPHIC.cmp`.
+- Sound mode: `SOUNDMAX` sections `[SOUNDnnn]` with `NAME` (a BGM of
+  `SOUND.cmp`), `LOOP` (`TRUE` or empty), `FLAG` and `AREA` (the title in
+  `TEXNAME`), placed by `[TITLEnnn]` `NO`/`POS`; `ANIME*` keys animate the
+  player (not traced beyond the names).
+- Replay mode: `REPLAYMAX` sections `[REPLAYnnn]` with `SCRIPT` and
+  `FLAG` (`ReplayEntry_Load` `0x10006270`), placed by `[INDEXnnn]`. Picking
+  an unlocked one (`ReplayMode_Click` `0x10005dc0`) stores `SCRIPT` in the
+  `LOCAL` string `RESULT` and asks the host to run the script `REPLAY`
+  (message `0x1D` with −1 and 1). `REPLAY` hides the window, calls
+  `SETDEFAULTNAME`, `CALL`s the file named by `RESULT` (`HREP_KGR1` …) and
+  ends with `SETQUITCODE 1`, which returns control to the replay screen;
+  a result of `0x80` or more leaves it closed (the engine quitting,
+  inferred). `[TOTAL]` `BGMNAME` and `BGMLOOP` restart the music
+  afterwards.
 
 `tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`,
 `summer_radish_function_calls_fit_their_handlers`) checks all of this on the

@@ -611,6 +611,9 @@ pub const SIGNATURES: &[Signature] = &[
         "EasyTitle.sdll",
         &[req("ini", Str), opt("page", Int)],
     ),
+    sig("EASYSOUNDMODE", "EasyOmakeMode.sdll", &[req("ini", Str)]),
+    sig("EASYCGMODE", "EasyOmakeMode.sdll", &[req("ini", Str)]),
+    sig("EASYREPLAYMODE", "EasyOmakeMode.sdll", &[req("ini", Str)]),
 ];
 
 /// Base length in milliseconds of a `FADEOUTBGM` fade, by its `speed`

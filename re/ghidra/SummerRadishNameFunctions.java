@@ -173,6 +173,19 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x100045b0L, "EasyTitle_FindVariable"},
     };
 
+    private static final Object[][] EASYOMAKEMODE_SDLL = {
+        {0x10002090L, "CGMode_View"},
+        {0x100039f0L, "CGModeEntry_Load"},
+        {0x10005280L, "Fn_EASYSOUNDMODE"},
+        {0x10005390L, "Fn_EASYCGMODE"},
+        {0x100054a0L, "Fn_EASYREPLAYMODE"},
+        {0x10005dc0L, "ReplayMode_Click"},
+        {0x10006270L, "ReplayEntry_Load"},
+        {0x1000cdb0L, "Omake_SetString"},
+        {0x1000ce00L, "RegisterScriptFunction"},
+        {0x1000cf10L, "Host_RunScript"},
+    };
+
     private static final Map<String, Object[][]> MODULES = Map.of(
         "3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD,
         "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL,
@@ -181,7 +194,8 @@ public class SummerRadishNameFunctions extends GhidraScript {
         "1b921ea79fd69ef1d24839e1ad5ceb801f518539fd016bd76493ddfc59576565", SUMMERRADISH_SDLL,
         "6f14a3cebdde637646de0cca4e8225fdc1232f25381c1dcb03214e5607f4c412", ENGINE_SDLL,
         "0650077e49f30a58ebb4f1a48f85184c2f6d064618a21833b9aa5b92e8394037", NAMEENTRY_SDLL,
-        "62132bf23d202f8b15cd0fdbaeebce5a25296c8d89f05ea091b35e65d55c6907", EASYTITLE_SDLL);
+        "62132bf23d202f8b15cd0fdbaeebce5a25296c8d89f05ea091b35e65d55c6907", EASYTITLE_SDLL,
+        "d9fe9c08c325187abe15f7d777f4f61785402344bd000069794139750c613501", EASYOMAKEMODE_SDLL);
 
     private int created, renamed, kept, missing;
     private boolean overwrite;
