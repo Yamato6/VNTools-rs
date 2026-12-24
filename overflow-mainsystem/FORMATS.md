@@ -1090,13 +1090,56 @@ wait) and 36 000 (`0x8CA0`) sets bit `0x8000`. `ENDING` and `REPLAY` end
 with `SETQUITCODE 1`, then jump to their own `LOOP` block forever: the host
 stops the script on that code (inferred).
 
+#### The hero's name (`NameEntry.sdll`)
+
+`NameEntry.sdll` (SHA-256 `0650077e…92e8394037`) registers `NAMEENTRY` and
+`SETDEFAULTNAME` (`InitSystem` `0x10001020`). Neither reads an argument nor
+the mode; each is called once, with no arguments: `NAMEENTRY` in `START`,
+`SETDEFAULTNAME` at the top of `REPLAY`.
+
+The hero's name lives in four string variables: `PlayerName00` family name
+(`間`), `PlayerName01` given name (`瞬`), `PlayerName02` and `PlayerName03`
+their readings (`はざま`, `しゅん`); those are the values in `SAVE\GLOBAL.DAT`
+and `LOCAL0000.DAT` of an install whose name was never changed. The module
+reads and writes them through a variable service of the host, by message:
+1 creates a value, 2 and 4 store it, 3 and 5 look a variable up
+(`NameEntry_GetVariable` `0x10002180` message 3,
+`NameEntry_GetSavedVariable` `0x100022e0` message 5,
+`NameEntry_SetGlobalString` `0x100020f0` message 2,
+`NameEntry_SetString` `0x10002250` and `NameEntry_SetInt` `0x100021c0`
+message 4; values are written through `+0x88` for a string and `+0x80`
+for an integer). `GLOBAL.DAT` holds `PlayerName0n` and `ChangeName0n`,
+`LOCAL0000.DAT` holds `PlayerName0n` and `ChangePlayerName`, so 2 looks
+like a global store and 4 a store saved with the game (inferred); what
+separates 3 from 5 is not traced. No script reads or writes these
+variables, and what first sets the global `PlayerName0n` is not traced.
+
+- `NAMEENTRY` (`Fn_NAMEENTRY` `0x100019b0`) opens dialog resource `0x65`
+  over the host window (`NameEntry_DialogProc` `0x10001110`). It fills the
+  four edit boxes (`0x3E9` to `0x3EC`) with `ChangeName0n`, or
+  `PlayerName0n` when that is empty, and stores the result in
+  `PlayerName0n`. Button `0x3ED` puts back `PlayerName0n`. OK converts the
+  text from the ANSI code page, turns `U+E000` to `U+F8FF` into `?`
+  (`NameEntry_MaskPrivateUse` `0x10001080`: `U+F8F0 + n` is how messages
+  name the variables) and refuses an empty box (dialog `0x67`) or one
+  longer than 6 characters (dialog `0x66`). Otherwise it stores each
+  name in `ChangeName0n` (message 2) and `PlayerName0n` (message 4).
+  Cancel closes without storing.
+- `SETDEFAULTNAME` (`Fn_SETDEFAULTNAME` `0x10001ca0`) does the same
+  without the dialog: `PlayerName0n` becomes `ChangeName0n`, or stays when
+  that is empty. A replay thus uses the last names typed.
+
+Both then compare each `PlayerName0n` (message 3) with the value message 5
+returns and set the integer `ChangePlayerName`: bit 0 when the family or
+given name differs, bit 1 when either reading does. `Message.sdll` uses bit
+0 for the name plate and bit 1 for the voice (see "Messages and choices").
+
 #### Functions not documented yet
 
-The other 6 functions called by the scripts are registered by
-`NameEntry.sdll` (`NAMEENTRY`, `SETDEFAULTNAME`), `EasyTitle.sdll`
-(`EASYTITLE`) and `EasyOmakeMode.sdll` (`EASYCGMODE`, `EASYSOUNDMODE`,
-`EASYREPLAYMODE`) (by where the names are stored). Their arguments are not
-documented yet.
+The other 4 functions called by the scripts are registered by
+`EasyTitle.sdll` (`EASYTITLE`) and `EasyOmakeMode.sdll` (`EASYCGMODE`,
+`EASYSOUNDMODE`, `EASYREPLAYMODE`) (by where the names are stored). Their
+arguments are not documented yet.
 
 `tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`,
 `summer_radish_function_calls_fit_their_handlers`) checks all of this on the

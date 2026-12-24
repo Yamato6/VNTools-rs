@@ -144,13 +144,26 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10006c50L, "Host_SetQuitCode"},
     };
 
+    private static final Object[][] NAMEENTRY_SDLL = {
+        {0x10001080L, "NameEntry_MaskPrivateUse"},
+        {0x10001110L, "NameEntry_DialogProc"},
+        {0x100019b0L, "Fn_NAMEENTRY"},
+        {0x10001ca0L, "Fn_SETDEFAULTNAME"},
+        {0x100020f0L, "NameEntry_SetGlobalString"},
+        {0x10002180L, "NameEntry_GetVariable"},
+        {0x100021c0L, "NameEntry_SetInt"},
+        {0x10002250L, "NameEntry_SetString"},
+        {0x100022e0L, "NameEntry_GetSavedVariable"},
+    };
+
     private static final Map<String, Object[][]> MODULES = Map.of(
         "3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD,
         "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL,
         "70d8c5774b64824075973dc19789a25b76b303e48d471f7c60d27600232d2aa8", GRAPHIC_SDLL,
         "8a4318079de272ee1e93663fec5e5d3ddf2664ecd431b58388bff04ded0692f6", SOUND_SDLL,
         "1b921ea79fd69ef1d24839e1ad5ceb801f518539fd016bd76493ddfc59576565", SUMMERRADISH_SDLL,
-        "6f14a3cebdde637646de0cca4e8225fdc1232f25381c1dcb03214e5607f4c412", ENGINE_SDLL);
+        "6f14a3cebdde637646de0cca4e8225fdc1232f25381c1dcb03214e5607f4c412", ENGINE_SDLL,
+        "0650077e49f30a58ebb4f1a48f85184c2f6d064618a21833b9aa5b92e8394037", NAMEENTRY_SDLL);
 
     private int created, renamed, kept, missing;
     private boolean overwrite;

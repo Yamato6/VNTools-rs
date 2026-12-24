@@ -73,7 +73,8 @@ when a step is done.
 - [x] XML scripts: Sound.sdll functions (music with intros, fades, sound effects)
 - [x] XML scripts: SummerRadish.sdll functions (maps and places, uniforms, job pictures)
 - [x] XML scripts: Engine.sdll functions (waits, quit code)
-- [ ] XML scripts: arguments of the other 6 functions (NameEntry, Easy* modules)
+- [x] XML scripts: NameEntry.sdll functions (hero's name)
+- [ ] XML scripts: arguments of the other 4 functions (Easy* modules)
 - [ ] XML scripts: listing in the CLI
 - [ ] Text export for translation (PO)
 - [ ] INI members, `ENGINE.INI`, saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`, `SMRADISH.INI`)
