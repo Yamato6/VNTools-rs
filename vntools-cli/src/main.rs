@@ -38,7 +38,7 @@ enum Engine {
     /// Overflow's first engine (Large PonPon): .DAT packs.
     #[command(subcommand)]
     Lpp(lpp::Command),
-    /// Overflow's modular MainSystem engine (妹でいこう！): .CMP packs.
+    /// Overflow's modular MainSystem engine (妹でいこう！, Summer Radish Vacation!!): .CMP packs.
     #[command(subcommand, alias = "ms")]
     Mainsystem(mainsystem::Command),
     /// MPEG-1 movies (program streams with MPEG-1 video and Layer II sound).

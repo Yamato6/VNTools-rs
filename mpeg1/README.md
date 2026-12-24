@@ -12,7 +12,9 @@ with no dependencies on codecs or system libraries.
 | Layers I and III, MPEG-2 | ❌ |
 
 Checked against FFmpeg (used only as an oracle) on the opening movie of
-果てしなく青い、この空の下で…。: 5531 pictures and 184.555 s of sound.
+果てしなく青い、この空の下で…。 (5531 pictures and 184.555 s of sound) and
+on that of サマー・ラディッシュ・バケーション！！ Ver1.1 (`summer_op.mpg`,
+3721 pictures at 8 Mbit/s).
 Format details and results: [FORMATS.md](FORMATS.md).
 
 ## Command line

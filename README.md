@@ -17,12 +17,12 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | Crate | Engine | Games | Formats |
 |---|---|---|---|
 | [`overflow-lpp`](overflow-lpp/) | Overflow's first engine | [Large PonPon](https://yamato6.github.io/VNRevival-web/games/large-ponpon/) (1999) | `.DAT` packs, images (to PNG), audio (to WAV), music (to MIDI), script disassembler, text export for translation (PO), save files |
-| [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | [Pure Mail](https://yamato6.github.io/VNRevival-web/games/pure-mail/) (2001) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO), save files |
+| [`overflow-adv2`](overflow-adv2/) | OverflowADV2 | [Pure Mail](https://yamato6.github.io/VNRevival-web/games/pure-mail/) (2001), Pleasure Box (2001, build 201) | `.DAT` packs, LZSS, images (to PNG), audio (to WAV), script disassembler, text export for translation (PO), save files; Pleasure Box's `.LZ` pictures and Pure Mail Checker `.pmc` characters |
 | [`overflow-adv3`](overflow-adv3/) | OverflowADV3 | [Snow Radish Vacation](https://yamato6.github.io/VNRevival-web/games/snow-radish/) (2001) | `.DAT` packs (shared with ADV2), scripts (`.obj`) with disassembler and text export for translation (PO), `.evd`, `.img` and sprite images (to PNG), ADPS/ADP4 audio (to WAV), save files; engine notes down to the screens and the CPU module's effects |
-| [`overflow-mainsystem`](overflow-mainsystem/) | Overflow MainSystem (modular) | [妹でいこう！](https://yamato6.github.io/VNRevival-web/games/imouto-de-ikou/) (2002) | `.CMP` packs (read and write), `.BGD`/`.CGD`/`.CHR`/`.TEXB`/`.ALP`/`.MANP` images and `.CMAP` click maps (to PNG) with mouth animations and `.MANP` sequences, Ogg audio, script (`.scr`) parser and disassembler, text export to PO and translation check, save files and message history; work in progress |
+| [`overflow-mainsystem`](overflow-mainsystem/) | Overflow MainSystem (modular) | [妹でいこう！](https://yamato6.github.io/VNRevival-web/games/imouto-de-ikou/) (2002), サマー・ラディッシュ・バケーション！！ Ver1.1 (2004) | `.CMP` packs (read and write), `.BGD`/`.CGD`/`.CHR`/`.TEXB`/`.ALP`/`.MANP` images and `.CMAP` click maps (to PNG) with mouth animations and `.MANP` sequences, Ogg audio, script (`.scr`) parser and disassembler, XML scripts (read, write back, listing), text export to PO and translation check, save files and message history, UTF-16 profiles (`.INI`) and XML-generation saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`) |
 | [`topcat-tcd3`](topcat-tcd3/) | TOPCAT (TCD3 packs) | [果てしなく青い、この空の下で…。](https://yamato6.github.io/VNRevival-web/games/hateshinaku-aoi/)[完全版] (2009) | `.TCD` packs, images (to PNG), Ogg audio, script disassembler, text export for translation (PO), save files |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
-| [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
+| [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), Summer Radish Vacation!!'s (`summer_op.mpg`) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write |
 
 ## Command line
@@ -44,6 +44,11 @@ vntools adv3 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
 vntools adv3 disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools adv3 text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools adv3 text check  "<game>/PACK/SCRIPT.DAT" po
+vntools ms   extract "<game>/PACK/GRAPHIC.cmp" --output extracted/graphic --convert
+vntools ms   disasm  "<game>/PACK/SCRIPT.cmp" --output disasm
+vntools ms   text export "<game>/PACK/SCRIPT.cmp" --output po --lang es
+vntools ms   save    "<game>/SAVE/LOCAL0000.DAT"
+vntools ms   ini     "<game>/ENGINE.INI"
 vntools lpp  extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --convert
 vntools lpp  disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
 vntools lpp  text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
@@ -58,7 +63,7 @@ vntools mpeg frames  "<game>/TITLE.DAT" --output frames --every 30
 vntools mpeg audio   "<game>/TITLE.DAT" --output title.wav
 ```
 
-Each engine (`adv2`, `adv3`, `lpp`, `tcd3`, and `avi` and `mpeg` for movies) is a subcommand;
+Each engine (`adv2`, `adv3`, `lpp`, `mainsystem` or `ms`, `tcd3`, and `avi` and `mpeg` for movies) is a subcommand;
 `vntools <engine> --help` lists what it can do.
 
 ## Using a crate from another project
