@@ -81,7 +81,7 @@ when a step is done.
 - [x] Profiles: UTF-16 INI members, `ENGINE.INI` (`StackWorkFile1.0`, pack LZ), `SMRADISH.INI` (engine writer), all back byte for byte
 - [x] Saves: `GLOBAL.DAT` (globals, GSCRIPT flags per file), `LOCALnnnn.DAT` (recorded steps, checkpoints with locals), all back byte for byte; `ms save`
 - [x] Opening movie (`summer_op.mpg`): reads with `mpeg1` unchanged, compared with FFmpeg
-- [ ] Screens: save/load, selection, config and popup menu modules
+- [x] Screens: save/load dialog and slot titles (`SummerRadish.sdll`), popup menu, settings pages, key selection; `EasySaveLoad`/`EasyConfig` unused
 - [ ] Census of referenced vs present assets
 - [ ] Fuzz targets
 - [ ] VNRevival backend

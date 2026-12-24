@@ -1039,6 +1039,70 @@ fn summer_radish_saves_parse_and_rebuild() {
     assert!(locals > 0);
 }
 
+/// The dialogs the game uses: `ENGINE.INI` loads neither
+/// `EasySaveLoad.sdll` nor `EasyConfig.sdll` (`SummerRadish.sdll` and
+/// `Config.sdll` show Windows dialogs instead), and every slot title in
+/// `SMRADISH.INI` belongs to a `LOCALnnnn.DAT` whose last checkpoint holds
+/// the progress text that ends the title.
+#[test]
+fn summer_radish_save_dialog_titles_match_the_saves() {
+    use overflow_mainsystem::ini::{self, Profile};
+    use overflow_mainsystem::xml_save::{LocalData, slots};
+    let Some(dir) = std::env::var_os("SUMMER_RADISH_GAME_DIR") else {
+        return;
+    };
+    let root = PathBuf::from(dir);
+    let engine = ini::read_profile(&fs::read(root.join("ENGINE.INI")).unwrap()).unwrap();
+    let modules: Vec<&str> = (0..)
+        .map_while(|n| engine.get("ExtendModule", &format!("Module{n:03}")))
+        .collect();
+    assert_eq!(modules.len(), 10);
+    assert!(modules.contains(&"EasySelect.sdll") && modules.contains(&"PopupMenu.sdll"));
+    assert!(!modules.contains(&"EasySaveLoad.sdll") && !modules.contains(&"EasyConfig.sdll"));
+    assert_eq!(engine.get("SaveFile", "INI"), None, "no EasySaveLoad INI");
+    assert_eq!(engine.get("ShortCut", "Use"), Some("AC"), "Ctrl menu (200)");
+
+    let save = root.join("SAVE");
+    let Ok(data) = fs::read(save.join("SMRADISH.INI")) else {
+        return;
+    };
+    let profile = Profile::parse(&data);
+    let mut titles = 0;
+    for slot in (0..slots::SLOTS + 10).chain([slots::QUICK]) {
+        let Some(title) = profile.get("SaveData", &format!("Title{slot:03}")) else {
+            continue;
+        };
+        assert!(
+            profile
+                .get("SaveData", &format!("Comment{slot:03}"))
+                .is_some()
+        );
+        let local = fs::read(save.join(format!("LOCAL{slot:04}.DAT")))
+            .unwrap_or_else(|_| panic!("slot {slot} has a title but no file"));
+        let local = LocalData::parse(&local).unwrap();
+        let (_, locals) = local.last_checkpoint().unwrap();
+        let text = locals
+            .iter()
+            .find(|(n, _)| n == slots::PROGRESS)
+            .and_then(|(_, v)| v.as_str());
+        let end = if slot == slots::QUICK {
+            slots::QUICK_PROGRESS
+        } else {
+            slots::progress(text)
+        };
+        let (date, rest) = title.split_once('\u{3000}').unwrap();
+        assert_eq!(rest, end, "slot {slot}");
+        // Same layout as the engine's format, checked on a fixed date.
+        assert_eq!(
+            date.chars().count(),
+            slots::title(2026, 1, 1, 4, 0, 0, "").chars().count() - 1,
+            "{title}"
+        );
+        titles += 1;
+    }
+    assert!(titles > 0);
+}
+
 /// `summer_op.mpg`, the movie `PLAYMOVIE` plays from the game folder: a
 /// plain MPEG-1 program stream that the `mpeg1` crate reads. Only the
 /// headers are checked here; `mpeg1`'s reference test compares every

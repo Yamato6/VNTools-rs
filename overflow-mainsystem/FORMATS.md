@@ -1521,3 +1521,109 @@ first choice, choice `3, 1` and resources 82 and 83.
 `Value`) reads and writes both; `vntools ms save` shows them, and
 `summer_radish_saves_parse_and_rebuild` rebuilds every file of `SAVE\` byte
 for byte and checks flags against the scripts' `GSCRIPT` numbers.
+
+#### Save and load dialog (`SummerRadish.sdll`)
+
+`ENGINE.INI` `[ExtendModule]` loads ten modules (Graphic, Message, Sound,
+Config, PopupMenu, NameEntry, SummerRadish, EasySelect, EasyTitle,
+EasyOmakeMode). `EasySaveLoad.sdll` and `EasyConfig.sdll` sit in `module\`
+but are never loaded, and `[SaveFile]` has no `INI` key, so the
+`EasySaveLoadINI` variable that `Engine.sdll` publishes
+(`Engine_ReadSaveFileKeys` `0x10003320`) stays empty.
+
+`Engine.sdll` owns the save service (host service 2, `SaveService_Instance`
+`0x10003dc0`, vtable `0x100114bc`) and leaves the screens to a menu object
+a module registers with `SaveService_SetMenu` (slot 0). Of its methods:
+
+| Offset | Method | Does |
+|---|---|---|
+| `+0x04` | `SaveService_Save` `0x10003b40` | writes `GLOBAL.DAT`, then `LOCAL%04d.DAT` for a slot ≥ 0 |
+| `+0x08` | `SaveService_Load` `0x10003c00` | keeps the slot and sets quit code `0x40` (`Engine_RequestLoad` `0x100036a0`); `Engine_Run` (`0x100036d0`) restarts the script from that save |
+| `+0x0C` / `+0x10` | `SaveService_CanSave` / `CanLoad` | in a game and the menu says yes (menu `+0x08` / `+0x04`) |
+| `+0x14` / `+0x18` | `SaveService_OpenSave` / `OpenLoad` | menu `Open(1)` / `Open(0)` |
+| `+0x20` | `SaveService_HasSaves` | menu `+0x04` (the title's `LOAD` button) |
+| `+0x2C` | `SaveService_QuickLoad` `0x10003d90` | loads the menu's quick slot when menu `+0x10` says so |
+
+`SummerRadish.sdll` registers the menu (`SaveMenu_Instance` `0x10002950`,
+vtable `0x100125ec`):
+
+| Offset | Method | Does |
+|---|---|---|
+| `+0x00` | `SaveMenu_Open` `0x10003c70` | lists the slots and opens dialog 101 (mode 0 load, else save) |
+| `+0x04` | `SaveMenu_HasSaves` `0x100026c0` | some `Title%03d` of slot 100 or 0..49 is not empty |
+| `+0x08` | `SaveMenu_CanSave` | always 1 |
+| `+0x0C` | `SaveMenu_QuickSave` `0x100027d0` | saves slot 100 with the end `【クイックセーブ】` and no comment |
+| `+0x10` | `SaveMenu_HasQuickLoad` | always 0: quick load is off |
+| `+0x14` | `SaveMenu_QuickSlot` | 100 |
+
+Dialog 101 (`SaveMenu_DialogProc` `0x100029a0`) is a plain Windows dialog:
+a list box (`0x3E9`, MS ゴシック 14), a comment box (`0x3EB`), OK and
+Cancel. Load mode: caption `ＤＡＴＡＬＯＡＤ`, button `読み込み`, the list
+starts with the quick save, OK only on a used slot, the comment read-only.
+Save mode: caption `ＤＡＴＡＳＡＶＥ`, button `保存`, the comment editable,
+and a used slot asks dialog 102 (`上書きします。よろしいですか？`) first.
+`SaveMenu_ListSlots` (`0x10003530`) builds one line per slot 0..49: the
+`Title%03d` text, `《情報不明》` when the file exists without a title,
+`----------[ データなし ]----------` when it does not
+(`----------[ QUICK-SAVE ]----------` / `《情報不明のクイックセーブ》` for
+slot 100). Slot `n` is `LOCAL%04d.DAT`; its title and comment are
+`Title%03d` and `Comment%03d` in `[SaveData]` of the profile
+(`CFGProfileName`, `SMRADISH.INI`).
+
+`SaveMenu_Save` (`0x10002810`) reads the local `進行状況` (set by the
+scripts to `プロローグ`, `【８月　５日（火）】`…; `【状況データなし】` when
+empty) and `SaveMenu_WriteTitle` (`0x10002420`) calls `SaveService_Save`,
+then stores the title `%4d年%2d月%2d日(%s) %2d時%2d分　%s` (local time,
+weekday 日..土, numbers padded with spaces) and the comment. `AUTOSAVE n`
+(`SaveMenu_AutoSave` `0x10002680`) would save slot 50 + `n` for `n` in
+0..9, but no script calls it.
+
+`overflow_mainsystem::xml_save::slots` holds these numbers and
+`slots::title`; `summer_radish_save_dialog_titles_match_the_saves` checks
+that every title in `SMRADISH.INI` has its `LOCAL` file and ends with that
+file's `進行状況`.
+
+#### Popup menu (`PopupMenu.sdll`)
+
+A right click opens a Windows menu (`Popup_ShowGameMenu` `0x10001640`);
+`Popup_Open` (`0x10002120`) loads menu 200 (shortcuts with Ctrl) when the
+`SYSShortCut` variable (`ENGINE.INI` `[ShortCut] Use`, here `AC`) holds a
+`C`, else menu 201 (Alt). Each has four popups:
+
+| Popup | Items |
+|---|---|
+| `POPUP0` (title) | ゲームに戻る, 環境設定, タイトルに戻る, ゲームを終了する |
+| `POPUP` (game) | ゲームに戻る, LOAD (L), SAVE (S), 一つ前の選択肢に戻る, 環境設定 (C), スキップ (N), 自動送り (A), メッセージ履歴 (B), グラフィックのみ表示 (G), タイトルに戻る, ゲームを終了する (Q) |
+| `BACKLOG` | 履歴に戻る, ゲームに戻る (B), 音声再生 (P), ここから再開 |
+| `REPLAY` | 回想に戻る, the game items without LOAD/SAVE/back, 回想メニューに戻る (`0x9C48`) |
+
+`Popup_GameCommand` (`0x100019a0`): `0xC9` LOAD and `0xCA` SAVE open the
+save service's dialogs when `CanLoad` / `CanSave` allow; `0xCB` asks
+through a host call (`+0x48` with `0x80`; 6 = yes) and then goes back to
+the previous choice (inferred); `0xD2` (title) and `0xD3` (quit) use the
+same host call with 1 and 0. `Popup_GameKey`
+(`0x10001890`) maps the letters to the same commands. The message window
+also has a `QUICKSAVE` button (`MESSAGE.INI` `Menu06`; `Message.sdll` maps
+the name to `0x8015`).
+
+#### Settings (`Config.sdll`) and key selection (`EasySelect.sdll`)
+
+`CONFIG` (title menu and popup menu, both through host calls, so the
+path is inferred) opens the property sheet `環境設定` of `Config.sdll`
+(`PropertySheetA`). `CONFIG.INI` `[System] View` lists its pages by letter,
+in order: `B` 基本 (dialog 9: message, auto and skip speeds, wipe speed),
+`S` サウンド (115: voice, BGM and effect volumes and mutes), `F` フォント
+(117: per-character font, bold, colour), `V` ボイス (119: voice per
+character), `H` ヘア (118), `v` 画面 (120: full screen or window), `s`
+可変速再生機能 (116: voice speed), `I` 情報 (121; the text is likely `[System] Info`). The game
+has `BSFVHvsI`, all eight. The values go to the profile's `CFGMess`,
+`CFGWipe`, `CFGSound`, `CFGSpeech`, `CFGGraphic` and `CharConfig`
+sections (see "Profiles").
+
+`EasySelect.sdll` registers `EASYSELECT` (ini `STR`, flag `INT`; result
+in the `LOCAL` `RESULT`, recorded for replay), which no script calls, and
+host service `0x8000`, which `EasyOmakeMode.sdll` takes for keyboard
+movement in its screens: the `## EasySelect` part of `CGMODE.INI`,
+`SOUNDMODE.INI` and `REPLAYMODE.INI` (`[CHIPS]` `CHIPMAX`, `LAYERPOS`;
+`[CHIPnnn]` `KEYUP`/`KEYDOWN`/`KEYLEFT`/`KEYRIGHT` = the chip each arrow
+moves to, optional `AREA`/`POS`).

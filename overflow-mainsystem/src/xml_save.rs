@@ -481,6 +481,55 @@ impl LocalData {
     }
 }
 
+/// Slots of the save and load dialog (`SummerRadish.sdll`, not
+/// `EasySaveLoad.sdll`, which the game does not load). Slot `n` is the file
+/// `LOCAL%04d.DAT`; its line in the dialog is `Title%03d` and `Comment%03d`
+/// under `[SaveData]` of the profile `CONFIG.INI` names (`SMRADISH.INI`).
+pub mod slots {
+    /// Slots the dialog lists: `0..SLOTS` (`SaveMenu_ListSlots`
+    /// `0x10003530`).
+    pub const SLOTS: u32 = 50;
+    /// The quick save (`SaveMenu_QuickSave` `0x100027d0`, `SaveMenu_QuickSlot`
+    /// `0x10002800`): listed first when loading, never when saving.
+    pub const QUICK: u32 = 100;
+    /// `AUTOSAVE n`, `n` in `0..10`, writes slot `AUTO + n`
+    /// (`SaveMenu_AutoSave` `0x10002680`); no script calls it.
+    pub const AUTO: u32 = 50;
+    /// The local variable whose text ends the title
+    /// (`SaveMenu_Save` `0x10002810`).
+    pub const PROGRESS: &str = "進行状況";
+    /// The end of the title when [`PROGRESS`] is empty or missing.
+    pub const NO_PROGRESS: &str = "【状況データなし】";
+    /// The end of the title of a quick save.
+    pub const QUICK_PROGRESS: &str = "【クイックセーブ】";
+
+    const WEEKDAYS: [&str; 7] = ["日", "月", "火", "水", "木", "金", "土"];
+
+    /// A slot title as `SaveMenu_WriteTitle` (`0x10002420`) formats it:
+    /// `%4d年%2d月%2d日(%s) %2d時%2d分　%s`, numbers padded with spaces
+    /// (so `12時 5分`). `weekday` counts from Sunday = 0, as `GetLocalTime`.
+    pub fn title(
+        year: u16,
+        month: u8,
+        day: u8,
+        weekday: u8,
+        hour: u8,
+        minute: u8,
+        progress: &str,
+    ) -> String {
+        let w = WEEKDAYS[usize::from(weekday % 7)];
+        format!("{year:4}年{month:2}月{day:2}日({w}) {hour:2}時{minute:2}分\u{3000}{progress}")
+    }
+
+    /// The end of a title for the text of [`PROGRESS`].
+    pub fn progress(text: Option<&str>) -> &str {
+        match text {
+            Some(t) if !t.is_empty() => t,
+            _ => NO_PROGRESS,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -595,5 +644,18 @@ mod tests {
         let mut gap = data.clone();
         gap.insert(gap.len() - 4, 0);
         assert_eq!(LocalData::parse(&gap), Err(XmlSaveError::Trailing(1)));
+    }
+
+    #[test]
+    fn slot_titles_follow_the_engine_format() {
+        assert_eq!(
+            slots::title(2026, 12, 24, 4, 12, 5, "プロローグ"),
+            "2026年12月24日(木) 12時 5分\u{3000}プロローグ"
+        );
+        assert_eq!(
+            slots::title(2004, 8, 5, 4, 9, 30, slots::progress(None)),
+            "2004年 8月 5日(木)  9時30分\u{3000}【状況データなし】"
+        );
+        assert_eq!(slots::progress(Some("")), slots::NO_PROGRESS);
     }
 }
