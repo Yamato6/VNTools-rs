@@ -268,7 +268,8 @@ pub struct Save {
     /// 0x100 bytes at `+0xaa0` and at `+0xba0`.
     pub blocks: [[u8; 0x100]; 2],
     pub word_ca4: u32,
-    /// 0x100 bytes at `+0xca8`.
+    /// 0x100 bytes at `+0xca8`: one word per character whose bit 1 would
+    /// let the history replay voice 2. Nothing in the engine sets it.
     pub block_ca8: [u8; 0x100],
     /// `Ldbg`'s sprite tint (`+0x12f0`): 0 none, 1 evening, 2 night.
     pub word_12f0: u32,

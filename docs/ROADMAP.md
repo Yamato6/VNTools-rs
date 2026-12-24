@@ -47,7 +47,7 @@ when a step is done.
 - [x] Scripts, disassembler, the 30 commands, text export, saves, flags, message history
 - [x] Opening movie (Indeo 5 inter frames, MS ADPCM), fuzzing, staff roll / title / extras tables
 - [x] VNRevival backend (`vnr-mainsystem`, complete in 1.1.0)
-- [ ] Setmes voice choice when the name reading changes (from the code; not tried in the game)
+- [x] Setmes voice choice: the names cannot change in the shipped game (name dialog never shown), so voice 1 always plays; the history always replays voice 1
 
 ### OverflowADV2 build 201 — ぷれじゃ〜ボックス (`overflow-adv2`)
 - [x] Identified: older pack layout (8-byte trailer, 32-byte entries), decoders inside the program, Indeo 3 and 5 movies

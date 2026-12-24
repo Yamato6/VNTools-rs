@@ -354,13 +354,37 @@ have none, 24 964 one and 57 178 two (`n`, `n + 2`). Most of these name
 no file: `VDATA.cmp` holds 22 711 voices. The second id matters only for
 messages that name the hero (`*1`/`*2`). 468 of them have both files:
 voice 1 says the default name, and voice 2 is a take without it.
-`FUN_10009070` sets bit 1 of `+0x57bc` while the name's readings are still
-ひさし / よしずみ. With that bit set, `Setmes` plays voice 1. Without it,
-it plays voice 2 whenever the script gives one, even if the file is
-missing. This comes from reading the code and was not tried in the game.
-Bit 0 (given name still 久志) lets `Putmes` show the hero's name plate as
-a picture; otherwise it draws the typed name. A message plays no voice if
-that character's voice setting (`+0x12e0→+0xa0 + 4 × character`) is off.
+`FUN_10009070` sets bit 0 of `+0x57bc` while the given name is still 久志
+and bit 1 while both readings are still ひさし / よしずみ (the family name's
+kanji is not checked). It runs when a game starts or is loaded from the
+title (state 0xa0) and after the save/load screen (state 0xdc), but not
+after a load from the right-click menu (`FUN_1000f4d0`, case 0x3f3).
+`Setmes` (`0x1001ce40`) builds the path `VDATA/<voice>.ogg`. With bit 1
+set it uses voice 1 and ignores voice 2. With bit 1 clear it uses voice 2
+whenever the script gives one (argument type 2, `0x10060450`), else voice
+1; a missing voice 2 file plays nothing rather than falling back.
+Bit 0 lets `Putmes` show the hero's name plate as a picture; otherwise it
+draws the typed name. A message plays no voice if that character's voice
+setting (`+0x12e0→+0xa0 + 4 × character`) is off.
+
+The names can never change in the shipped game, so bit 1 is always set
+and voice 2 never plays. Only the constructor (`FUN_1000ecc0`, from the
+defaults at `0x10041778`) and `save_read` write them. `scrth.dll` keeps a
+dialog for them (resource 130, 名前を変更する: family and given name in kanji
+and reading, full-width, at most 6 characters), but it imports neither
+`DialogBoxParam` nor `GetDlgItemText`, and neither right-click menu
+(resources 136, 1007) has an item for it. `Detail.dll`'s option pages have
+no name fields either.
+
+The message history replays a record's voice through `FUN_10018ef0`
+(called from the history screen `FUN_1000bad0`, state 0xc9). It starts
+from voice 1 and copies voice 2 over it only if bit 1 is set *and* bit 1
+of `+0xca8 + 4 × character` is set, the reverse of `Setmes`. It also
+copies from the wrong place (`+0x22 + 4 × voice 1 length` instead of 2 ×).
+Nothing sets the `+0xca8` block: only `save_read` and `save_write` touch
+it, and the prologue saves hold zeros there. So the history always
+replays voice 1. `FUN_10018ef0` also builds a `VDATA2/<voice>.ogg` path
+that it never uses.
 Name plates are pictures, picked by the speaker's place in a table of 80
 names at `0x10041788` (`【かづき】` … `【電話の相手】`), eight to a row of
 `NAME.TEXB`; any other name is written as text.
