@@ -119,6 +119,15 @@ pub(crate) fn safe_file_name(name: &str) -> Option<&str> {
     (!bad).then_some(name)
 }
 
+/// Splits a member name with `/` folders (`ADDCHAR/ST_YHK2a.CHR`) into the
+/// folders and the file name, if every part is a [`safe_file_name`].
+pub(crate) fn safe_member_path(name: &str) -> Option<(Vec<&str>, &str)> {
+    let mut parts = name.split('/').map(safe_file_name);
+    let file = parts.next_back()??;
+    let dirs = parts.collect::<Option<Vec<_>>>()?;
+    Some((dirs, file))
+}
+
 /// `CON`, `NUL`, `COM1`… (with any extension) cannot be created on Windows.
 fn is_windows_device_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
@@ -140,6 +149,30 @@ mod tests {
             "", ".", "..", "../x", "a/b", "a\\b", "C:x", "x\0", "NUL", "con.txt", "com1.obj",
         ] {
             assert_eq!(safe_file_name(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn member_paths_keep_safe_folders_only() {
+        use super::safe_member_path;
+        assert_eq!(safe_member_path("a.ogg"), Some((vec![], "a.ogg")));
+        assert_eq!(
+            safe_member_path("ADDCHAR/ST_YHK2a.CHR"),
+            Some((vec!["ADDCHAR"], "ST_YHK2a.CHR"))
+        );
+        for bad in [
+            "",
+            "/a",
+            "a/",
+            "a//b",
+            "../a",
+            "a/../b",
+            "a\\b",
+            "C:/a",
+            "NUL/a",
+            "a/con.txt",
+        ] {
+            assert_eq!(safe_member_path(bad), None, "{bad:?}");
         }
     }
 }

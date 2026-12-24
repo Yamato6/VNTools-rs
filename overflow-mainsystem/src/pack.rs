@@ -101,7 +101,8 @@ pub struct Entry {
     pub size: u64,
     /// Raw flags byte; bit 0 is [`FLAG_COMPRESSED`].
     pub flags: u8,
-    /// The unused word at entry `+6`.
+    /// The unused word at entry `+6`: 0 in 妹でいこう！, `0x0200000n`
+    /// (n = 0..=3) on every script of Summer Radish Vacation!!.
     pub reserved: u32,
 }
 
@@ -297,6 +298,8 @@ pub struct NewMember<'a> {
     pub data: &'a [u8],
     /// Store the member LZ-compressed.
     pub compress: bool,
+    /// The word at entry `+6` ([`Entry::reserved`]); 0 for a new member.
+    pub reserved: u32,
 }
 
 /// Writes a pack the engine can read. `stub` is placed before the members
@@ -322,7 +325,7 @@ pub fn write<W: Write>(
         index.extend_from_slice(&(pos as u32).to_le_bytes());
         index.push(units.len() as u8);
         index.push(if m.compress { FLAG_COMPRESSED } else { 0 });
-        index.extend_from_slice(&0u32.to_le_bytes());
+        index.extend_from_slice(&m.reserved.to_le_bytes());
         for u in units {
             index.extend_from_slice(&u.to_le_bytes());
         }
@@ -356,11 +359,13 @@ mod tests {
                 name: "718se.scr",
                 data: &a,
                 compress: true,
+                reserved: 0x0200_0001,
             },
             NewMember {
                 name: "M07.ogg",
                 data: b"OggS",
                 compress: false,
+                reserved: 0,
             },
         ];
         let mut buf = Vec::new();
@@ -370,6 +375,7 @@ mod tests {
         assert_eq!(pack.entries().len(), 2);
         let e = pack.find("718SE.SCR").unwrap().clone();
         assert!(e.is_compressed());
+        assert_eq!(e.reserved, 0x0200_0001);
         assert_eq!(pack.read(&e).unwrap(), a);
         let e = pack.entries()[1].clone();
         assert_eq!((e.offset, e.size), (2 + pack.entries()[0].size, 4));

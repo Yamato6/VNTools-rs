@@ -11,7 +11,7 @@ use overflow_mainsystem::text::{self, Translation};
 use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script};
 use vntools_po::Catalog;
 
-use crate::safe_file_name;
+use crate::{safe_file_name, safe_member_path};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -436,13 +436,15 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
         .cloned()
         .collect();
     for entry in &entries {
-        let name = safe_file_name(&entry.name)
+        let (dirs, name) = safe_member_path(&entry.name)
             .ok_or_else(|| format!("refusing unsafe member name {:?}", entry.name))?;
+        let dir = dirs.iter().fold(output.to_path_buf(), |dir, d| dir.join(d));
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let data = pack
             .read(entry)
             .map_err(|e| format!("{}: {e}", entry.name))?;
         let pictures = if convert {
-            pictures(name, &data).map_err(|e| format!("{name}: {e}"))?
+            pictures(name, &data).map_err(|e| format!("{}: {e}", entry.name))?
         } else {
             None
         };
@@ -450,19 +452,19 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
             Some(pictures) => {
                 let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
                 if extension(name) == "manp" {
-                    let manp = Manp::parse(&data).map_err(|e| format!("{name}: {e}"))?;
-                    let target = output.join(format!("{stem}.txt"));
+                    let manp = Manp::parse(&data).map_err(|e| format!("{}: {e}", entry.name))?;
+                    let target = dir.join(format!("{stem}.txt"));
                     fs::write(&target, manp_listing(&manp))
                         .map_err(|e| format!("{}: {e}", target.display()))?;
                 }
                 for (suffix, image, position) in pictures {
-                    let target = output.join(format!("{stem}{suffix}.png"));
+                    let target = dir.join(format!("{stem}{suffix}.png"));
                     write_png(&target, &image, position)
                         .map_err(|e| format!("{}: {e}", target.display()))?;
                 }
             }
             None => {
-                let target = output.join(name);
+                let target = dir.join(name);
                 fs::write(&target, data).map_err(|e| format!("{}: {e}", target.display()))?;
             }
         }

@@ -4,6 +4,10 @@ Notes on the data of 妹でいこう！ (Imouto de Ikou!, Overflow / PlentyOfPre
 2002). Each field gives its source: a function address in one of the
 engine's modules, or "inferred" when it comes only from the data.
 
+The last section, "Summer Radish Vacation!!", covers the later XML-script
+generation of the engine. Its modules differ from 妹でいこう！'s, so the
+addresses in the other sections do not apply to it.
+
 ## Install layout
 
 ```text
@@ -62,7 +66,7 @@ Unpacked index entries (walked by `FUN_10001a50`/`FUN_10001a90`, read by
 | +0     | u32     | member offset from the start of the pack                  |
 | +4     | u8      | name length in UTF-16 units; 0 ends the list              |
 | +5     | u8      | flags; bit 0 = compressed (`FUN_10004c00`)                |
-| +6     | u32     | copied to the open file at `+0x218`, never read; always 0 |
+| +6     | u32     | copied to the open file at `+0x218`, never read; 0 here   |
 | +10    | u16[n]  | name, UTF-16LE, no terminator                             |
 
 A member's stored size is the next entry's offset minus its own
@@ -93,6 +97,10 @@ every LZ stream ends exactly at its member's end.
 ```
 
 The decoder stops at the requested size and cuts the last token short.
+
+`lz::compress` writes streams this decoder reads back, but not the same bytes
+as the shipped ones: on Summer Radish Vacation!! 58 of 418 compressed members
+and three of five indexes come out identical, the rest a few bytes longer.
 
 ## Pictures
 
@@ -626,3 +634,54 @@ that has two (`pror1_0432` + `pror1_0434`, see "Voices" under Commands). The spe
 (`【久志】`), and the text is stored after substitution (`*1` reads 吉住). The
 game's `current.his` (432 records) and the four saved histories rebuild
 byte for byte. `vntools ms save` prints them.
+
+## Summer Radish Vacation!!
+
+サマー・ラディッシュ・バケーション！！ Ver1.1 (Overflow)
+runs a later MainSystem: scripts are XML read by xerces-c instead of compiled
+`.scr`, and the subsystems are split into `.mod` and `.sdll` modules. None of
+its module files matches 妹でいこう！'s.
+
+### Install layout
+
+```text
+SummerRadish.exe   loader
+MainSystem.dll     engine core
+PROPERTY.CNF       Shift-JIS key = value file: PackFolder = PACK\,
+                   INI-ENGINE = @ENGINE.INI, INI-GRAPHIC/MESSAGE/CONFIG = @INI/*.INI
+ENGINE.INI         binary, magic "StackWorkFile1.0"
+summer_op.mpg      opening movie, MPEG-1 program stream
+module\            Engine, Graphic, GraphicBase, Message, Sound, Config,
+                   NameEntry, PopupMenu, SummerRadish, EasyTitle, EasySaveLoad,
+                   EasySelect, EasyConfig, EasyOmakeMode (.mod / .sdll),
+                   SCRIPT.mod + xerces-c_2_4_0.dll, ogg.dll, vorbis.dll
+PACK\*.cmp         data packs
+SAVE\              GLOBAL.DAT, LOCALnnnn.DAT, SMRADISH.INI (written on first run)
+```
+
+### Packs
+
+Same `.CMP` layout, key and LZ as above. Checked on all 5 976 members
+(`tests/summer_radish_game_data.rs`):
+
+| Pack          | Members | Contents                                                  |
+|---------------|--------:|-----------------------------------------------------------|
+| `GRAPHIC.cmp` |     379 | 45 `.BGD`, 175 `.CGD`, 136 `.CHR` (stored), 10 `.CMAP`, 13 `.TEXB` |
+| `INI.cmp`     |       8 | `.INI`, UTF-16LE text without BOM                         |
+| `SCRIPT.cmp`  |     167 | `.XML` scripts, UTF-8                                     |
+| `SOUND.cmp`   |     186 | `.ogg` (stored): 160 at the root, 26 under `BGM/`         |
+| `VOICE.cmp`   |    5236 | `.ogg` (stored)                                           |
+
+All members but Ogg and `.CHR` are compressed.
+
+Member names may hold folders, separated by `/`, up to two deep:
+`ADDCHAR/ST_YHK2a.CHR`, `BGM/INTORO/…ogg`. GRAPHIC uses `ADDCHAR` (20
+`.CHR`), `BYTE`, `DATE`, `END`, `MAP`, `MODE`, `TITLE`, `UNIFORM` (`.CGD`,
+plus the `.CMAP`/`.TEXB` of each screen) and `FRAME`; the
+other 297 sit at the root. `vntools ms extract` recreates the folders.
+
+The `+6` word of the index entries is 0 everywhere but in `SCRIPT.cmp`, where
+it is `0x0200000n` with `n` = 0 (157 scripts), 1 (6), 2 (2) or 3 (2) (inferred;
+nothing in the script text explains `n`). `pack::write` keeps it, so every
+unpacked index rebuilds byte for byte; members and their offsets are
+contiguous from `0x6400`, and every LZ stream ends at its member's end.

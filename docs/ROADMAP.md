@@ -63,6 +63,17 @@ when a step is done.
 - [x] Fuzz targets: pack (both layouts), lzss, lzfile, image, audio, script, save, pmc (5 min each clean)
 - [x] VNRevival backend (`vnr-adv2` build 201, complete in 1.2.0)
 
+### Overflow MainSystem, XML scripts — サマー・ラディッシュ・バケーション！！ Ver1.1 (`overflow-mainsystem`)
+- [x] Identified: same `.CMP` packs (member names with folders), plain XML scripts, UTF-16 INI members, new save files
+- [x] Packs: member folders in `extract`, round trip of all five packs
+- [ ] Pictures and sound: every `GRAPHIC.cmp` member and every Ogg
+- [ ] XML scripts: parser with exact write-back, meaning of the elements and the 28 functions, listing in the CLI
+- [ ] Text export for translation (PO)
+- [ ] INI members, `ENGINE.INI`, saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`, `SMRADISH.INI`)
+- [ ] Opening movie (`summer_op.mpg`), screens and extras
+- [ ] Fuzz targets
+- [ ] VNRevival backend
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet
