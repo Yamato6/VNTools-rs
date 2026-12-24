@@ -1192,6 +1192,177 @@ impl fmt::Display for XmlScript {
     }
 }
 
+impl XmlScript {
+    /// A readable listing, one statement per line, nested statements
+    /// indented by two spaces:
+    ///
+    /// ```text
+    /// block 朝                        `block` alone when there is no label
+    ///   MOVE = -32                    LOCAL variables by name
+    ///   resource 0: 0, gscript:1, "あら。　\u{f8f1}くん。", 0, 0
+    ///   MESSAGE()
+    ///   if (global:G >= 1) && (L < 2) operands that are operations in ()
+    ///     jump "day::昼"
+    ///   elif 1
+    ///     call FILE_寮
+    ///   end
+    ///   return
+    /// ```
+    ///
+    /// `STR` values are quoted, with `\`, `"`, control and private-use
+    /// characters escaped (`\u{f8f1}`); `INT` values are bare; other kinds
+    /// read `kind:text` (`global:`, `gscript:`, `bool:` …). The listing is
+    /// for reading only: it is not parsed back.
+    pub fn listing(&self) -> String {
+        let mut out = String::new();
+        for b in &self.blocks {
+            match &b.label {
+                Some(label) => {
+                    let _ = writeln!(out, "block {label}");
+                }
+                None => out.push_str("block\n"),
+            }
+            for n in &b.body {
+                list_statement(&mut out, n, 1);
+            }
+        }
+        out
+    }
+}
+
+fn list_statement(out: &mut String, node: &Node, depth: usize) {
+    let indent = "  ".repeat(depth);
+    match node {
+        Node::IfBlock(ifs) => {
+            for (k, i) in ifs.iter().enumerate() {
+                let head = if k == 0 { "if" } else { "elif" };
+                let _ = writeln!(out, "{indent}{head} {}", Listed(&i.condition));
+                for n in &i.body {
+                    list_statement(out, n, depth + 1);
+                }
+            }
+            let _ = writeln!(out, "{indent}end");
+        }
+        _ => {
+            let _ = writeln!(out, "{indent}{}", Listed(node));
+        }
+    }
+}
+
+/// A node on one line, as [`XmlScript::listing`] writes it.
+struct Listed<'a>(&'a Node);
+
+impl Listed<'_> {
+    /// An operand: in parentheses when it is itself an infix operation.
+    fn operand(f: &mut fmt::Formatter<'_>, node: &Node) -> fmt::Result {
+        match node {
+            Node::Operator { op, args }
+                if args.len() == 2 && !matches!(op, Operator::Minus | Operator::Not) =>
+            {
+                write!(f, "({})", Listed(node))
+            }
+            _ => write!(f, "{}", Listed(node)),
+        }
+    }
+
+    fn list(f: &mut fmt::Formatter<'_>, nodes: &[Node]) -> fmt::Result {
+        for (k, n) in nodes.iter().enumerate() {
+            if k > 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{}", Listed(n))?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Listed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Node::Value { kind, text } => list_value(f, *kind, text),
+            Node::Operator { op, args } => match (op, args.as_slice()) {
+                (Operator::Minus, [a]) => {
+                    f.write_str("-")?;
+                    Self::operand(f, a)
+                }
+                (Operator::Not, [a]) => {
+                    f.write_str("!")?;
+                    Self::operand(f, a)
+                }
+                (_, [a, b]) if !matches!(op, Operator::Minus | Operator::Not) => {
+                    Self::operand(f, a)?;
+                    write!(f, " {} ", op.symbol())?;
+                    Self::operand(f, b)
+                }
+                _ => {
+                    write!(f, "{}(", op.symbol())?;
+                    Self::list(f, args)?;
+                    f.write_str(")")
+                }
+            },
+            Node::Function { name, args } => {
+                write!(f, "{name}(")?;
+                Self::list(f, args)?;
+                f.write_str(")")
+            }
+            Node::Resource { no, values } => {
+                write!(f, "resource {no}:")?;
+                if !values.is_empty() {
+                    f.write_str(" ")?;
+                }
+                Self::list(f, values)
+            }
+            Node::IfBlock(ifs) => write!(f, "ifblock ({} if)", ifs.len()),
+            Node::Jump(target) => write!(f, "jump {}", Listed(target)),
+            Node::Call(target) => write!(f, "call {}", Listed(target)),
+            Node::Return => f.write_str("return"),
+            Node::GameStart => f.write_str("gamestart"),
+            Node::GameEnd => f.write_str("gameend"),
+        }
+    }
+}
+
+fn list_value(f: &mut fmt::Formatter<'_>, kind: ValueKind, text: &str) -> fmt::Result {
+    let plain = !text.is_empty()
+        && !text.chars().any(|c| {
+            c.is_whitespace() || c.is_control() || needs_escape(c) || ",()\":".contains(c)
+        });
+    match kind {
+        ValueKind::Str => quoted(f, text),
+        ValueKind::Int if text.parse::<i64>().is_ok() => f.write_str(text),
+        ValueKind::Local if plain && text.parse::<f64>().is_err() => f.write_str(text),
+        _ => {
+            write!(f, "{}:", kind.name().to_ascii_lowercase())?;
+            if plain {
+                f.write_str(text)
+            } else {
+                quoted(f, text)
+            }
+        }
+    }
+}
+
+/// Characters a quoted listing value writes as `\u{…}`: controls and the
+/// private-use area (the hero's names, U+F8F0 on).
+fn needs_escape(c: char) -> bool {
+    c.is_control() || ('\u{e000}'..='\u{f8ff}').contains(&c)
+}
+
+fn quoted(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
+    f.write_str("\"")?;
+    for c in text.chars() {
+        match c {
+            '\\' | '"' => write!(f, "\\{c}")?,
+            '\n' => f.write_str("\\n")?,
+            '\r' => f.write_str("\\r")?,
+            '\t' => f.write_str("\\t")?,
+            c if needs_escape(c) => write!(f, "\\u{{{:x}}}", u32::from(c))?,
+            c => write!(f, "{c}")?,
+        }
+    }
+    f.write_str("\"")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1243,6 +1414,61 @@ mod tests {
 </BLOCK>
 </SCRIPT>
 "#;
+
+    #[test]
+    fn sample_listing() {
+        let s = XmlScript::parse(SAMPLE.as_bytes()).unwrap();
+        assert_eq!(
+            s.listing(),
+            "block 朝\n\
+             \x20 MOVE = -32\n\
+             \x20 resource 0: 0, gscript:1, \"あら。　\\u{f8f1}くん。\", 0, 0\n\
+             \x20 MESSAGE()\n\
+             \x20 if (global:G >= 1) && (L < 2)\n\
+             \x20   jump \"day::昼\"\n\
+             \x20 elif 1\n\
+             \x20   call FILE_寮\n\
+             \x20 end\n\
+             \x20 return\n\
+             block\n\
+             \x20 gameend\n"
+        );
+    }
+
+    #[test]
+    fn listing_marks_values_that_could_be_misread() {
+        let value = |kind, text: &str| Node::Value {
+            kind,
+            text: text.into(),
+        };
+        let s = XmlScript {
+            blocks: vec![Block {
+                label: None,
+                body: vec![Node::Function {
+                    name: "F".into(),
+                    args: vec![
+                        value(ValueKind::Local, "12"),
+                        value(ValueKind::Local, "a b"),
+                        value(ValueKind::Int, "x"),
+                        value(ValueKind::Str, "q\"\\\n"),
+                        value(ValueKind::Bool, "TRUE"),
+                        value(ValueKind::Nil, ""),
+                        Node::Operator {
+                            op: Operator::Not,
+                            args: vec![Node::Operator {
+                                op: Operator::Eq,
+                                args: vec![value(ValueKind::Int, "1"), value(ValueKind::Int, "2")],
+                            }],
+                        },
+                    ],
+                }],
+            }],
+        };
+        assert_eq!(
+            s.listing(),
+            "block\n  F(local:12, local:\"a b\", int:x, \"q\\\"\\\\\\n\", bool:TRUE, nil:\"\", !(1 == 2))\n"
+        );
+    }
 
     #[test]
     fn sample_parses_and_writes_back() {

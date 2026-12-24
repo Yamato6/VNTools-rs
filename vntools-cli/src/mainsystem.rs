@@ -8,7 +8,7 @@ use clap::Subcommand;
 use overflow_mainsystem::graphic::{SeqOp, decode_alp, decode_texb, parse_anim};
 use overflow_mainsystem::save::{Flags, History, HistoryKind, Save, SavedHistory};
 use overflow_mainsystem::text::{self, Translation};
-use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script};
+use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script, XmlScript};
 use vntools_po::Catalog;
 
 use crate::{safe_file_name, safe_member_path};
@@ -47,10 +47,11 @@ pub enum Command {
         #[arg(short, long)]
         convert: bool,
     },
-    /// Disassemble compiled scripts (.scr files, or every script in
-    /// SCRIPT.cmp).
+    /// Disassemble scripts: compiled .scr (妹でいこう！) or XML .xml (Summer
+    /// Radish Vacation!!) files, or every script in a SCRIPT.cmp. XML
+    /// scripts are written as a readable listing, one statement per line.
     Disasm {
-        /// .scr files, or a .CMP pack.
+        /// .scr or .xml files, or a .CMP pack.
         #[arg(required = true)]
         inputs: Vec<PathBuf>,
         /// Write one <name>.txt per script into this folder instead of
@@ -340,7 +341,7 @@ fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
         if extension(&input.to_string_lossy()) == "cmp" {
             let mut pack = open(input)?;
             for entry in pack.entries().to_vec() {
-                if extension(&entry.name) == "scr" {
+                if matches!(extension(&entry.name).as_str(), "scr" | "xml") {
                     let data = pack
                         .read(&entry)
                         .map_err(|e| format!("{}: {e}", entry.name))?;
@@ -359,8 +360,15 @@ fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     for (name, data) in &scripts {
-        let script = Script::parse(data).map_err(|e| format!("{name}: {e}"))?;
-        let text = script.disassemble();
+        let text = if extension(name) == "xml" {
+            XmlScript::parse(data)
+                .map_err(|e| format!("{name}: {e}"))?
+                .listing()
+        } else {
+            Script::parse(data)
+                .map_err(|e| format!("{name}: {e}"))?
+                .disassemble()
+        };
         match output {
             Some(dir) => {
                 let name = safe_file_name(name)

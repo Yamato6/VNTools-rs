@@ -757,6 +757,27 @@ types; text uses the character references `&#xF8F0;` (10) and `&#xF8F1;`
 "Messages and choices" below). `overflow_mainsystem::xml_script` reads and
 writes this layout; all 167 come back byte for byte.
 
+`vntools ms disasm` lists them (`.xml` files, or the `.xml` members of a
+pack; `.scr` ones are disassembled as before), one statement per line,
+nested ones indented (`XmlScript::listing`):
+
+```text
+block 昼                         <BLOCK label="昼">
+  NEXTTIME = "day::自室前判定"     OPERATOR =: LOCAL by name, STR quoted
+  if MOVE == 0                   IFBLOCK / IF and its condition
+    PLAYBGM("14マップチョイス")     FUNCTION and its arguments
+    resource 1: 0, gscript:2, "神楽さん、いないのかな？", 0, 1
+    MESSAGE()
+  elif (MOVE == 7) && (DATE == 817)
+    call FILE_寮                   CALL through a LOCAL
+  end                            end of the IFBLOCK
+  jump NEXTTIME
+```
+
+`INT` values are bare, other kinds `global:clear`, `gscript:2`, `bool:TRUE`;
+private-use characters in strings show as `\u{f8f1}`. The listing is for
+reading; it is not parsed back.
+
 The addresses below are for `module\SCRIPT.mod` (SHA-256 `3535d4e0…7615ee`)
 and `module\Message.sdll` (`bb91bf63…c7bddcc`) of Ver1.1; Ghidra names in
 `re/ghidra/SummerRadishNameFunctions.java`. `SCRIPT.mod` parses each file

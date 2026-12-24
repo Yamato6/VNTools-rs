@@ -423,13 +423,22 @@ fn summer_radish_every_script_parses_and_writes_back() {
         return;
     };
     let mut pack = Pack::open(&path).unwrap();
-    let (mut blocks, mut functions, mut messages) = (0, 0, 0);
+    let (mut blocks, mut functions, mut messages, mut resources) = (0, 0, 0, 0);
     let mut unlabelled = Vec::new();
     for e in pack.entries().to_vec() {
         let data = pack.read(&e).unwrap();
         let script = XmlScript::parse(&data).unwrap_or_else(|err| panic!("{}: {err}", e.name));
         assert!(script.to_bytes() == data, "{}: write-back differs", e.name);
         blocks += script.blocks.len();
+        let listing = script.listing();
+        let lines = |prefix: &str| {
+            listing
+                .lines()
+                .filter(|l| l.trim_start().starts_with(prefix))
+                .count()
+        };
+        assert_eq!(lines("block"), script.blocks.len(), "{}", e.name);
+        resources += lines("resource ");
         unlabelled.extend(
             script
                 .blocks
@@ -446,6 +455,7 @@ fn summer_radish_every_script_parses_and_writes_back() {
     }
     assert_eq!(pack.entries().len(), 167);
     assert_eq!((blocks, functions, messages), (775, 17_994, 11_592));
+    assert_eq!(resources, 11_724, "one listing line per RESOURCE");
     assert_eq!(unlabelled, ["ENDING.XML", "START.XML"]);
 }
 
