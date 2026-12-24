@@ -887,3 +887,69 @@ fn summer_radish_text_exports_and_applies() {
         BTreeMap::from([("*0".to_owned(), 10), ("*1".to_owned(), 356)])
     );
 }
+
+#[test]
+fn summer_radish_profiles_read_and_rebuild() {
+    use overflow_mainsystem::ini::{self, Profile, WorkFile};
+    let Some(path) = pack_path("INI") else {
+        eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let mut profiles = BTreeMap::new();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let profile = Profile::parse(&data);
+        assert_eq!(profile.to_bytes(), data, "{}", e.name);
+        assert_eq!(profile.odd_lines(), 0, "{}", e.name);
+        profiles.insert(e.name.clone(), profile);
+    }
+    let int = |file: &str, section: &str, key: &str| profiles[file].int(section, key, -1);
+    let get = |file: &str, section: &str, key: &str| profiles[file].get(section, key).unwrap();
+    assert_eq!(
+        get("CONFIG.INI", "System", "ProfileName"),
+        "SAVE\\SMRADISH.INI"
+    );
+    assert_eq!(get("CONFIG.INI", "Player", "PlayerName00"), "E99693");
+    assert_eq!(int("CGMODE.INI", "TOTAL", "CGMAX"), 31);
+    assert_eq!(int("REPLAYMODE.INI", "TOTAL", "REPLAYMAX"), 19);
+    assert_eq!(int("SOUNDMODE.INI", "TOTAL", "SOUNDMAX"), 14);
+    assert_eq!(int("EASYTITLE.INI", "TOTAL", "TITLEMAX"), 2);
+    assert_eq!(get("GRAPHIC.INI", "Charactor", "Position"), "0,-200,200");
+    assert_eq!(
+        get("MESSAGE.INI", "Message", "Texture"),
+        "GRAPHIC/FRAME/MESSFRAME.TEXB"
+    );
+
+    let root = path.parent().unwrap().parent().unwrap();
+    let engine = fs::read(root.join("ENGINE.INI")).unwrap();
+    let work = WorkFile::parse(&engine).unwrap();
+    assert!(work.compressed);
+    assert_eq!(work.data.len(), 1572);
+    assert_eq!(work.to_bytes(), engine);
+    let mut changed = work.clone();
+    changed.data.extend_from_slice(&[0x23, 0, 10, 0]);
+    assert_eq!(
+        WorkFile::parse(&changed.to_bytes()).unwrap().data,
+        changed.data
+    );
+    let engine = ini::read_profile(&engine).unwrap();
+    assert_eq!(engine.odd_lines(), 0);
+    assert_eq!(engine.int("Window", "Width", 0), 800);
+    assert_eq!(
+        engine.get("SaveFile", "LocalData"),
+        Some("SAVE\\LOCAL%04d.DAT")
+    );
+    assert_eq!(engine.get("PackFile", "File004"), Some("INI"));
+    assert_eq!(
+        engine.get("ExtendModule", "Module009"),
+        Some("EasyOmakeMode.sdll")
+    );
+
+    // Written by the engine: its own writer gives the same bytes back.
+    if let Ok(data) = fs::read(root.join("SAVE").join("SMRADISH.INI")) {
+        let profile = Profile::parse(&data);
+        assert_eq!(profile.to_engine_bytes(), data);
+        assert_eq!(profile.to_bytes(), data);
+    }
+}

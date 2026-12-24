@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use overflow_mainsystem::graphic::{SeqOp, decode_alp, decode_texb, parse_anim};
+use overflow_mainsystem::ini::{self, WorkFile};
 use overflow_mainsystem::save::{Flags, History, HistoryKind, Save, SavedHistory};
 use overflow_mainsystem::text::{self, Translation};
 use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script, XmlScript};
@@ -68,6 +69,13 @@ pub enum Command {
         /// Path to one of those files.
         file: PathBuf,
     },
+    /// Show a Summer Radish Vacation!! profile (a UTF-16 .INI member,
+    /// SAVE\SMRADISH.INI, or the wrapped ENGINE.INI) as the engine reads
+    /// it: its sections and their keys.
+    Ini {
+        /// Path to the file.
+        file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -117,6 +125,7 @@ pub fn run(command: Command) -> Result<(), String> {
         }) => text_export(&pack, &output, &lang, force),
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
         Command::Save { file } => save_info(&file),
+        Command::Ini { file } => ini_info(&file),
     }
 }
 
@@ -149,6 +158,36 @@ fn print_flags(flags: &[u8]) {
     println!("flags:       {}", ranges(&f.flags_set()));
     println!("pictures seen: {}", ranges(&f.pictures_seen()));
     println!("choices picked: {}", ranges(&f.choices_seen()));
+}
+
+fn ini_info(path: &Path) -> Result<(), String> {
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if WorkFile::is_work_file(&data) {
+        let work = WorkFile::parse(&data).map_err(|e| format!("{}: {e}", path.display()))?;
+        let how = if work.compressed {
+            "compressed"
+        } else {
+            "stored"
+        };
+        println!(
+            "# StackWorkFile1.0, {how}, {} bytes of text",
+            work.data.len()
+        );
+    }
+    let profile = ini::read_profile(&data).map_err(|e| format!("{}: {e}", path.display()))?;
+    for section in profile.sections() {
+        println!("[{}]", section.name);
+        for (key, value) in &section.entries {
+            println!("{key} = {value}");
+        }
+    }
+    if profile.odd_lines() > 0 {
+        println!(
+            "# {} lines with no '=': the engine reads them into the next key",
+            profile.odd_lines()
+        );
+    }
+    Ok(())
 }
 
 fn save_info(path: &Path) -> Result<(), String> {

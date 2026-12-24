@@ -649,7 +649,7 @@ SummerRadish.exe   loader
 MainSystem.dll     engine core
 PROPERTY.CNF       Shift-JIS key = value file: PackFolder = PACK\,
                    INI-ENGINE = @ENGINE.INI, INI-GRAPHIC/MESSAGE/CONFIG = @INI/*.INI
-ENGINE.INI         binary, magic "StackWorkFile1.0"
+ENGINE.INI         profile in a "StackWorkFile1.0" wrapper (see Profiles)
 summer_op.mpg      opening movie, MPEG-1 program stream
 module\            Engine, Graphic, GraphicBase, Message, Sound, Config,
                    NameEntry, PopupMenu, SummerRadish, EasyTitle, EasySaveLoad,
@@ -1328,3 +1328,95 @@ the variable its `FLAG` names (`$name`, a global) is not 0.
 `tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`,
 `summer_radish_function_calls_fit_their_handlers`) checks all of this on the
 167 scripts.
+
+### Profiles (`*.INI`, `LocalProfile.mod`)
+
+Every `.INI` the engine reads goes through `LocalProfile.mod`: the eight members of `INI.cmp` (`CGMODE CONFIG DEBUG
+EASYTITLE GRAPHIC MESSAGE REPLAYMODE SOUNDMODE`), the root `ENGINE.INI`
+and `SAVE\SMRADISH.INI`. Its host messages (table `0x1000f098`):
+
+| Message | Handler | Effect |
+|---|---|---|
+| 0 | `Profile_Open` `0x10002b80` | allocates a profile (0x101C bytes) and loads a file |
+| 1 | `Profile_Close` `0x10002d50` | `Profile_Save`, then frees the profile |
+| 2 | `Profile_GetString` `0x10002a90` | value, or the given default |
+| 3 | `Profile_GetInt` `0x10002ab0` | `_wtol` of the value, or the given default |
+| 4 | `Profile_SetString` `0x10002ae0` | sets a value, marks the profile changed |
+| 5 | `Profile_SetInt` `0x10002b10` | the same with `%d` |
+
+`Profile_Load` (`0x100029e0`) opens a name starting with `@` as it is
+(through `FileSystem.mod`, so `@INI/CONFIG.INI` comes from `INI.cmp`);
+any other name is put after the `FileSystemSaveFolder` path, unless
+`FileSystem.mod` message `0x17` answers true for it (not traced). The whole file is read,
+an LF is put after it, and `Profile_Parse` (`0x10002820`) splits the
+UTF-16LE text (no BOM) into lines:
+
+- A line ends with CR LF, LF or a lone CR.
+- `#` in the first column makes a comment; elsewhere it is plain text.
+- `[` in the first column names a section: the name runs from the next
+  character to the first `]` found from the character after that, or to
+  the end of the line (`[]` names a section `]`). The line itself creates
+  nothing; a section exists once a key is stored in it.
+- Any other line is `key = value`. The key is everything before the first
+  `=`; tabs become spaces and trailing spaces are cut, leading ones are
+  kept. The value starts after the spaces and tabs that follow the `=`,
+  with the same tab and trailing-space rule. Keys before the first section
+  go to the section `""`.
+- A line with no `=` (an empty line too) is not skipped: the key scan
+  steps over the line's zeroed end and reads on into the following lines
+  until it meets a `=`. No shipped or engine-written profile has one.
+
+Sections are a vector of 0x110-byte records (name of 128 UTF-16 units,
+then a vector of keys); each key is a 0x400-byte block with the key at 0
+and the value at 0x200. Names are compared with `wcscmp`, so case matters.
+A section named twice is the same section, a key set twice keeps its first
+place and takes the last value. Asking for a key of a missing section
+creates the section, empty (`Profile_FindSection` `0x100025e0`). The parse
+buffers are 128 units for the key and 384 for the value, and the stored
+value has room for 256: longer ones overrun.
+
+`Profile_Save` (`0x100012d0`) runs only when a set message changed the
+profile, and only when message `0x17` answers true for its path (the
+test `Profile_Load` makes). It writes every section
+in order as `[name]` LF, then `key=value` LF for each key, in UTF-16LE
+without a BOM. Comments, spacing and CR are lost. `SAVE\SMRADISH.INI` is
+such a file: `[CharConfig]` with `CHRnnnFontName`, `FontColor` (in decimal; the hex
+`CONFIG.INI` `[Char]` value `00F0F0F0` is `15790320` here), `FontFlag`,
+`VoiceFlag` and `CgFlag` per character (see
+"The hero's name" for how `Config.sdll` uses them).
+
+The shipped members mix CR LF (`CGMODE DEBUG EASYTITLE GRAPHIC REPLAYMODE
+SOUNDMODE`) and LF (`CONFIG MESSAGE`). Values are plain text, except the
+hex-encoded UTF-8 strings of `CONFIG.INI` (see "The hero's name").
+
+#### `ENGINE.INI` (`StackWorkFile1.0`)
+
+`FileSystem.mod` (`FileSystem_OpenWorkFile` `0x100010b0`, called with a
+path under `WorkDirectory` by `0x10001270`) reads the first 0x180 bytes of
+a loose file and, when they start with `StackWorkFile1.0`, reads the rest
+as a wrapped file:
+
+```text
+0x000  "StackWorkFile1.0"
+0x010  note, Shift-JIS, 64 bytes      「不明だけど圧縮した奴」
+0x050  method, Shift-JIS, 176 bytes   「かわら単純バイト圧縮」 = compressed
+0x100  u32 skip                       extra header bytes (0)
+compressed (method compared on 21 bytes with 0x1000e230):
+0x104+skip  u32 stream size, u32 data size, the LZ stream of the packs
+otherwise:
+0x104+skip  u32 (not read), u32 data size, the data
+```
+
+Any other file is read as it is. `ENGINE.INI` is 1024 bytes: a 756-byte
+stream that unpacks to a 1572-byte profile (`[Window]` 800 × 600,
+`[ShortCut]`, `[Debug] INI = @INI/DEBUG.INI`, `[SaveFile]` `Folder`,
+`GlobalData = SAVE\GLOBAL.DAT`, `LocalData = SAVE\LOCAL%04d.DAT`,
+`[PackFile]` `File000`..`File004` = `VOICE GRAPHIC SCRIPT SOUND INI`,
+`[ExtendModule]` `Module000`..`Module009`, the `.sdll` modules loaded after
+`Engine.sdll`).
+
+`overflow_mainsystem::ini` (`Profile`, `WorkFile`, `read_profile`) follows
+these rules, keeps every line so an unedited profile rebuilds byte for
+byte, and writes the engine's form with `Profile::to_engine_bytes`;
+`summer_radish_profiles_read_and_rebuild` checks the eight members,
+`ENGINE.INI` and `SMRADISH.INI`.

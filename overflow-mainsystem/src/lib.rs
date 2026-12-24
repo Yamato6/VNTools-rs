@@ -8,6 +8,7 @@
 //! `0x3df421a2`, 2002-12-09).
 
 pub mod graphic;
+pub mod ini;
 pub mod lz;
 pub mod pack;
 pub mod save;
@@ -16,6 +17,7 @@ pub mod text;
 pub mod xml_script;
 
 pub use graphic::{AnimPart, Bgd, Cgd, Chr, Cmap, Image, ImageError, Manp, SeqOp, Seqs};
+pub use ini::{IniError, Profile, WorkFile};
 pub use pack::{Entry, Pack, PackError};
 pub use save::{Flags, History, HistoryKind, HistoryRecord, Save, SaveError, SavedHistory};
 pub use script::{Insn, Script, ScriptError};

@@ -224,17 +224,40 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x100077f0L, "Config_SetLocalString"},
     };
 
-    private static final Map<String, Object[][]> MODULES = Map.of(
-        "3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD,
-        "bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL,
-        "70d8c5774b64824075973dc19789a25b76b303e48d471f7c60d27600232d2aa8", GRAPHIC_SDLL,
-        "8a4318079de272ee1e93663fec5e5d3ddf2664ecd431b58388bff04ded0692f6", SOUND_SDLL,
-        "1b921ea79fd69ef1d24839e1ad5ceb801f518539fd016bd76493ddfc59576565", SUMMERRADISH_SDLL,
-        "6f14a3cebdde637646de0cca4e8225fdc1232f25381c1dcb03214e5607f4c412", ENGINE_SDLL,
-        "0650077e49f30a58ebb4f1a48f85184c2f6d064618a21833b9aa5b92e8394037", NAMEENTRY_SDLL,
-        "62132bf23d202f8b15cd0fdbaeebce5a25296c8d89f05ea091b35e65d55c6907", EASYTITLE_SDLL,
-        "d9fe9c08c325187abe15f7d777f4f61785402344bd000069794139750c613501", EASYOMAKEMODE_SDLL,
-        "7ccd82f226e22e2a74ecf87251eeadca7ec9a5c50506b8d7a69bfd246423bb14", CONFIG_SDLL);
+    // module\LocalProfile.mod: every UTF-16 .INI profile.
+    private static final Object[][] LOCALPROFILE_MOD = {
+        {0x100012d0L, "Profile_Save"},
+        {0x100025e0L, "Profile_FindSection"},
+        {0x10002720L, "Profile_Store"},
+        {0x100027c0L, "Profile_Find"},
+        {0x10002820L, "Profile_Parse"},
+        {0x100029e0L, "Profile_Load"},
+        {0x10002a90L, "Profile_GetString"},
+        {0x10002ab0L, "Profile_GetInt"},
+        {0x10002ae0L, "Profile_SetString"},
+        {0x10002b10L, "Profile_SetInt"},
+        {0x10002b80L, "Profile_Open"},
+        {0x10002d50L, "Profile_Close"},
+    };
+
+    // module\FileSystem.mod: files, packs and the StackWorkFile1.0 wrapper.
+    private static final Object[][] FILESYSTEM_MOD = {
+        {0x100010b0L, "FileSystem_OpenWorkFile"},
+    };
+
+    private static final Map<String, Object[][]> MODULES = Map.ofEntries(
+        Map.entry("3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD),
+        Map.entry("bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL),
+        Map.entry("70d8c5774b64824075973dc19789a25b76b303e48d471f7c60d27600232d2aa8", GRAPHIC_SDLL),
+        Map.entry("8a4318079de272ee1e93663fec5e5d3ddf2664ecd431b58388bff04ded0692f6", SOUND_SDLL),
+        Map.entry("1b921ea79fd69ef1d24839e1ad5ceb801f518539fd016bd76493ddfc59576565", SUMMERRADISH_SDLL),
+        Map.entry("6f14a3cebdde637646de0cca4e8225fdc1232f25381c1dcb03214e5607f4c412", ENGINE_SDLL),
+        Map.entry("0650077e49f30a58ebb4f1a48f85184c2f6d064618a21833b9aa5b92e8394037", NAMEENTRY_SDLL),
+        Map.entry("62132bf23d202f8b15cd0fdbaeebce5a25296c8d89f05ea091b35e65d55c6907", EASYTITLE_SDLL),
+        Map.entry("d9fe9c08c325187abe15f7d777f4f61785402344bd000069794139750c613501", EASYOMAKEMODE_SDLL),
+        Map.entry("7ccd82f226e22e2a74ecf87251eeadca7ec9a5c50506b8d7a69bfd246423bb14", CONFIG_SDLL),
+        Map.entry("e1dea58b10557d9e08f2460a073354e2bd9ff3db6bd202ea47e871ec2098eabb", LOCALPROFILE_MOD),
+        Map.entry("975f5dfc67b2715a63d317a3fc77f149e622a78ceac0bca64398466d96c49072", FILESYSTEM_MOD));
 
     private int created, renamed, kept, missing;
     private boolean overwrite;

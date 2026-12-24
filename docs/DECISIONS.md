@@ -89,3 +89,11 @@ choices. The `U+F8F0 + n` characters the engine replaces with `PlayerName0n`
 are written `*n` in PO files, since translators cannot see private-use
 characters and no shipped text contains `*`; `text::po_to_xml` turns them
 back when a translation is applied.
+
+**D19. Profiles keep their lines; the engine's form is a second writer.**
+`ini::Profile` stores every line of a UTF-16 profile with its ending, so the
+shipped `INI.cmp` members and `ENGINE.INI` rebuild byte for byte and `set`
+changes only the value on the line that set it. `Profile::to_engine_bytes`
+writes what `LocalProfile.mod` writes (`[name]` and `key=value`, LF, no
+comments); use it for files the engine itself saves, such as
+`SAVE\SMRADISH.INI`.
