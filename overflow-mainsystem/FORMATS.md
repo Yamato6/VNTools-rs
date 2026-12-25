@@ -124,8 +124,10 @@ layouts are in the rustdoc of `src/graphic.rs`; this is the summary.
   literal BGR pixels, `FF` end. The stream is padded to 4 bytes; the
   animation block (if any) follows. When the block offset is 0 (34 of 379
   pictures), word 0 counts the size without the 16-byte header.
-- `CHR`: per row, `00..7E` one translucent premultiplied pixel (the engine
-  blends `dst * (254 - 2c) / 256 + colour`), `7F..9E` an opaque run,
+- `CHR`: per row, `00..7E` one translucent pixel of straight colour
+  (loading multiplies it by `(c + 1) / 128`, `FUN_10001050`; drawing blends
+  `dst * (254 - 2c) / 256 + colour`; checked against a screenshot of Summer
+  Radish Vacation!!), `7F..9E` an opaque run,
   `9F..FE` a transparent skip, `FF` end of row (the rest of the row is
   transparent). Rows end at word 1 rounded up to 4; the animation block
   starts there (first word 0 when empty).
@@ -681,10 +683,12 @@ plus the `.CMAP`/`.TEXB` of each screen) and `FRAME`; the
 other 297 sit at the root. `vntools ms extract` recreates the folders.
 
 The `+6` word of the index entries is 0 everywhere but in `SCRIPT.cmp`, where
-it is `0x0200000n` with `n` = 0 (157 scripts), 1 (6), 2 (2) or 3 (2) (inferred;
-nothing in the script text explains `n`). `pack::write` keeps it, so every
-unpacked index rebuilds byte for byte; members and their offsets are
-contiguous from `0x6400`, and every LZ stream ends at its member's end.
+it is `0x0200000n` with `n` = 0 (157 scripts), 1 (6), 2 (2) or 3 (2). It is
+the version of the script: `SCRIPT.mod` asks for it (`FUN_100147a0`) when it
+loads a file without a given one and writes it into the saves. `pack::write`
+keeps it, so every unpacked index rebuilds byte for byte; members and their
+offsets are contiguous from `0x6400`, and every LZ stream ends at its
+member's end.
 
 ### Pictures
 
@@ -1532,7 +1536,8 @@ the UTF-16 units): `PlayerName0n`, `ChangeName0n`, `HAIR<name>`, `CGnnnn`
 flags of one script file, the "already read" and "already chosen" marks of
 "XML scripts", in flag order; a flag never set is absent. Its key is
 `<file>.v%08X` (`ScriptFile_SetName` `0x100139e0`): the file name and the
-version the file was loaded with, `0x02000000` for every file here.
+version the file was loaded with, the `+6` word of its index entry (see
+"Packs"): `PRORO.v02000000`, `PRORO2.v02000001`.
 
 #### `LOCALnnnn.DAT`
 

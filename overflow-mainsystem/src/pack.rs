@@ -20,8 +20,8 @@
 //! +0  u32   offset of the member from the start of the pack
 //! +4  u8    name length in UTF-16 units (0 ends the list)
 //! +5  u8    flags; bit 0 = compressed
-//! +6  u32   unused (0 in every shipped entry; copied to the open file
-//!           object at +0x218 and never read)
+//! +6  u32   version of a script of Summer Radish Vacation!!; 0 in every
+//!           other entry, where nothing reads it
 //! +10 u16[] name, UTF-16LE, no terminator
 //! ```
 //!
@@ -101,8 +101,9 @@ pub struct Entry {
     pub size: u64,
     /// Raw flags byte; bit 0 is [`FLAG_COMPRESSED`].
     pub flags: u8,
-    /// The unused word at entry `+6`: 0 in 妹でいこう！, `0x0200000n`
-    /// (n = 0..=3) on every script of Summer Radish Vacation!!.
+    /// The word at entry `+6`: 0 in 妹でいこう！, the version `0x0200000n`
+    /// (n = 0..=3), which its saves repeat, on every script of Summer
+    /// Radish Vacation!!.
     pub reserved: u32,
 }
 

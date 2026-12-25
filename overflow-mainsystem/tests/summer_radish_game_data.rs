@@ -1017,9 +1017,11 @@ fn summer_radish_saves_parse_and_rebuild() {
     // count and GSCRIPT flag numbers.
     let mut resources = BTreeMap::new();
     let mut gscripts: BTreeMap<String, BTreeSet<u16>> = BTreeMap::new();
+    let mut versions = BTreeMap::new();
     for e in pack.entries().to_vec() {
         let data = String::from_utf8(pack.read(&e).unwrap()).unwrap();
         let stem = e.name.to_uppercase().trim_end_matches(".XML").to_string();
+        versions.insert(stem.clone(), e.reserved);
         resources.insert(stem.clone(), data.matches("<RESOURCE no=").count());
         let flags = gscripts.entry(stem).or_default();
         for part in data.split("<CREATE type=\"GSCRIPT\">").skip(1) {
@@ -1049,7 +1051,7 @@ fn summer_radish_saves_parse_and_rebuild() {
             names.clear();
             for t in &g.tables {
                 let (file, version) = t.file_and_version().unwrap();
-                assert_eq!(version, 0x0200_0000);
+                assert_eq!(version, versions[&file.to_uppercase()], "{file}");
                 let known = &gscripts[&file.to_uppercase()];
                 assert!(t.flags.iter().all(|(n, _)| known.contains(n)), "{file}");
                 assert!(t.flags.windows(2).all(|w| w[0].0 < w[1].0));
@@ -1068,8 +1070,8 @@ fn summer_radish_saves_parse_and_rebuild() {
                             "{}",
                             place.file
                         );
-                        assert_eq!(place.version, 0x0200_0000);
                         file = place.file.to_uppercase();
+                        assert_eq!(place.version, versions[&file], "{file}");
                     }
                     Record::Resource(n) => assert!(usize::from(*n) < resources[&file]),
                     Record::Other(k) => panic!("unknown kind {k:#x} in {name}"),

@@ -302,7 +302,8 @@ impl Cgd {
 /// Row codes (`FUN_10001300` draws them, `FUN_10001000` skips rows):
 ///
 /// ```text
-/// 0x00..=0x7E  B G R  one translucent pixel, colour premultiplied:
+/// 0x00..=0x7E  B G R  one translucent pixel, straight colour; loading it
+///                     (`FUN_10001050`) multiplies it by (b0 + 1) / 128, then
 ///                     dst = dst * (254 - 2 * b0) / 256 + colour
 /// 0x7F..=0x9E  B G R  b0 - 0x7E opaque pixels of one colour
 /// 0x9F..=0xFE         skip b0 - 0x9E transparent pixels
@@ -320,12 +321,11 @@ pub struct Chr {
     pub reserved: [u32; 2],
 }
 
-/// Converts a translucent `.CHR` pixel to straight RGBA. The engine blends
-/// with coverage `(2 * code + 2) / 256`.
+/// A translucent `.CHR` pixel as straight RGBA: the colour is stored
+/// straight, and the engine blends with coverage `(2 * code + 2) / 256`.
 fn chr_translucent(code: u8, b: u8, g: u8, r: u8) -> [u8; 4] {
     let cover = 2 * u32::from(code) + 2;
-    let un = |c: u8| (u32::from(c) * 256 / cover).min(255) as u8;
-    [un(r), un(g), un(b), (cover * 255 / 256) as u8]
+    [r, g, b, (cover * 255 / 256) as u8]
 }
 
 impl Chr {
@@ -832,7 +832,7 @@ mod tests {
         assert_eq!(end, d.len());
         assert_eq!(&img.rgba[0..4], &[0, 0, 0, 0]);
         assert_eq!(&img.rgba[4..8], &[30, 20, 10, 255]);
-        assert_eq!(&img.rgba[8..12], &[100, 100, 100, 127]);
+        assert_eq!(&img.rgba[8..12], &[50, 50, 50, 127]);
         let mut bad = header(&[0, 0, 1, 1, 0, 0, 0, 0]);
         bad.extend_from_slice(&[0x80, 0, 0, 0, 0xFF]);
         assert_eq!(
