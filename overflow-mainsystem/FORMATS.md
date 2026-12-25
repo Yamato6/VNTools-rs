@@ -763,7 +763,17 @@ unchanged:
 63 107 packs, mux rate 1 039 200 bytes/s. Compared with FFmpeg 9.1
 (`-idct int`): 631 071 of 1 714 636 800 picture samples (0.037 %) differ,
 by at most 2, worst frame 76.4 dB; the 10 950 912 sound samples differ by
-at most 7.7·10⁻⁷. Same profile and same IDCT rounding notes as the movie
+at most 7.7·10⁻⁷.
+
+`Graphic.sdll` (`0x10004fa0`) shuts the graphics down and stops the music
+first (`Engine.sdll` `0x10003620`) and brings the graphics back afterwards
+(`0x10003480`), so the music does not go on. `Movie.mod` plays the file with
+DirectShow and the pointer hidden (`0x100014c0`), stretched over the client
+area in full screen and at its size times a whole number, centred on black,
+in a window. Either mouse button and the first two actions of the keyboard
+end it, once it has played for 1 000 ms (`0x10001820`).
+
+Same profile and same IDCT rounding notes as the movie
 in `mpeg1/FORMATS.md`.
 
 ### XML scripts
@@ -1302,6 +1312,11 @@ without BOM, `KEY = value` lines under `[SECTION]`, `#` comments):
   `DRAWAREA`, `CLICKAREA` and `SIZE`. Rectangles are
   `x,y,width,height,0`.
 
+The picture of the lit button is the one right of `AREA` in `TEXNAME`, as
+large. In the game the column starts at `DRAWAREA`'s top plus half of what
+its `SIZE`s leave free (negative with five buttons: 200 in 192), and each
+button is centred in its `SIZE`.
+
 A button is kept when `EasyTitle_ChipEnabled` (`0x100013d0`) says so:
 `START`, `CONFIG` and `EXIT` always; `LOAD` when a host call answers yes
 (there are saves, inferred); any other only when `FLAG` is empty or names
@@ -1318,9 +1333,17 @@ itself:
 - `LOAD` opens the load screen; it returns only when a game was loaded
   (host message 10, `Host_IsQuitting` `0x10004530`), else it shows the page
   again (a load stops the script, inferred).
+  The menu is hidden before the load screen opens.
 - `CONFIG` opens the settings and stays.
 - `EXIT` hides the menu and sets the quit code −1 (host message 12,
   `Host_SetQuitCode` `0x10004570`).
+
+`EasyTitle_ShowPage` (`0x10002120`) brings every page in, and takes the
+menu away to the scene behind it, with a cross-fade of 500 ms that a click
+or Enter ends. The button under the mouse lights once the mouse has moved 4
+pixels or more on either axis, so it does not take the light from the keys;
+Up and Down go around the column, and start at its last and first button
+when none is lit. A click counts only on the lit button.
 
 In the game, page 0 holds `START`, `LOAD`, `CONFIG`, `PAGE01` (once
 `clear`) and `EXIT`; page 1 the three `$clear` extras `_CG`, `_SOUND` and
@@ -1597,11 +1620,13 @@ a module registers with `SaveService_SetMenu` (slot 0). Of its methods:
 | `+0x2C` | `SaveService_QuickLoad` `0x10003d90` | loads the menu's quick slot when menu `+0x10` says so |
 
 `Engine_Run` (`0x100036d0`) runs the game as a loop over quit codes. Each
-pass sets the variables `初回起動` and `ロゴ表示`, runs a script, then calls
+pass sets the globals `初回起動` and `ロゴ表示` (both 0 on the first pass, both
+−1 on the others, but for `ロゴ表示` after quit code 1), runs a script, then calls
 `SaveService_Save(−1)`, which writes only `GLOBAL.DAT`. The first pass and
 quit code `0x80` (タイトルに戻る) run the `START` script from nothing (host message 0,
-`Host_RunScript` `0x10006e90`). Quit code 1 (the end of a replay scene) sets
-`次回ロゴ` to 0 (inferred) and runs `START` again. Quit code `0x40` replays
+`Host_RunScript` `0x10006e90`). Quit code 1 (the end of the
+credits or of a replay scene) runs `START` again with `ロゴ表示` set to the
+local `次回ロゴ`, which the endings set to 0 to 7 to pick the voice of the logo. Quit code `0x40` replays
 from the value `Engine_RequestLoad` (`0x100036a0`) stored:
 
 - **−1** comes from `SaveService_Load` and `QuickLoad`, which first put the
