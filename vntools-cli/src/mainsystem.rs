@@ -252,7 +252,7 @@ fn xml_save_info(data: &[u8], path: &Path) -> Result<(), String> {
         };
         match record {
             XmlRecord::Checkpoint { place: p, locals } => {
-                println!("  checkpoint {}, {} locals", place(p), locals.len());
+                println!("  checkpoint {}, {} changed locals", place(p), locals.len());
                 for (name, value) in locals {
                     println!("    {name} = {}", xml_value(value));
                 }
@@ -262,7 +262,7 @@ fn xml_save_info(data: &[u8], path: &Path) -> Result<(), String> {
             XmlRecord::Choice { enabled, choice } => {
                 println!("  choice {choice} (enabled mask {enabled:#x})");
             }
-            XmlRecord::Restart => println!("  script run by the host"),
+            XmlRecord::Restart => println!("  restart"),
             XmlRecord::Other(kind) => println!("  kind {kind:#06x}"),
             XmlRecord::Resource(_) => {}
         }

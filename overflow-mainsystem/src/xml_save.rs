@@ -7,13 +7,16 @@
 //!   Host message `0x13` writes it (`Global_Save` `0x1000e220`), `0x15`
 //!   reads it (`Global_Load` `0x1000f260`).
 //! * [`LocalData`]: a game, as the list of steps the interpreter recorded
-//!   (resource positions, calls, checkpoints holding every `LOCAL`).
+//!   (resource positions, calls, checkpoints with the `LOCAL`s that
+//!   changed).
 //!   Message `0x14` writes it (`History_Save` `0x10001e20`), `0x16` reads
 //!   it (`History_Load` `0x10004e70`).
 //!
 //! Both are little-endian, with UTF-16LE text after a `u16` length in
 //! units, and end with a 4-byte mark (`GLBL`, `BKLG`) that the loaders
 //! check first, by seeking to 4 bytes before the end.
+
+use std::collections::BTreeMap;
 
 use thiserror::Error;
 
@@ -379,13 +382,14 @@ pub enum Record {
     Call(Place),
     /// `0xFFFE` (-2): a file started (`History_RecordCheckpoint`
     /// `0x10003e10`, from the run loop `0x10010000`, at the first file and
-    /// at each `JUMP`), with every `LOCAL` variable at that point; loading
-    /// a game restores the locals from the last checkpoint.
+    /// at each `JUMP` to a file), with the `LOCAL` variables that are new or
+    /// changed since the checkpoint before (`0x100074f0`); loading a game
+    /// applies those of every checkpoint in order.
     Checkpoint {
         place: Place,
         locals: Vec<(String, Value)>,
     },
-    /// `0xFFFF` (-1): host message `0x1D` ran a script
+    /// `0xFFFF` (-1): `GAMESTART` ran, or host message `0x1D` ran a script
     /// (`History_RecordRestart` `0x10003c40`).
     Restart,
     /// Any other kind from `0x8000`: the loader reads no data for it.
@@ -472,12 +476,19 @@ impl LocalData {
         out
     }
 
-    /// The last checkpoint: where the game restarts from, and its locals.
-    pub fn last_checkpoint(&self) -> Option<(&Place, &[(String, Value)])> {
-        self.records.iter().rev().find_map(|r| match r {
-            Record::Checkpoint { place, locals } => Some((place, locals.as_slice())),
-            _ => None,
-        })
+    /// The last checkpoint: where the game restarts from, and every local
+    /// at that point, by name. Each checkpoint holds only what changed, so
+    /// they are applied in order (`History_ReplayTo` `0x10004930`).
+    pub fn last_checkpoint(&self) -> Option<(&Place, BTreeMap<&str, &Value>)> {
+        let mut last = None;
+        let mut all = BTreeMap::new();
+        for record in &self.records {
+            if let Record::Checkpoint { place, locals } = record {
+                last = Some(place);
+                all.extend(locals.iter().map(|(name, value)| (name.as_str(), value)));
+            }
+        }
+        last.map(|place| (place, all))
     }
 }
 
@@ -626,7 +637,7 @@ mod tests {
         let (place, locals) = l.last_checkpoint().unwrap();
         assert_eq!(place.file, "START");
         assert_eq!(place.version, 0x0200_0000);
-        assert_eq!(locals[0].1.as_str(), Some("START"));
+        assert_eq!(locals["RESULT"].as_str(), Some("START"));
         assert_eq!(
             l.records[1],
             Record::Choice {
@@ -644,6 +655,32 @@ mod tests {
         let mut gap = data.clone();
         gap.insert(gap.len() - 4, 0);
         assert_eq!(LocalData::parse(&gap), Err(XmlSaveError::Trailing(1)));
+    }
+
+    #[test]
+    fn checkpoints_add_up() {
+        let checkpoint = |file: &str, locals: &[(&str, i32)]| Record::Checkpoint {
+            place: Place {
+                file: file.into(),
+                label: String::new(),
+                version: 0x0200_0000,
+            },
+            locals: (locals.iter())
+                .map(|&(name, n)| (name.to_string(), Value::Int(n)))
+                .collect(),
+        };
+        let l = LocalData {
+            records: vec![
+                checkpoint("A", &[("x", 1), ("y", 2)]),
+                Record::Resource(0),
+                checkpoint("B", &[("x", 3)]),
+            ],
+        };
+        let (place, locals) = l.last_checkpoint().unwrap();
+        assert_eq!(place.file, "B");
+        let want = [("x", &Value::Int(3)), ("y", &Value::Int(2))];
+        assert_eq!(locals.into_iter().collect::<Vec<_>>(), want);
+        assert_eq!(LocalData { records: vec![] }.last_checkpoint(), None);
     }
 
     #[test]

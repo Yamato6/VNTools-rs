@@ -18,10 +18,7 @@ fuzz_target!(|data: &[u8]| {
     }
     if let Ok(l) = LocalData::parse(data) {
         if let Some((_, locals)) = l.last_checkpoint() {
-            let progress = locals
-                .iter()
-                .find(|(n, _)| n == slots::PROGRESS)
-                .and_then(|(_, v)| v.as_str());
+            let progress = locals.get(slots::PROGRESS).and_then(|v| v.as_str());
             let _ = slots::title(2026, 12, 24, 4, 13, 5, slots::progress(progress));
         }
         let _ = l.records.iter().map(|r| r.kind()).count();

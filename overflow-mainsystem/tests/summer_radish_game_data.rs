@@ -1077,7 +1077,7 @@ fn summer_radish_saves_parse_and_rebuild() {
                 }
             }
             let (_, locals_now) = l.last_checkpoint().unwrap();
-            assert!(locals_now.iter().any(|(n, _)| n == "PlayerName00"));
+            assert!(locals_now.contains_key("PlayerName00"));
             locals += 1;
         }
     }
@@ -1088,7 +1088,7 @@ fn summer_radish_saves_parse_and_rebuild() {
 /// The dialogs the game uses: `ENGINE.INI` loads neither
 /// `EasySaveLoad.sdll` nor `EasyConfig.sdll` (`SummerRadish.sdll` and
 /// `Config.sdll` show Windows dialogs instead), and every slot title in
-/// `SMRADISH.INI` belongs to a `LOCALnnnn.DAT` whose last checkpoint holds
+/// `SMRADISH.INI` belongs to a `LOCALnnnn.DAT` whose checkpoints hold
 /// the progress text that ends the title.
 #[test]
 fn summer_radish_save_dialog_titles_match_the_saves() {
@@ -1127,10 +1127,7 @@ fn summer_radish_save_dialog_titles_match_the_saves() {
             .unwrap_or_else(|_| panic!("slot {slot} has a title but no file"));
         let local = LocalData::parse(&local).unwrap();
         let (_, locals) = local.last_checkpoint().unwrap();
-        let text = locals
-            .iter()
-            .find(|(n, _)| n == slots::PROGRESS)
-            .and_then(|(_, v)| v.as_str());
+        let text = locals.get(slots::PROGRESS).and_then(|v| v.as_str());
         let end = if slot == slots::QUICK {
             slots::QUICK_PROGRESS
         } else {

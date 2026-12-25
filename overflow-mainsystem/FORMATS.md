@@ -1009,14 +1009,14 @@ does nothing while the engine's flag at `+0x118` is set.
 That value, the mode (`GetFunctionMode` `0x100010e0` in `SCRIPT.mod`), is
 0 while the script runs and `0x8000` while `SCRIPT.mod` replays its
 history. The interpreter records the steps of a game in a list (results
-of choices, resource positions, checkpoints that carry every `LOCAL`);
-host message `0x16` (`History_Load` `0x10004e70`) reads that list back
+of choices, resource positions, checkpoints that carry the `LOCAL`s
+changed since the checkpoint before); host message `0x16` (`History_Load` `0x10004e70`) reads that list back
 from a stream, and message `0x18` (`History_ReplayTo` `0x10004930`) goes
-back to step `n`. It drops the later steps, clears the locals, restores
-them from the last checkpoint at or before `n`, sets the mode to `0x8000`
-and restarts the script there; each recorded step it meets is taken from
-the list instead of the player (`History_StepReplay` `0x10001050`), and the
-mode returns to 0 at step `n`. So a handler with mode `0x8000` rebuilds the
+back to step `n`. It drops the later steps, clears the locals, applies
+those of every checkpoint up to `n` in order, sets the mode to `0x8000`
+and restarts the script at the last of them; each recorded step it meets is
+taken from the list instead of the player (`History_StepReplay`
+`0x10001050`), and the mode returns to 0 at step `n`. So a handler with mode `0x8000` rebuilds the
 state it would leave without showing, playing or waiting. `Engine.sdll`
 sends both messages, from `Engine_Run` (see "Save and load dialog").
 
@@ -1449,6 +1449,7 @@ little-endian; text is a `u16` count of UTF-16 units, then the units.
 
 | Message | Handler | Effect |
 |---|---|---|
+| 0 | `HostMsg00_StartScript` `0x10008a20` | clears the locals and the history, then runs a script |
 | `0x0D` | `HostMsg0D_RecordChoice` `0x10008bf0` | records a choice in the history (`History_RecordChoice` `0x100045c0`) |
 | `0x10` | `HostMsg10_StepValue` `0x10008c50` | value `j` of recorded step `i` (`History_StepValue` `0x10001b70`): it reads the step's `RESOURCE` again from its script; 0 for a step before the last restart |
 | `0x11` | `HostMsg11_StepCount` `0x10008c70` | number of recorded steps (`History_StepCount` `0x10001200`) |
@@ -1456,7 +1457,7 @@ little-endian; text is a `u16` count of UTF-16 units, then the units.
 | `0x14` | `HostMsg14_SaveHistory` `0x10008cb0` | writes a `LOCAL` file (`History_Save` `0x10001e20`) |
 | `0x15` | `HostMsg15_LoadGlobal` `0x10008cd0` | reads `GLOBAL.DAT` (`Global_Load` `0x1000f260`) |
 | `0x16` | `HostMsg16_LoadHistory` `0x10008cf0` | reads a `LOCAL` file (`History_Load` `0x10004e70`) |
-| `0x1D` | `HostMsg1D_RunScript` `0x10008e30` | runs a script, recording a restart (`History_RecordRestart` `0x10003c40`) |
+| `0x1D` | `HostMsg1D_RunScript` `0x10008e30` | runs a script; with a last argument of 1 it records a restart first (`History_RecordRestart` `0x10003c40`) and puts the locals and the history back at the end |
 
 A value (`Value_Write` `0x10005e90`, `Value_Read` `0x100060e0`) is a `u16`
 tag and its data:
@@ -1503,8 +1504,8 @@ wipes" on how a load replays them). `History_Save` writes each step as a
 | `0xFFF0` (−16) | `i32` enabled, `i32` choice | a choice (`History_RecordChoice`); `SELECT` sends the mask of enabled choices (inferred) and the choice from 0 |
 | `0xFFFC` (−4) | place | back from a `CALL` (`History_RecordReturn` `0x10004340`) |
 | `0xFFFD` (−3) | place | a `CALL` (`History_RecordCall` `0x100040b0`, from `Call_Execute`) |
-| `0xFFFE` (−2) | place, then `{ u16 len, name, value }... u16 0xFFFF` | a file started (`History_RecordCheckpoint` `0x10003e10`, from the run loop `Script_RunLoop` `0x10010000`): the first file and each `JUMP`, with every `LOCAL` variable |
-| `0xFFFF` (−1) | none | host message `0x1D` ran a script |
+| `0xFFFE` (−2) | place, then `{ u16 len, name, value }... u16 0xFFFF` | a file started (`History_RecordCheckpoint` `0x10003e10`, from the run loop `Script_RunLoop` `0x10010000`): the first file and each `JUMP` to a file, with the `LOCAL` variables that are new or changed since the checkpoint before (`Vars_TakeChanged` `0x100074f0` compares them with a copy) |
+| `0xFFFF` (−1) | none | `GAMESTART` ran (`GameStart_Execute` `0x10011f90`), or host message `0x1D` ran a script |
 
 A place (`History_WritePlace` `0x10001cd0`, `History_ReadPlace`
 `0x10001140`) is the file name, the block label (empty for the top of the
@@ -1513,10 +1514,12 @@ from `0x8000`; the writer never makes them. So a file starts `FE FF`, the
 kind of its first checkpoint, not a byte order mark.
 
 The four saves of a test run decode as: `START` checkpoint, choice `0, 0`
-(`START` has a `UNISELECT` but no `SELECT`), restart, `PRORO` checkpoint
+(`START` has a `UNISELECT` but no `SELECT`), restart (its `GAMESTART`), `PRORO` checkpoint
 with ten locals (`PlayerName0n`, `ChangePlayerName`, `RESULT`, `制服番号`,
 `EV制服`, `時間`, `進行状況`), resources 0 to 44, and in the save after the
-first choice, choice `3, 1` and resources 82 and 83.
+first choice, choice `3, 1` and resources 82 and 83. The locals of a
+longer game are spread over its checkpoints: `LocalData::last_checkpoint`
+puts them together.
 
 `overflow_mainsystem::xml_save` (`GlobalData`, `LocalData`, `Record`,
 `Value`) reads and writes both; `vntools ms save` shows them, and
@@ -1549,7 +1552,7 @@ a module registers with `SaveService_SetMenu` (slot 0). Of its methods:
 `Engine_Run` (`0x100036d0`) runs the game as a loop over quit codes. Each
 pass sets the variables `初回起動` and `ロゴ表示`, runs a script, then calls
 `SaveService_Save(−1)`, which writes only `GLOBAL.DAT`. The first pass and
-quit code `0x80` (タイトルに戻る) run the `START` script (host message `0x1D`,
+quit code `0x80` (タイトルに戻る) run the `START` script from nothing (host message 0,
 `Host_RunScript` `0x10006e90`). Quit code 1 (the end of a replay scene) sets
 `次回ロゴ` to 0 (inferred) and runs `START` again. Quit code `0x40` replays
 from the value `Engine_RequestLoad` (`0x100036a0`) stored:
@@ -1645,7 +1648,7 @@ same objects, so `0xCB` calls the message window's `+0x20` with 1, which is
 - It asks `SCRIPT.mod` for the number of recorded steps (message `0x11`)
   and reads value 0 of each step (message `0x10`) from the last one back.
   A step is a `RESOURCE` that ran (`RecordResourcePosition`), so value 0 is
-  0 for a message and 1 for choices. A script run through message `0x1D`
+  0 for a message and 1 for choices. `GAMESTART`, or a script run through message `0x1D`,
   adds a step of its own (`History_RecordRestart`) whose only value is
   `INT −1`. When the last step itself has value 1, the
   search starts one step earlier, so right after a choice it goes back to
