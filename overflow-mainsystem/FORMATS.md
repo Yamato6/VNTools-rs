@@ -1135,7 +1135,7 @@ functions read and write script variables by name, not through results.
 
 | Function | Arguments | Effect |
 |---|---|---|
-| `UNISELECT` (`0x10003d00`) | none | uniform screen (`UNIFORM/UNICHOICE.*`, `KAKUNIN.*`, `kakunin_a` to `_c`; `Uniform_Run` `0x100052c0`, not traced further); the choice `c` (0 to 2, inferred) sets `制服番号` = `c` + 2 and `EV制服` = `c` + 24, the suffixes of "Pictures and wipes" |
+| `UNISELECT` (`0x10003d00`) | none | uniform screen (`Uniform_Run` `0x100052c0`, see below); the choice `c` (0 to 2) sets `制服番号` = `c` + 2 and `EV制服` = `c` + 24, the suffixes of "Pictures and wipes" |
 | `MAPSELECT` (`0x100044d0`) | `INT` map [0] | map screen; sets `移動場所` to the number of the place clicked |
 | `TOPLADY` (`0x10004350`) | none | sets `FLAG020` to 4, 5, 3 or 6 when `FLAG001`, `FLAG002`, `FLAG003` or `FLAG004` is the largest, the first one on a tie (`xml_script::TOPLADY_RESULTS`) |
 | `BYTEVIEW` (`0x10003ce0`) | none | when `移動場所` is a place of the shop (10 to 14), shows its picture at (216, 161) for 2 000 ms, scaled as for `WIPE`, or until a click or key (`ByteView_Show` `0x10001080`) |
@@ -1144,9 +1144,11 @@ Places are numbered as in `xml_script::PLACES`: 0 `寮`, 1 `夏蕪`, 2 `駅`,
 3 `道路`, 4 `海`, 5 `ロビー`, 6 `瞬`, 7 `神楽`, 8 `踊子`, 9 `舞`, 10 `フロア`,
 11 `レジ`, 12 `倉庫`, 13 `カフェ`, 14 `店前`. The maps (`xml_script::MAPS`,
 table at `0x100154b0`, 9 words each: picture, click map, highlight
-texture, area count, then pointers to per-area tables: two of rectangles
-(16 bytes each), keyboard moves (four per area, inferred), place numbers
-and face positions):
+texture, area count, then pointers to per-area tables: where the highlight
+goes on the screen and where it is in the texture (rectangles of 16 bytes:
+left, top, right, bottom, inclusive), keyboard moves (the areas up, down, left
+and right; an extra first row is for when no area is lit), place numbers and
+face positions):
 
 | Map | Picture | Places, by click-map area |
 |--:|---|---|
@@ -1159,7 +1161,9 @@ and face positions):
 (14 is cell 7); no face outside cells 0 to 7, nor on place 0 of map 1.
 `Map_Run` (`0x10001510`) lights the place under the mouse (area of the
 click map − 1) or the one the keys move to, and returns its number on
-a click. `DAY` calls each map once and the scripts compare `移動場所` with
+a click or Enter. The mouse counts as moved from 4 pixels on; a click only
+takes the place that is lit. The layers are, back to front, the picture, the
+highlight and the faces. `DAY` calls each map once and the scripts compare `移動場所` with
 every place number; `arb_taiou` calls `BYTEVIEW` 17 times. `CHAR_瞬` is
 never set, so that place never shows a face. `CHAR_バイト` is not a place:
 the scripts set it to 0 or to the heroine of the job shift, which `DAY`
@@ -1168,6 +1172,24 @@ uses to pick a scene (3 `神楽`, 4 `踊子`, 5 `舞`).
 The shop pictures of `BYTEVIEW` (`xml_script::BYTE_PICTURES`) are
 `BYTE/FLOOR`, `REGISTER`, `SOUKO`, `OPENCAFE` and `MISEMAE.CGD`, for places
 10 to 14.
+
+The uniform screen (`0x10004ec0`) shows `UNIFORM/UNICHOICE.CGD` with the lit
+uniform of `UNICHOICE.TEXB` (cells of 362 × 548 in a row, put at (220, 52),
+(20, 52) and (420, 52); tables at `0x100155ec` and `0x1001561c`) by the areas of
+`UNICHOICE.CMAP`. It opens with uniform 0 lit wherever the mouse is; left and
+right move by the tables at `0x10015650` and `0x10015660`. A click or Enter
+cross-fades to `kakunin_a` to `_c`; another one shows the question of
+`KAKUNIN.TEXB` (386 × 90 at (208, 362)) with the lit answer below it in the
+texture (100 × 28 each, at (288, 413) and (414, 413); areas of `KAKUNIN.CMAP`
+from (288, 413)). はい ends the screen. いいえ, a click outside both answers, the
+right button and Escape cross-fade back. It speaks through the sound effect
+player (method `+0x2c`, `SOUND/`): `systemmsg_0000` on opening, `0004`, `0008` or
+`0012` for the uniform shown, `0016` for the question, `0020` for はい and `0024`
+on going back.
+
+Both screens come out of black (`0x10003e10`) and go back to it (`0x10003f50`,
+`0x100040b0`) in 1 000 ms, as long as the cross-fades (`0x10004220`), scaled as
+for `WIPE`; a click or Enter ends the fade.
 
 `UNISELECT` and `MAPSELECT` record their result with the host (message 13,
 `Host_RecordResult` `0x100069c0`). With a mode other than 0 (the value after
@@ -1829,7 +1851,8 @@ Members nothing names:
   `b` to `d` sprites of `ST_WKB1`, `2`, `3` and `5` (`.CHR`), `人物相関図.CGD`
   and `茶.BGD`.
 - `SOUND.cmp` (17): `001B`, `0100`, `60`, `169` to `173`, `LOGO_0016`,
-  `LOGO_0020` and `SYSTEMMSG_0000` to `_0024` in steps of 4.
+  `LOGO_0020` and `SYSTEMMSG_0000` to `_0024` in steps of 4 (the scripts do
+  not name these seven, but the uniform screen plays them).
 - `VOICE.cmp` (92): 25 `WARNING_`, 7 `SYSTEMMSG_` and 9 `LOGO_` takes
   (the logo calls the scripts make are `PLAYSE`s of `SOUND.cmp`), and 51
   scene takes (16 `JISHUTSU2_`, 12 `PRORO2_`, 10 `LASTDAY_`, 7 `MORNING_`,
