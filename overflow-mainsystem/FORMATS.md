@@ -710,7 +710,7 @@ The folders of GRAPHIC:
 | Folder | Holds |
 |---|---|
 | (root) | backgrounds `BGnnn_n.BGD` and plain `白`/`茶`/`黒.BGD`, events `EV_*.CGD`, ending events `ED_*.CGD`, sprites `ST_*.CHR` (116), and `doujin01`-`04`, `pinup`, `shift`, `人物相関図` (`.CGD`) |
-| `ADDCHAR/` | 20 `.CHR` named like a root sprite (`ST_YHK2a`…`ST_YHK5e`): a 23x17 patch of the skin around the mouth, at the same screen position, with a hole and three mouth frames. Most of those sprites have their mouth painted in and no part, so the patch adds the lip movement; where both are opaque the patch equals the sprite (only `ST_YHK4d` has a mouth part of its own, whose hole the patch partly covers). How the engine picks it is not known yet (inferred from the pixels). |
+| `ADDCHAR/` | 20 `.CHR` named like a root sprite (`ST_YHK2a`…`ST_YHK5e`): a 23x17 patch of the skin around the mouth, at the same screen position, with a hole and three mouth frames. Most of those sprites have their mouth painted in and no part, so the patch adds the lip movement; where both are opaque the patch equals the sprite (only `ST_YHK4d` has a mouth part of its own, whose hole the patch partly covers). The script picks it with `LOADADDCHAR` (see "Pictures and wipes"). |
 | `BYTE/` | the part-time job (バイト) scenes: `floor`, `misemae`, `opencafe`, `register`, `souko` |
 | `DATE/` | day cards `805`…`818` (August 5 to 18) |
 | `END/` | `END1`…`END7`, staff roll screens |
@@ -904,7 +904,7 @@ reads both layouts.
 | 1 | `GSCRIPT` | "already read" flag (skip) |
 | 2 | `STR` | text; `U+F8F0 + n` becomes the variable `PlayerName0n`, n = 0 to 7 (`ExpandPlayerNames` `0x10003e20`) |
 | 3 | `INT` | name plate: the row of the `NameTexture` picture (`MESSAGE.INI`) drawn over the window; negative for none; 0 is the hero, written from `PlayerName01` instead once he has been renamed (`ChangePlayerName` bit 0) (`Message_DrawNamePlate` `0x10001700`) |
-| 4 | `INT` | low 12 bits: text colour set, one per speaker (font commands 9 and 31 get `n` and `2n + 1`); 3 sung lines also set `0x8000` (effect not traced) |
+| 4 | `INT` | low 12 bits: text colour set, one per speaker (font commands 9 and 31 get `n` and `2n + 1`); 3 sung lines also set `0x8000`: the voice plays but moves no mouth |
 | 5 | `STR`, optional | voice file of `VOICE.cmp` (5 012 messages) |
 | 6 | `STR`, optional | voice played instead when the hero has been renamed (`ChangePlayerName` bit 1) and this is not empty: a take that does not say his default name (307) |
 
@@ -922,6 +922,27 @@ as many enabling arguments (`BOOL TRUE`, or an `OPERATOR` in 12).
 
 `MESSWINDOW` (`Fn_MESSWINDOW` `0x1000ac70`) shows the message window when its
 `INT` argument is not 0, and hides it when it is 0 or missing.
+
+A message shows the window (`0x100038e0`) and nothing but `MESSWINDOW`, a
+`SELECT` and the player hides it (`0x10002ca0`): between two messages it stays,
+with the last name plate and no text, over wipes too.
+
+- Text: from the left of `Area`, in lines `Area` width − 2 wide. `Margin` is
+  the room over and under every line: with 2, lines of 28 pixels are 32 apart
+  and the first starts 2 under the top of `Area`. A text that is higher than
+  `Area` scrolls up while it is written; it does not wait for a click.
+- Name plate: the `NameArea` picture is centred on the `NameBaseArea` one,
+  which goes to `NameBasePos`; a written name is centred in its place.
+- Mark (`0x10002a90`): `Button0` waits for a click, `Button1` in auto mode and
+  `Button2` while skipping; the last two show while the text is written too.
+  Its frame is (ms since it appeared / `ButtonNTime`) mod `ButtonNCount`.
+- Buttons (`0x10002d70`): picture 0 plain, 1 under the pointer; `SKIP`, `AUTO`,
+  `QUICKSAVE` and `QUICKLOAD` add 2 while the mode is on or the action is
+  possible.
+- Choices (`Select_Run`): a disabled one is not shown. All plates are as wide
+  as the widest text + 16, plus `Left` and `Right`, centred on the screen; the
+  middle piece is stretched. Plate `i` of `n` is at y = height / 2 −
+  (`Height` + 8) n / 2 + 4 + (`Height` + 8) i, its text centred.
 
 The player sees only these texts: the scripts hold no speaker names (the
 name plate is a picture) and the other `STR` constants are jump targets,
@@ -960,14 +981,14 @@ Picture names are built from a base and an optional `suffix` integer
 Names are matched without regard to case: backgrounds are `<name>.BGD`,
 event pictures `<name>.CGD`, characters `<name>.CHR` at the top of
 `GRAPHIC.cmp`, added pictures `ADDCHAR/<name>.CHR` (from the members; the
-loader is not traced). Every name the scripts build from constants is a
+loader is `0x10003070`). Every name the scripts build from constants is a
 member (2 772); the 445 others depend on a choice or on `HAIR…`, and all
 their possible values are members too.
 
 | Function | Arguments | Effect |
 |---|---|---|
-| `LOADBACK` (`0x10005400`) | `STR` name, `INT` suffix, `INT`, `INT` | background; removes the event picture (`Graphic_LoadBack` `0x10004f70`) |
-| `LOADEVENT` (`0x10005250`) | same | event picture; removes the background (`Graphic_LoadEvent` `0x10004f40`) |
+| `LOADBACK` (`0x10005400`) | `STR` name, `INT` suffix, `INT`, `INT` | background; removes the event picture and every character and added picture (`Graphic_LoadBack` `0x10004f70`, `0x10004d50`) |
+| `LOADEVENT` (`0x10005250`) | same | event picture; removes the background and every character and added picture (`Graphic_LoadEvent` `0x10004f40`) |
 | `LOADCHAR` (`0x100055b0`) | `STR` name, `INT` suffix, `INT` slot [-1], `INT` position [-1], `INT`, `INT` | character in `slot`, replacing the one already there (`Graphic_LoadChar` `0x10004b00`) |
 | `LOADADDCHAR` (`0x100057e0`) | `STR` name, `INT` suffix, `INT` slot [-1] | picture kept in a second list under `slot`, replacing the one already there (`Graphic_LoadAddChar` `0x10004c40`) |
 | `ERASECHAR` (`0x10005950`) | `INT` slot [-1] | removes the character and the added picture of `slot` (`Graphic_EraseChar` `0x10003fd0`) |
@@ -983,9 +1004,27 @@ slot 4.
 character at screen position `p`. `0x40000000 | p`
 (`xml_script::POSITION_UNLESS_ALONE`) does the same unless the character is
 alone on screen, where it takes position 0. A negative position keeps the
-place the character had, position 0 when alone, and gives way to a
-character placed by number. The scripts use 0, 1, 2 and `0x40000001`,
-`0x40000002`.
+place the character had (0 for a new one), position 0 when alone. The
+characters are placed in the order they were loaded; `p` from `PositionMax` up
+counts as 0. When the place is taken by one with a negative position, that one
+moves to the first free place; when it is taken by one placed by number, the
+newcomer keeps the place they had. At the end, if there are two characters and
+the one at 0 has a negative position, it moves to 1, or to 2 if 1 is taken.
+The scripts use 0, 1, 2 and `0x40000001`, `0x40000002`.
+
+`0x10003070` builds the screen in layers, a lower number in front: the
+background is 19990, an event picture 19999, character `i` (in loading order)
+10001 + 10 `i` and the added picture of their slot 10000 + 10 `i`. So the
+first character loaded stands in front of the others. The added picture goes
+with the slot, whatever sprite it holds: scripts that change 踊子's sprite to
+`ST_YHK1` without a new `LOADADDCHAR` show the patch of the sprite before.
+
+Mouths (`0x10001f20`): every 125 ms or more, while a character speaks, all
+animated pictures go one step on in the pattern `2 1 2 0 1 2 1 0 2 1 2 0 1 0 1
+0` (`0x10017040`, which holds two more that are never picked); parts of
+characters who are not speaking stay at frame 0, and so do the others while the
+voice's sample is within ±64. The step starts at 0 after a wipe and goes on
+from line to line. During a wipe nothing moves.
 
 `WIPE` kinds (`Graphic_StartWipe` `0x100035f0`). Durations are scaled by
 (1000 − s) / 500, `s` being a setting that is, by its default, the wipe
@@ -996,11 +1035,14 @@ speed (`CONFIG.INI` `WipeSpeed` = 500, so as listed; inferred):
 | 0 | none (also every kind below `0x8000` while another setting is 1000: wipes turned off, inferred) | 2 |
 | 1 | cross-fade, 300 ms | 948 |
 | 2 | cross-fade, 1 000 ms | 1 582 |
-| 3 | through white, 1 000 ms | 5 |
-| 4 | through black, 1 000 ms | 4 |
+| 3 | white at once, then the new screen fades in, 1 000 ms | 5 |
+| 4 | black at once, then the new screen fades in, 1 000 ms | 4 |
 | 5 | cross-fade, 3 000 ms | 0 |
 | `0x100` to `0x6ff` | mask `ALPMASK<nnnn>.ALP`, `nnnn` = low byte; the high byte picks the mask mode (1, 2, 3), from `0x400` up 3 000 ms instead of 1 000 | 0 |
 | `0x8000` | cross-fade, 4 000 ms, whatever the speed | 8 |
+
+A click or Enter ends a wipe (`Fn_WIPE` asks the engine's top input handler,
+which is the message window's `Message_OnInput` `0x100087e0`).
 
 `WIPE` and `PLAYMOVIE` do nothing when the second value `SCRIPT.mod` passes
 to every handler (not a script argument) is `0x8000` or more. `WIPE` also
