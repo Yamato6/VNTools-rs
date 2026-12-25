@@ -1163,7 +1163,8 @@ face positions):
 click map − 1) or the one the keys move to, and returns its number on
 a click or Enter. The mouse counts as moved from 4 pixels on; a click only
 takes the place that is lit. The layers are, back to front, the picture, the
-highlight and the faces. `DAY` calls each map once and the scripts compare `移動場所` with
+highlight and the faces, the face of the first area in front of the others
+(layers 1000, 100 + area and area; the lower one is in front). `DAY` calls each map once and the scripts compare `移動場所` with
 every place number; `arb_taiou` calls `BYTEVIEW` 17 times. `CHAR_瞬` is
 never set, so that place never shows a face. `CHAR_バイト` is not a place:
 the scripts set it to 0 or to the heroine of the job shift, which `DAY`
