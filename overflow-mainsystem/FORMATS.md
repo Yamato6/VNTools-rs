@@ -1386,6 +1386,22 @@ calls each once, for the title buttons `_SOUND`, `_CG` and `_REPLAY`.
 | `EASYCGMODE` | `Fn_EASYCGMODE` `0x10005390` | `@INI/CGMODE.INI` |
 | `EASYREPLAYMODE` | `Fn_EASYREPLAYMODE` `0x100054a0` | `@INI/REPLAYMODE.INI` |
 
+The places of the click map are the chips of the `## EasySelect` part,
+from 0: first the slots of a page, then the buttons, whose lit picture is
+their `AREA` at `POS`. A chip lights when the mouse has moved 4 pixels or
+more, or by the keys (`EasySelect.sdll` `0x10002060`; from no chip, a key
+goes to chip 0). Every change of screen is a cross-fade of 1000 ms
+(`0x100051d0`), but turning a page is not. The right button opens the
+popup menu (`0x100077d0`).
+
+The rows of thumbnails and scenes in `TEXNAME` start at `CGSTART`, each
+`CGWIDTH` × `CGHEIGHT`, in three columns: locked, plain and lit
+(`0x10001220`, `0x10005850`). A slot with no entry shows `NOAREA`, and
+`SELECTAREA` frames the lit slot. `PAGE0AREA` moved right by the page
+(from 1) times its width is the page number at `PAGE0POS`; `PAGE1AREA` is
+the number of pages in the same way. The titles of the sound mode have
+four columns: plain, lit, and the same two for the track picked last.
+
 The INIs use the layout of `EASYTITLE.INI`. All three have `[TOTAL]`
 `BASENAME`, `TEXNAME` and `MAPNAME` (background, button pictures, click
 map) and button numbers in the click map (`EXITNO`; `PREVPAGENO`,
@@ -1400,8 +1416,11 @@ the variable its `FLAG` names (`$name`, a global) is not 0.
   and wipes" from each value of the `MODEnnn` list in turn (`24,25,26`:
   `X`, `Y`, `Z`), OR the integers of the variables listed in
   `FIXFLAGnnn` (`$HAIR<name>`: `_H`). A click shows the next picture;
-  the keys scroll one larger than the screen by 64 pixels. The 31 entries
-  give 121 pictures, all in `GRAPHIC.cmp`.
+  the keys scroll one larger than the screen by 64 pixels, and dragging
+  moves it (`0x100014d0`), but every picture of the game is 800 × 600.
+  Pictures not seen are passed over; the right button goes back to the
+  thumbnails. The 31 entries give 87 pictures, 121 with those of the other
+  hair, all in `GRAPHIC.cmp`.
 - Sound mode (`SoundMode_Load` `0x10008fe0`): `SOUNDMAX` sections
   `[SOUNDnnn]` (`SoundModeEntry_Load` `0x100082d0`) with `NAME`, `AREA`
   (the title's picture in `TEXNAME`: x, y, width, height and two unused
@@ -1415,8 +1434,10 @@ the variable its `FLAG` names (`$name`, a global) is not 0.
   the later ones move up. Picking a track (`SoundMode_Play` `0x10007be0`)
   hands `NAME` and the loop flag to the host's music interface (the
   object behind `PLAYBGM`), so `NAME` is a track of `SOUND/BGM/` and its
-  intro plays first as in "Sound"; all 14 names are members. The screen
-  stops the music when it opens and when it closes (`SoundMode_Run`
+  intro plays first as in "Sound"; all 14 names are members. Back and
+  next go around the list; without a track yet, back is the last one and
+  play does nothing. The screen
+  fades the music out (`FADEOUTBGM` speed 0) when it opens and when it closes (`SoundMode_Run`
   `0x10007760`). While a track plays, `ANIMEMAX` frames of `ANIMEAREA`
   (laid side by side in `TEXNAME`) cycle every `ANIMETIMING` ms
   (`SoundMode_Animate` `0x10007ec0`), drawn at `ANIMEPOS`, or, when it is
