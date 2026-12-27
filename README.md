@@ -21,7 +21,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | [`overflow-adv3`](overflow-adv3/) | OverflowADV3 | [Snow Radish Vacation](https://yamato6.github.io/VNRevival-web/games/snow-radish/) (2001) | `.DAT` packs (shared with ADV2), scripts (`.obj`) with disassembler and text export for translation (PO), `.evd`, `.img` and sprite images (to PNG), ADPS/ADP4 audio (to WAV), save files; engine notes down to the screens and the CPU module's effects |
 | [`overflow-mainsystem`](overflow-mainsystem/) | Overflow MainSystem (modular) | [妹でいこう！](https://yamato6.github.io/VNRevival-web/games/imouto-de-ikou/) (2002), [サマー・ラディッシュ・バケーション！！](https://yamato6.github.io/VNRevival-web/games/summer-radish/) Ver1.1 (2004) | `.CMP` packs (read and write), `.BGD`/`.CGD`/`.CHR`/`.TEXB`/`.ALP`/`.MANP` images and `.CMAP` click maps (to PNG) with mouth animations and `.MANP` sequences, Ogg audio, script (`.scr`) parser and disassembler, XML scripts (read, write back, listing), text export to PO and translation check, save files and message history, UTF-16 profiles (`.INI`) and XML-generation saves (`GLOBAL.DAT`, `LOCALnnnn.DAT`) |
 | [`topcat-tcd3`](topcat-tcd3/) | TOPCAT (TCD3 packs) | [果てしなく青い、この空の下で…。](https://yamato6.github.io/VNRevival-web/games/hateshinaku-aoi/)[完全版] (2009) | `.TCD` packs, images (to PNG), Ogg audio, script disassembler, text export for translation (PO), save files |
-| [`flyingshine-fs`](flyingshine-fs/) | FlyingShine FS engine | CROSS†CHANNEL (2003) | `.pd` packs (read and write; ported from VNTools' CrossChannel MultiTool), `.dsf` scripts (read, listing) |
+| [`flyingshine-fs`](flyingshine-fs/) | FlyingShine FS engine | CROSS†CHANNEL (2003) | `.pd` packs (read and write; ported from VNTools' CrossChannel MultiTool), `.dsf` scripts (read, listing), text as PO |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), [Summer Radish Vacation!!](https://yamato6.github.io/VNRevival-web/games/summer-radish/)'s (`summer_op.mpg`) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write |
@@ -60,6 +60,7 @@ vntools tcd3 text export "<game>/DATA2.TCD" --output po --lang es
 vntools fs   extract "<game>/cg.pd" --output extracted/cg
 vntools fs   pack    extracted/cg --output cg.pd
 vntools fs   disasm  "<game>/script.pd" --output listing
+vntools fs   text export "<game>/script.pd" --output po --lang en
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 vntools mpeg info    "<game>/TITLE.DAT"

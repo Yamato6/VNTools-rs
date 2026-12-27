@@ -158,7 +158,9 @@ dependencies = [
 name = "flyingshine-fs"
 version = "0.1.0"
 dependencies = [
+ "encoding_rs",
  "thiserror",
+ "vntools-po",
 ]
 
 [[package]]

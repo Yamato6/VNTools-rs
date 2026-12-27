@@ -6,9 +6,11 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
+use flyingshine_fs::text::{self, Translation};
 use flyingshine_fs::{Arg, Entry, Mode, NewMember, Pack, PackWriter, Script, Statement};
 use serde_json::{Value, json};
 
+use crate::adv2::percent;
 use crate::{safe_file_name, safe_member_path};
 
 /// Written next to extracted members: the pack's mode and member order,
@@ -60,6 +62,37 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Export the scripts' text for translation, or check a translation.
+    #[command(subcommand)]
+    Text(TextCommand),
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script with its text lines and > lines, ready
+    /// for translation.
+    Export {
+        /// Path to script.pd.
+        pack: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO headers (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Overwrite PO files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a folder of translated PO files against the game: stale or
+    /// unknown entries, text Shift-JIS cannot hold, lines and scripts too
+    /// long for the engine, and progress.
+    Check {
+        /// Path to script.pd.
+        pack: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -76,6 +109,13 @@ pub fn run(command: Command) -> Result<(), String> {
             mode,
         } => pack(&folder, &output, mode),
         Command::Disasm { pack, output } => disasm(&pack, &output),
+        Command::Text(TextCommand::Export {
+            pack,
+            output,
+            lang,
+            force,
+        }) => text_export(&pack, &output, &lang, force),
+        Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
     }
 }
 
@@ -332,24 +372,13 @@ fn describe(statement: &Statement, line: &[u8]) -> String {
 }
 
 fn disasm(path: &Path, output: &Path) -> Result<(), String> {
-    let mut pack = open(path)?;
-    let entries: Vec<Entry> = pack
-        .entries()
-        .iter()
-        .filter(|e| e.name.to_lowercase().ends_with(".dsf"))
-        .cloned()
-        .collect();
-    if entries.is_empty() {
-        return Err(format!("{}: no .dsf scripts", path.display()));
-    }
+    let scripts = read_scripts(path)?;
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for entry in &entries {
+    for (entry, script) in &scripts {
         let stem = entry.name.rsplit_once('.').map_or(&*entry.name, |(s, _)| s);
         let stem = safe_file_name(stem)
             .ok_or_else(|| format!("refusing unsafe member name {:?}", entry.name))?;
-        let data = pack.read(entry).map_err(|e| e.to_string())?;
-        let script = Script::parse(&data);
         let mut text = String::new();
         for (number, line) in script.lines.iter().enumerate() {
             let statement = line.statement();
@@ -371,7 +400,7 @@ fn disasm(path: &Path, output: &Path) -> Result<(), String> {
     }
     println!(
         "disassembled {} scripts to {}",
-        entries.len(),
+        scripts.len(),
         output.display()
     );
     let mut counts: Vec<_> = counts.into_iter().collect();
@@ -380,4 +409,77 @@ fn disasm(path: &Path, output: &Path) -> Result<(), String> {
         println!("{count:>8}  {kind}");
     }
     Ok(())
+}
+
+/// The `.dsf` scripts of script.pd, parsed, in pack order.
+fn read_scripts(path: &Path) -> Result<Vec<(Entry, Script)>, String> {
+    let mut pack = open(path)?;
+    let entries: Vec<Entry> = pack
+        .entries()
+        .iter()
+        .filter(|e| e.name.to_lowercase().ends_with(".dsf"))
+        .cloned()
+        .collect();
+    if entries.is_empty() {
+        return Err(format!("{}: no .dsf scripts", path.display()));
+    }
+    entries
+        .into_iter()
+        .map(|entry| {
+            let data = pack.read(&entry).map_err(|e| e.to_string())?;
+            Ok((entry, Script::parse(&data)))
+        })
+        .collect()
+}
+
+fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {
+    let scripts = read_scripts(pack)?;
+    let catalogs = scripts
+        .iter()
+        .map(|(entry, script)| {
+            let file = output.join(format!("{}.po", text::script_key(&entry.name)));
+            (file, text::export(&entry.name, script, lang))
+        })
+        .collect();
+    crate::write_catalogs(output, catalogs, force)
+}
+
+fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
+    let scripts = read_scripts(pack)?;
+    let (translation, mut issues) =
+        Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    issues.extend(translation.unknown_scripts(scripts.iter().map(|(e, _)| e.name.as_str())));
+
+    let (mut total, mut translated) = (0, 0);
+    let mut rows = Vec::new();
+    for (entry, script) in &scripts {
+        let (_, progress, found) = translation.apply(&entry.name, script);
+        total += progress.total;
+        translated += progress.translated;
+        if progress.translated > 0 {
+            rows.push((text::script_key(&entry.name), progress));
+        }
+        issues.extend(found);
+    }
+    for issue in &issues {
+        eprintln!("{issue}");
+    }
+    for (key, p) in &rows {
+        println!(
+            "{key:<12} {:>5} / {:<5} {:>3}%",
+            p.translated,
+            p.total,
+            percent(p.translated, p.total)
+        );
+    }
+    println!(
+        "translated {translated} of {total} texts ({}%) in {} scripts",
+        percent(translated, total),
+        rows.len()
+    );
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} problems found", issues.len()))
+    }
 }

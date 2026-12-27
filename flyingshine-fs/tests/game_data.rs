@@ -167,3 +167,40 @@ fn every_script_round_trips_and_every_command_parses() {
         .sum();
     assert_eq!(other_rests, 0);
 }
+
+#[test]
+fn identity_translation_rebuilds_every_script() {
+    use flyingshine_fs::Script;
+    use flyingshine_fs::text::{Translation, entries, export};
+
+    let Some(path) = game_file("script.pd") else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let members = pack.entries().to_vec();
+    let (mut total, mut notes, mut spoken) = (0, 0, 0);
+    for member in members.iter().filter(|m| m.name.ends_with(".dsf")) {
+        let data = pack.read(member).unwrap();
+        let script = Script::parse(&data);
+        let found = entries(&script);
+        total += found.len();
+        notes += found.iter().filter(|e| !e.note.is_empty()).count();
+        spoken += found.iter().filter(|e| e.speaker.is_some()).count();
+
+        // Translating every text into itself writes the script back
+        // unchanged: decoding and encoding (padding included) are exact
+        // on the shipped text, and notes are kept.
+        let mut catalog = export(&member.name, &script, "ja");
+        assert_eq!(catalog.messages.len(), found.len());
+        for m in &mut catalog.messages {
+            m.string = m.id.clone();
+        }
+        let mut translation = Translation::new();
+        assert!(translation.add_catalog("t.po", &catalog).is_empty());
+        let (out, progress, issues) = translation.apply(&member.name, &script);
+        assert!(issues.is_empty(), "{}: {issues:?}", member.name);
+        assert_eq!(progress.translated, found.len());
+        assert!(out.to_bytes() == data, "{}", member.name);
+    }
+    assert_eq!((total, notes, spoken), (42084, 726, 21164));
+}

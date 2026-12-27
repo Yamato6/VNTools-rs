@@ -220,4 +220,31 @@ cells, with line-start and line-end rules for punctuation. The engine
 therefore expects every character to take two bytes: a run of single-byte
 characters (ASCII, half-width kana) of odd length shifts every following
 character by one byte. Speaker names are part of the line
-(`太一「……」`).
+(`太一「……」`). `Cmd_TextGt` reaches `Msg_AddText` through
+`Msg_ShowTextGt` (`0x42cde0`), which passes the line from after the `>`:
+there the even offsets are counted from that byte.
+
+Each script line starts a new row; the engine wraps a long line after a
+fixed number of cells per row (`+0xb284` of the message object, set per
+window style at run time, not a constant of the file). The note of a line
+is never shown: 726 of the 42 084 shipped texts have one.
+
+### Translations
+
+`vntools fs text export` writes one PO message per text or `>` line, keyed
+`<script>:<line>` (1-based, as `disasm` numbers lines); the note is a
+comment. When a translation is written back, the text is encoded as
+Shift-JIS with:
+
+* every run of single-byte characters of odd length followed by a space,
+  so ASCII is drawn two letters to a cell and every double-byte character
+  still starts at an even offset;
+* `/` turned into `／`, since it would cut the text at an even offset;
+* in a text line, a first character that would make the line a command,
+  a comment or a label (`GO`, `TP`, `$`, a digit, `>`, `:`, `/`) turned
+  into its full-width form;
+* the note put back after the text, at an even offset.
+
+Shift-JIS has no accented Latin letters (`á`, `ñ`, `ü`), `¿` or `¡`; a
+translation that uses them is reported and not written. Translating every
+text into itself rebuilds all 311 scripts byte for byte.

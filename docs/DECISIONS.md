@@ -112,3 +112,10 @@ are not played by VNRevival, so for them D7 does not apply: a translation
 is applied by rebuilding the engine's own scripts. Text is exported and
 read back as PO (D6), and a command imports the `.txt` translations made
 with the Python tools so that work is not lost.
+
+**D22. FS translations keep ASCII narrow.** The FS engine draws two bytes
+per cell, so a translation's single-byte runs of odd length get a space
+after them and ASCII is drawn two letters to a cell, instead of being
+turned into full-width letters (half as much text per row). Messages are
+keyed by line number (`<script>:<line>`), the engine's natural position
+under D6.
