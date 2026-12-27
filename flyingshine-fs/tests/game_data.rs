@@ -92,3 +92,78 @@ fn every_member_reads_and_every_pack_rebuilds_byte_for_byte() {
         assert_eq!(compare.position, next, "{name}");
     }
 }
+
+#[test]
+fn every_script_round_trips_and_every_command_parses() {
+    use flyingshine_fs::script::{MAX_LINE, MAX_SCRIPT};
+    use flyingshine_fs::{Script, Statement};
+    use std::collections::BTreeMap;
+
+    let Some(path) = game_file("script.pd") else {
+        return;
+    };
+    let mut pack = Pack::open(&path).unwrap();
+    let entries = pack.entries().to_vec();
+    // op name -> (lines, lines with every argument, lines with a non-blank rest)
+    let mut census: BTreeMap<&str, (usize, usize, usize)> = BTreeMap::new();
+    let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+    for entry in &entries {
+        let data = pack.read(entry).unwrap();
+        assert!(data.len() <= MAX_SCRIPT, "{}", entry.name);
+        let script = Script::parse(&data);
+        assert_eq!(script.to_bytes(), data, "{}", entry.name);
+        if !entry.name.ends_with(".dsf") {
+            continue;
+        }
+        for line in &script.lines {
+            assert!(line.body.len() <= MAX_LINE, "{}", entry.name);
+            let kind = match line.statement() {
+                Statement::Blank => "blank",
+                Statement::Comment(_) => "comment",
+                Statement::Label(_) => "label",
+                Statement::Text(_) => "text",
+                Statement::TextGt(_) => "text >",
+                Statement::Command(c) => {
+                    if let Some(then) = c.then {
+                        // Every IF runs a JMP or an assignment.
+                        let Statement::Command(t) = Statement::parse(&line.body[then..]) else {
+                            panic!("{}: {:?}", entry.name, line.body);
+                        };
+                        assert!(["JMP", "$"].contains(&t.op.keyword()), "{}", entry.name);
+                    }
+                    let row = census.entry(c.op.keyword()).or_default();
+                    row.0 += 1;
+                    row.1 += usize::from(c.args.len() == c.expected_args());
+                    row.2 += usize::from(!c.rest.iter().all(u8::is_ascii_whitespace));
+                    "command"
+                }
+            };
+            *kinds.entry(kind).or_default() += 1;
+        }
+    }
+    let kinds: Vec<_> = kinds.into_iter().collect();
+    assert_eq!(
+        kinds,
+        [
+            ("blank", 73780),
+            ("command", 73846),
+            ("comment", 7),
+            ("label", 284),
+            ("text", 41948),
+            ("text >", 136),
+        ]
+    );
+    assert_eq!(census.len(), 27);
+    assert_eq!(census["TP"], (41606, 41606, 0));
+    assert_eq!(census["IF"], (235, 235, 235));
+    // Leftover words the handlers never read: `GL 0 bgcc0007 1 0`,
+    // `WVS 2 se105 1 0`.
+    assert_eq!(census["GL"].2, 4);
+    assert_eq!(census["WVS"].2, 4);
+    let other_rests: usize = census
+        .iter()
+        .filter(|(name, _)| !["GL", "WVS", "IF"].contains(name))
+        .map(|(_, row)| row.2)
+        .sum();
+    assert_eq!(other_rests, 0);
+}

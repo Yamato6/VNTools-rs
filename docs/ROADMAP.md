@@ -88,7 +88,10 @@ when a step is done.
 
 ### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)
 - [x] `.pd` packs (`PackOnly`, `PackPlus`): list, extract, pack with `_pdinfo.json`; the shipped packs rebuild byte for byte; extraction matches the Python tool
-- [x] Fuzz target: pack (5 min clean)
+- [x] `.dsf` scripts: lines with their endings, classified as the engine's dispatcher does (58 commands, `sscanf` arguments, `IF` tails), `vntools fs disasm`, census; all 315 scripts write back byte for byte
+- [x] Fuzz targets: pack, script (5 min each clean)
+- [ ] Text for translation: PO export and `text check` (2-byte cells, line and script size limits)
+- [ ] Apply a translation: rebuild script.pd
 
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)

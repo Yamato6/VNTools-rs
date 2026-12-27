@@ -173,6 +173,42 @@ formats.
 Names with a trailing space are listed with it: `TS 0` is a command but
 `TS0` would be text.
 
+Every name is ASCII and no ASCII character is full-width, so the
+full-width test never changes the outcome: a line is text exactly when it
+starts with no name. In the shipped scripts that is a line starting with a
+Shift-JIS double-byte character, plus two lines of `CCD0004.dsf`
+(`NAME　ななか～NANACA～`, `JOB 　次世代美少女`) that start with no name and
+are shown as text.
+
+`sscanf` stops at the first conversion that fails and the handlers do not
+check the count, so lines often give fewer arguments than the format
+(`CSQ 0 1 1`, `WVP 0 vfCCB2101fyu000` for a voice, `GP 5 0 0`). Words after
+the last conversion are never read: four `GL` lines end in ` 1 0` and four
+`WVS` lines carry a sound name (`WVS 2 se105 1 0`).
+
+`IF` (`IF %s %s %s %s`) compares a variable (`$name`) with a number or
+another variable; the operators are `==`, `!=`, `>` and `<`. When the
+condition holds, the handler moves the read position back to the last
+place in the line where the fourth word appears and returns, so the rest
+of the line runs as a statement of its own: `IF $B == 1 JMP LA0005A`,
+`IF $B == 1 $B = 2`. When it does not hold, the line is skipped, and if
+the next line starts with `ELSE ` the read position moves 5 bytes into it,
+so the rest of that line runs instead; an `ELSE` line reached any other
+way is a no-op. No shipped script uses `ELSE` or `SWITCH`.
+
+### Census
+
+The 311 `.dsf` scripts of `script.pd` have 190 001 lines, all ending in
+CR LF but the last of 182 scripts, which has no line break; none is longer
+than 224 bytes: 41 948 text lines, 136 `>` lines, 73 846 commands, 284 labels,
+7 comments and 73 780 blank lines. The commands, by count: `TP` 41 606,
+`WVP` 11 758, `GL` 6 272, `GI` 4 083, `GS` 3 542, `SEF` 2 343, `GP` 918,
+`WVS` 622, `WT` 582, `CALL` 413, `$` 403, `RET` 318, `GO` 275, `IF` 235
+(every one runs a `JMP` or an assignment), `JMP` 179, `AL` 114, `CSQ` 55,
+`TS` 42, `TL` 22, `TWS` 19, `WOPEN` 16, `WCLOSE` 12, `MVP` 5, `MVS` 5,
+`JF` 4, `FSZ` 2, `TC` 1. The four `.def` files hold only comments and
+`NUM` lines.
+
 ### Text
 
 `Cmd_Text` and `Cmd_TextGt` pass the line to `Msg_AddText` (`0x40e420`).

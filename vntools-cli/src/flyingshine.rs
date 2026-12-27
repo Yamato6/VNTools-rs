@@ -6,10 +6,10 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use flyingshine_fs::{Entry, Mode, NewMember, Pack, PackWriter};
+use flyingshine_fs::{Arg, Entry, Mode, NewMember, Pack, PackWriter, Script, Statement};
 use serde_json::{Value, json};
 
-use crate::safe_member_path;
+use crate::{safe_file_name, safe_member_path};
 
 /// Written next to extracted members: the pack's mode and member order,
 /// read back by `pack`. Same file and layout as the Python VNTools, so
@@ -50,6 +50,16 @@ pub enum Command {
         #[arg(short, long, value_parser = parse_mode)]
         mode: Option<Mode>,
     },
+    /// List every script of script.pd (one <name>.txt per .dsf), line by
+    /// line, as the engine classifies it: text, command and arguments,
+    /// label, comment.
+    Disasm {
+        /// Path to script.pd.
+        pack: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -65,6 +75,7 @@ pub fn run(command: Command) -> Result<(), String> {
             output,
             mode,
         } => pack(&folder, &output, mode),
+        Command::Disasm { pack, output } => disasm(&pack, &output),
     }
 }
 
@@ -265,5 +276,108 @@ fn pack(folder: &Path, output: &Path, mode: Option<Mode>) -> Result<(), String> 
         files.len(),
         output.display()
     );
+    Ok(())
+}
+
+fn sjis(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    encoding_rs::SHIFT_JIS.decode_without_bom_handling(bytes).0
+}
+
+/// One statement as a listing line (without the line number).
+fn describe(statement: &Statement, line: &[u8]) -> String {
+    match statement {
+        Statement::Blank => String::new(),
+        Statement::Comment(text) => format!("{:8}{}", "comment", sjis(text)),
+        Statement::Label(name) => format!("{:8}{}", "label", sjis(name)),
+        Statement::Text(text) => format!("{:8}{}", "text", sjis(text)),
+        Statement::TextGt(text) => format!("{:8}{}", "text>", sjis(text)),
+        Statement::Command(c) => {
+            let mut out = format!("{:8}", c.op.keyword());
+            let shown = if c.then.is_some() && c.op.keyword() == "IF" {
+                &c.args[..3]
+            } else {
+                &c.args[..]
+            };
+            let mut args: Vec<String> = shown
+                .iter()
+                .map(|arg| match arg {
+                    Arg::Int(n) => n.to_string(),
+                    Arg::Str(s) => sjis(s).into_owned(),
+                })
+                .collect();
+            if c.op.keyword() == "$" {
+                // Written as in the script: `$A = 1`, `$A = $B`.
+                out.clear();
+                for (i, arg) in args.iter_mut().enumerate() {
+                    if i == 0 || (i == 2 && c.format == 1) {
+                        arg.insert(0, '$');
+                    }
+                }
+            }
+            out.push_str(&args.join(" "));
+            if let Some(then) = c.then {
+                // The tail is always shorter than the line, so this ends.
+                let tail = &line[then..];
+                let then = describe(&Statement::parse(tail), tail);
+                let (keyword, rest) = then.split_once(' ').unwrap_or((&then, ""));
+                out.push_str(&format!("  then: {keyword} {}", rest.trim_start()));
+                return out.trim_end().to_owned();
+            }
+            if !c.rest.iter().all(u8::is_ascii_whitespace) {
+                out.push_str(&format!("  ignored: {:?}", sjis(c.rest).trim()));
+            }
+            out.trim_end().to_owned()
+        }
+    }
+}
+
+fn disasm(path: &Path, output: &Path) -> Result<(), String> {
+    let mut pack = open(path)?;
+    let entries: Vec<Entry> = pack
+        .entries()
+        .iter()
+        .filter(|e| e.name.to_lowercase().ends_with(".dsf"))
+        .cloned()
+        .collect();
+    if entries.is_empty() {
+        return Err(format!("{}: no .dsf scripts", path.display()));
+    }
+    fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for entry in &entries {
+        let stem = entry.name.rsplit_once('.').map_or(&*entry.name, |(s, _)| s);
+        let stem = safe_file_name(stem)
+            .ok_or_else(|| format!("refusing unsafe member name {:?}", entry.name))?;
+        let data = pack.read(entry).map_err(|e| e.to_string())?;
+        let script = Script::parse(&data);
+        let mut text = String::new();
+        for (number, line) in script.lines.iter().enumerate() {
+            let statement = line.statement();
+            let kind = match &statement {
+                Statement::Command(c) => c.op.keyword(),
+                Statement::Text(_) => "text",
+                Statement::TextGt(_) => "text>",
+                _ => "",
+            };
+            if !kind.is_empty() {
+                *counts.entry(kind.to_owned()).or_default() += 1;
+            }
+            let listing = describe(&statement, &line.body);
+            text.push_str(format!("{:>5}  {listing}", number + 1).trim_end());
+            text.push('\n');
+        }
+        let target = output.join(format!("{stem}.txt"));
+        fs::write(&target, text).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    println!(
+        "disassembled {} scripts to {}",
+        entries.len(),
+        output.display()
+    );
+    let mut counts: Vec<_> = counts.into_iter().collect();
+    counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    for (kind, count) in counts {
+        println!("{count:>8}  {kind}");
+    }
     Ok(())
 }
