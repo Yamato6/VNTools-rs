@@ -20,3 +20,10 @@ path = "fuzz_targets/pack.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "nvsg"
+path = "fuzz_targets/nvsg.rs"
+test = false
+doc = false
+bench = false

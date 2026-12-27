@@ -23,6 +23,7 @@ topcat-tcd3 = { path = "topcat-tcd3" }
 vntools-po = { path = "vntools-po" }
 clap = { version = "4.5", features = ["derive"] }
 encoding_rs = "0.8"
+flate2 = "1"
 png = "0.18"
 serde_json = "1"
 thiserror = "2"

@@ -139,6 +139,7 @@ name = "favorite-fvp"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "flate2",
  "thiserror",
 ]
 

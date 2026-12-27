@@ -5,6 +5,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
+use favorite_fvp::nvsg::{self, Format, Header, Picture};
 use favorite_fvp::{Entry, Kind, NewMember, Pack, PackWriter};
 use serde_json::{Map, Value, json};
 
@@ -14,6 +15,10 @@ use crate::to_json;
 /// `pack`. Same file and layout as the Python VNTools, so folders extracted
 /// by either tool repack with the other.
 const INFO_FILE: &str = "_bininfo.json";
+
+/// Written next to decoded pictures: each PNG's NVSG header, read back by
+/// `encode`. Same file and layout as the Python VNTools.
+const LOG_FILE: &str = "decode_log.txt";
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -50,6 +55,40 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Decode an NVSG picture to PNG, or every NVSG picture of a folder
+    /// (writing decode_log.txt with their headers for `encode`).
+    Decode {
+        /// An NVSG picture, or a folder of them.
+        input: PathBuf,
+        /// The PNG to write, or the output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Encode a PNG as an NVSG picture, or every PNG of a folder with the
+    /// headers in decode_log.txt.
+    Encode {
+        /// A PNG, or a folder of them.
+        input: PathBuf,
+        /// The picture to write, or the output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// For a folder: the log with the headers (default: decode_log.txt
+        /// in the input folder).
+        #[arg(long)]
+        log: Option<PathBuf>,
+        /// For one PNG: where the picture is drawn.
+        #[arg(long, default_value_t = 0)]
+        x: u16,
+        #[arg(long, default_value_t = 0)]
+        y: u16,
+        /// For one PNG: frames, one below the other (format 2).
+        #[arg(long, default_value_t = 0)]
+        count: u32,
+        /// For one PNG: 0 BGR, 1 BGRA, 2 frames, 3 grey, 4 mask; by default
+        /// from the PNG and --count.
+        #[arg(long)]
+        format: Option<u16>,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -62,6 +101,53 @@ pub fn run(command: Command) -> Result<(), String> {
             no_ext,
         } => extract(&pack, &output, filter.as_deref(), !no_ext),
         Command::Pack { folder, output } => pack(&folder, &output),
+        Command::Decode { input, output } => {
+            if input.is_dir() {
+                decode_folder(&input, &output)
+            } else {
+                let header = decode_file(&input, &output)?;
+                println!(
+                    "{} -> {}: {}",
+                    input.display(),
+                    output.display(),
+                    describe(&header)
+                );
+                Ok(())
+            }
+        }
+        Command::Encode {
+            input,
+            output,
+            log,
+            x,
+            y,
+            count,
+            format,
+        } => {
+            if input.is_dir() {
+                let log = log.unwrap_or_else(|| input.join(LOG_FILE));
+                encode_folder(&input, &output, &log)
+            } else {
+                let format = format
+                    .map(|code| Format::from_code(code).ok_or(format!("unknown format {code}")))
+                    .transpose()?;
+                let values = LogValues {
+                    x,
+                    y,
+                    image_count: count,
+                    format,
+                    unknown: [0; 4],
+                };
+                let header = encode_file(&input, &output, &values)?;
+                println!(
+                    "{} -> {}: {}",
+                    input.display(),
+                    output.display(),
+                    describe(&header)
+                );
+                Ok(())
+            }
+        }
     }
 }
 
@@ -251,5 +337,320 @@ mod tests {
         assert_eq!(output_name(3, &entry, b"OggS", true), "0003_a_b_c.ogg");
         assert_eq!(output_name(3, &entry, b"OggS", false), "0003_a_b_c");
         assert_eq!(output_name(3, &entry, b"hzc1", true), "0003_a_b_c");
+    }
+}
+
+fn describe(h: &Header) -> String {
+    format!(
+        "{}x{} format {} at ({}, {}), image_count {}",
+        h.width,
+        h.height,
+        h.format.code(),
+        h.x,
+        h.y,
+        h.image_count
+    )
+}
+
+/// Decodes one picture to a PNG, warning about damaged data.
+fn decode_file(input: &Path, output: &Path) -> Result<Header, String> {
+    let data = fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let (picture, damage) =
+        nvsg::decode_lenient(&data).map_err(|e| format!("{}: {e}", input.display()))?;
+    if let Some(damage) = damage {
+        eprintln!("warning: {}: {damage}", input.display());
+    }
+    write_png(output, &picture)?;
+    Ok(picture.header)
+}
+
+fn write_png(path: &Path, picture: &Picture) -> Result<(), String> {
+    let h = &picture.header;
+    let file = File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let height = u32::try_from(h.total_height()).map_err(|_| "picture too tall".to_owned())?;
+    let mut encoder = png::Encoder::new(BufWriter::new(file), u32::from(h.width), height);
+    encoder.set_color(match h.format.channels() {
+        1 => png::ColorType::Grayscale,
+        3 => png::ColorType::Rgb,
+        _ => png::ColorType::Rgba,
+    });
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer
+        .write_image_data(&picture.to_png_pixels())
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    writer.finish().map_err(|e| e.to_string())
+}
+
+/// A line of decode_log.txt, as the Python tool writes it.
+fn log_line(png_name: &str, h: &Header) -> String {
+    format!(
+        "{png_name} x={} y={} image_count={} width={} height={} format={} unk1={} unk2={} unk3={} unk4={}",
+        h.x,
+        h.y,
+        h.image_count,
+        h.width,
+        h.height,
+        h.format.code(),
+        h.unknown1,
+        h.unknown2,
+        h.unknown3,
+        h.unknown4
+    )
+}
+
+/// The header values `encode` takes from a log line or the options.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LogValues {
+    x: u16,
+    y: u16,
+    image_count: u32,
+    format: Option<Format>,
+    unknown: [u32; 4],
+}
+
+/// Splits a log line into the PNG name and its values. The name ends at
+/// the first ` x=<number>`, so names may hold spaces.
+fn parse_log_line(line: &str) -> Option<(String, LogValues)> {
+    let line = line.trim_end();
+    let mut start = None;
+    for (i, _) in line.match_indices("x=") {
+        let before = line[..i].chars().next_back();
+        let after = line[i + 2..].trim_start_matches('-');
+        if before.is_some_and(char::is_whitespace)
+            && after.starts_with(|c: char| c.is_ascii_digit())
+        {
+            start = Some(i);
+            break;
+        }
+    }
+    let start = start?;
+    let name = line[..start].trim_end();
+    let mut fields = std::collections::HashMap::new();
+    for pair in line[start..].split_whitespace() {
+        let (key, value) = pair.split_once('=')?;
+        fields.insert(key, value.parse::<i64>().ok()?);
+    }
+    let get = |key: &str| fields.get(key).copied();
+    let format = match get("format") {
+        Some(code) => Some(Format::from_code(u16::try_from(code).ok()?)?),
+        None => None,
+    };
+    let unknown = ["unk1", "unk2", "unk3", "unk4"].map(|k| get(k).unwrap_or(0) as u32);
+    if name.is_empty() {
+        return None;
+    }
+    Some((
+        name.to_owned(),
+        LogValues {
+            x: u16::try_from(get("x")?).ok()?,
+            y: u16::try_from(get("y")?).ok()?,
+            image_count: u32::try_from(get("image_count").unwrap_or(1)).ok()?,
+            format,
+            unknown,
+        },
+    ))
+}
+
+fn decode_folder(input: &Path, output: &Path) -> Result<(), String> {
+    fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    let mut files = Vec::new();
+    for item in fs::read_dir(input).map_err(|e| format!("{}: {e}", input.display()))? {
+        let item = item.map_err(|e| e.to_string())?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        let skip = name == LOG_FILE || (name.starts_with('_') && name.ends_with(".json"));
+        if item.file_type().map_err(|e| e.to_string())?.is_file() && !skip {
+            files.push((name, item.path()));
+        }
+    }
+    files.sort();
+    let mut log = Vec::new();
+    let mut errors = 0;
+    for (name, path) in &files {
+        // The whole name: the Python tool drops what follows the last dot,
+        // which turns graph\x1.0 … x1.8 into a single x1.png.
+        let png_name = format!("{name}.png");
+        match decode_file(path, &output.join(&png_name)) {
+            Ok(header) => log.push(log_line(&png_name, &header)),
+            Err(e) => {
+                eprintln!("error: {e}");
+                errors += 1;
+            }
+        }
+    }
+    let log_path = output.join(LOG_FILE);
+    fs::write(&log_path, log.join("\n")).map_err(|e| format!("{}: {e}", log_path.display()))?;
+    println!(
+        "decoded {} pictures to {} ({errors} not pictures or unreadable); headers in {LOG_FILE}",
+        log.len(),
+        output.display()
+    );
+    Ok(())
+}
+
+/// Reads a PNG as 8-bit pixels: `(width, height, channels, pixels)`.
+fn read_png(path: &Path) -> Result<(u32, u32, usize, Vec<u8>), String> {
+    let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| format!("{}: picture too large", path.display()))?;
+    let mut pixels = vec![0; size];
+    let info = reader
+        .next_frame(&mut pixels)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    pixels.truncate(info.buffer_size());
+    let channels = info.color_type.samples();
+    Ok((info.width, info.height, channels, pixels))
+}
+
+/// Converts 8-bit pixels between grey, grey with alpha, RGB and RGBA, as
+/// Pillow's `convert` does (grey from colour by ITU-R 601-2 luma).
+fn convert_channels(pixels: &[u8], from: usize, to: usize) -> Vec<u8> {
+    if from == to {
+        return pixels.to_vec();
+    }
+    let count = pixels.len() / from;
+    let mut out = Vec::with_capacity(count * to);
+    for px in pixels.chunks_exact(from) {
+        let (rgb, alpha) = match from {
+            1 => ([px[0]; 3], 255),
+            2 => ([px[0]; 3], px[1]),
+            3 => ([px[0], px[1], px[2]], 255),
+            _ => ([px[0], px[1], px[2]], px[3]),
+        };
+        match to {
+            1 => {
+                let [r, g, b] = rgb.map(u32::from);
+                out.push(((r * 19595 + g * 38470 + b * 7471 + 0x8000) >> 16) as u8);
+            }
+            3 => out.extend_from_slice(&rgb),
+            _ => {
+                out.extend_from_slice(&rgb);
+                out.push(alpha);
+            }
+        }
+    }
+    out
+}
+
+/// Encodes one PNG with the given header values; the size comes from the
+/// PNG (divided by the frames for format 2).
+fn encode_file(input: &Path, output: &Path, values: &LogValues) -> Result<Header, String> {
+    let (width, height, channels, pixels) = read_png(input)?;
+    let frames = values.image_count.max(1);
+    let format = values.format.unwrap_or(if frames > 1 {
+        Format::Frames
+    } else {
+        match channels {
+            1 | 2 => Format::Gray,
+            4 => Format::Bgra,
+            _ => Format::Bgr,
+        }
+    });
+    if height % frames != 0 {
+        return Err(format!(
+            "{}: the height ({height}) is not a multiple of the frame count ({frames})",
+            input.display()
+        ));
+    }
+    let too_large = || format!("{}: picture larger than 65535 pixels", input.display());
+    let mut header = Header::new(
+        format,
+        u16::try_from(width).map_err(|_| too_large())?,
+        u16::try_from(height / frames).map_err(|_| too_large())?,
+        values.x,
+        values.y,
+        values.image_count,
+    );
+    [header.unknown1, header.unknown2] = [values.unknown[0] as u16, values.unknown[1] as u16];
+    [header.unknown3, header.unknown4] = [values.unknown[2], values.unknown[3]];
+    let pixels = convert_channels(&pixels, channels, format.channels());
+    let picture = Picture::from_png_pixels(header, pixels)
+        .map_err(|e| format!("{}: {e}", input.display()))?;
+    let data = nvsg::encode(&picture).map_err(|e| format!("{}: {e}", input.display()))?;
+    fs::write(output, data).map_err(|e| format!("{}: {e}", output.display()))?;
+    Ok(header)
+}
+
+fn encode_folder(input: &Path, output: &Path, log: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(log).map_err(|e| format!("{}: {e}", log.display()))?;
+    let entries: std::collections::HashMap<String, LogValues> =
+        text.lines().filter_map(parse_log_line).collect();
+    if entries.is_empty() {
+        return Err(format!("{}: the log is empty or invalid", log.display()));
+    }
+    fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    let mut files = Vec::new();
+    for item in fs::read_dir(input).map_err(|e| format!("{}: {e}", input.display()))? {
+        let item = item.map_err(|e| e.to_string())?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".png") && item.file_type().map_err(|e| e.to_string())?.is_file() {
+            files.push((name, item.path()));
+        }
+    }
+    files.sort();
+    let mut done = 0;
+    for (name, path) in &files {
+        let Some(values) = entries.get(name) else {
+            eprintln!("warning: no log entry for {name}");
+            continue;
+        };
+        let stem = &name[..name.len() - 4];
+        encode_file(path, &output.join(stem), values)?;
+        done += 1;
+    }
+    println!(
+        "encoded {done} of {} PNG files to {}",
+        files.len(),
+        output.display()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    #[test]
+    fn log_lines_round_trip() {
+        let mut h = Header::new(Format::Frames, 640, 480, 12, 34, 6);
+        h.unknown3 = 9;
+        let line = log_line("0003_my pic.png", &h);
+        assert_eq!(
+            line,
+            "0003_my pic.png x=12 y=34 image_count=6 width=640 height=480 format=2 unk1=0 unk2=0 unk3=9 unk4=0"
+        );
+        let (name, values) = parse_log_line(&line).unwrap();
+        assert_eq!(name, "0003_my pic.png");
+        assert_eq!(
+            values,
+            LogValues {
+                x: 12,
+                y: 34,
+                image_count: 6,
+                format: Some(Format::Frames),
+                unknown: [0, 0, 9, 0],
+            }
+        );
+        // Older logs without format or unknowns.
+        let (_, values) = parse_log_line("a.png x=1 y=2").unwrap();
+        assert_eq!((values.image_count, values.format), (1, None));
+        assert!(parse_log_line("a.png").is_none());
+        assert!(parse_log_line(" x=1 y=2").is_none());
+    }
+
+    #[test]
+    fn channel_conversion() {
+        assert_eq!(convert_channels(&[10, 20], 2, 4), [10, 10, 10, 20]);
+        assert_eq!(convert_channels(&[1, 2, 3, 4], 4, 3), [1, 2, 3]);
+        assert_eq!(convert_channels(&[255, 255, 255], 3, 1), [255]);
+        assert_eq!(convert_channels(&[255, 0, 0], 3, 1), [76]);
+        assert_eq!(convert_channels(&[7], 1, 3), [7, 7, 7]);
     }
 }

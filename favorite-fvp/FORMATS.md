@@ -65,3 +65,59 @@ How the engine looks names up (a binary search over the table would need
 it sorted) has not been checked in the executable; a rebuilt pack keeps
 the original table order, which `extract` records in the `NNNN_` prefix of
 each file.
+
+## NVSG pictures 🔶
+
+A picture is a `hzc1` header, an `NVSG` header and the pixels compressed
+with zlib. All integers little-endian.
+
+| Offset | Size | Field |
+|-------:|-----:|-------|
+| 0 | 4 | `hzc1` |
+| 4 | 4 | size of the unpacked pixels |
+| 8 | 4 | size of the next header: 32 |
+| 12 | 4 | `NVSG` |
+| 16 | 2 | 256 in every picture |
+| 18 | 2 | pixel format (below) |
+| 20 | 2 | width |
+| 22 | 2 | height (of one frame) |
+| 24 | 2 | x, where the picture is drawn |
+| 26 | 2 | y |
+| 28 | 2 | 0 in every picture |
+| 30 | 2 | 0 in every picture |
+| 32 | 4 | frame count for format 2, 0 otherwise |
+| 36 | 4 | 0 in every picture |
+| 40 | 4 | 0 in every picture |
+| 44 | | zlib stream (`78 DA`, best compression) |
+
+| Format | Pixels | Pictures |
+|-------:|--------|---------:|
+| 0 | blue, green, red | 1 345 |
+| 1 | blue, green, red, alpha | 1 480 |
+| 2 | BGRA frames, one below the other (5 to 32 frames) | 608 |
+| 3 | one grey byte | 49 |
+| 4 | one byte, 0 or 1: a mask | 12 |
+
+The counts are over the 3 494 pictures of the install: those in the packs
+and the loose ones in `graph\` and `graph_bs\` (the 608 pictures of
+`graph_bs.bin` are counted twice, packed and loose). Rows run top to
+bottom with no padding, and the unpacked size is always width × height ×
+frames × bytes per pixel.
+
+Format 4 is used only by the twelve emoji glyphs `graph\gaiji_ase`,
+`gaiji_heart`, `gaiji_ikari` and `gaiji_shiru` (156, 234 and 102 pixels
+square). The Python tool does not know it. `vntools fvp decode` writes it as
+a grey PNG with 1 drawn as 255, and `encode` stores grey 128 and above as 1.
+
+Two backgrounds of `graph_bg.bin` have damaged data:
+- `BG019_000b`: the zlib checksum (Adler-32) is wrong, but the pixels are
+  complete;
+- `BG020_010b`: the stream ends 39 bytes before the 9 547 200 bytes of
+  pixels.
+`nvsg::decode` refuses both. `nvsg::decode_lenient`, which the command
+line uses, ignores the checksum, fills the missing bytes with zeros, and
+reports the damage. How the engine deals with them has not been checked.
+
+The pictures `vntools fvp encode` writes are compressed with miniz_oxide
+at its best level, so their bytes differ from the shipped ones (made with
+zlib), but they decode to the same pixels.
