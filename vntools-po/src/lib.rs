@@ -12,6 +12,11 @@
 
 use std::fmt::Write as _;
 
+pub mod charmap;
+pub mod txt;
+
+pub use charmap::CharMap;
+
 use thiserror::Error;
 
 /// A parse error, with the 1-based line where it was found.

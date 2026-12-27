@@ -27,6 +27,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::Path;
 
+pub use vntools_po::charmap::CharMap;
+use vntools_po::charmap::encode_sjis;
+pub use vntools_po::txt::read_txt;
 use vntools_po::{Catalog, Message};
 
 use crate::hcb::{
@@ -116,123 +119,6 @@ pub fn entries(hcb: &Hcb) -> Vec<TextEntry> {
         pending = out.len();
     }
     out
-}
-
-/// A character map: each original (one or more characters) is written as
-/// its replacement, which a patched font draws as the original. Longer
-/// originals are tried first.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CharMap {
-    /// Longest original first; equal lengths in file order.
-    pairs: Vec<(String, String)>,
-    /// The same pairs the other way round, for exported text.
-    reverse: Vec<(String, String)>,
-    /// The pairs in file order (a repeated original keeps its first place
-    /// and its last replacement).
-    in_order: Vec<(String, String)>,
-}
-
-impl CharMap {
-    /// Reads a map in the Python VNTools' format: `original=replacement`
-    /// per line, the first `=` after the first character splitting them
-    /// (so `==X` maps `=`); blank lines and lines starting with `#` are
-    /// skipped. A replacement must exist in Shift-JIS.
-    pub fn parse(text: &str) -> Result<CharMap, String> {
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let mut pairs: Vec<(String, String)> = Vec::new();
-        for (n, line) in text.lines().enumerate() {
-            let n = n + 1;
-            if line.trim().is_empty() || line.trim_start().starts_with('#') {
-                continue;
-            }
-            let first = line.chars().next().map_or(0, char::len_utf8);
-            let Some(at) = line[first..].find('=').map(|i| i + first) else {
-                return Err(format!(
-                    "character map, line {n}: expected 'original=replacement'"
-                ));
-            };
-            let (src, dst) = (&line[..at], &line[at + 1..]);
-            if dst.is_empty() {
-                return Err(format!("character map, line {n}: empty pair"));
-            }
-            if encode_sjis(dst).is_none() {
-                return Err(format!(
-                    "character map, line {n}: {dst:?} does not exist in Shift-JIS"
-                ));
-            }
-            match pairs.iter_mut().find(|(s, _)| s == src) {
-                Some(pair) => pair.1 = dst.to_string(),
-                None => pairs.push((src.to_string(), dst.to_string())),
-            }
-        }
-        let mut reverse: Vec<(String, String)> = Vec::new();
-        for (src, dst) in &pairs {
-            match reverse.iter_mut().find(|(d, _)| d == dst) {
-                Some(pair) => pair.1.clone_from(src),
-                None => reverse.push((dst.clone(), src.clone())),
-            }
-        }
-        let by_length = |p: &Vec<(String, String)>| {
-            let mut p = p.clone();
-            p.sort_by_key(|(k, _)| std::cmp::Reverse(k.chars().count()));
-            p
-        };
-        Ok(CharMap {
-            pairs: by_length(&pairs),
-            reverse: by_length(&reverse),
-            in_order: pairs,
-        })
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.pairs.is_empty()
-    }
-
-    /// `(original, replacement)` pairs in file order.
-    pub fn pairs_in_order(&self) -> &[(String, String)] {
-        &self.in_order
-    }
-
-    fn replace(pairs: &[(String, String)], text: &str, used: &mut Vec<String>) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text;
-        'outer: while let Some(c) = rest.chars().next() {
-            for (from, to) in pairs {
-                if let Some(after) = rest.strip_prefix(from.as_str()) {
-                    out.push_str(to);
-                    if !used.contains(from) {
-                        used.push(from.clone());
-                    }
-                    rest = after;
-                    continue 'outer;
-                }
-            }
-            out.push(c);
-            rest = &rest[c.len_utf8()..];
-        }
-        out
-    }
-
-    /// A translation as written into the script, and the originals that
-    /// were replaced.
-    pub fn apply(&self, text: &str) -> (String, Vec<String>) {
-        let mut used = Vec::new();
-        let out = Self::replace(&self.pairs, text, &mut used);
-        used.sort();
-        (out, used)
-    }
-
-    /// A script's text as the translator writes it (replacements turned
-    /// back into their originals).
-    pub fn reverse(&self, text: &str) -> String {
-        Self::replace(&self.reverse, text, &mut Vec::new())
-    }
-}
-
-/// Shift-JIS bytes of a text, if it has them all.
-fn encode_sjis(text: &str) -> Option<Vec<u8>> {
-    let (bytes, _, errors) = encoding_rs::SHIFT_JIS.encode(text);
-    (!errors).then(|| bytes.into_owned())
 }
 
 /// Why a translation cannot be written into a script.
@@ -625,62 +511,6 @@ impl Translation {
     }
 }
 
-/// Reads a text file of the Python VNTools (`ID|0xADDRESS|TEXT` per line,
-/// the address of the string in the original script, `\n`, `\r` and `\\`
-/// escaped). Blank lines and lines starting with `#` or `<` (comments and
-/// `<part>` tags) are skipped. Returns the texts by address (a later line
-/// wins) and warnings for lines that could not be read.
-pub fn read_txt(text: &str) -> (BTreeMap<u32, String>, Vec<String>) {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut texts = BTreeMap::new();
-    let mut warnings = Vec::new();
-    for (n, line) in text.split('\n').enumerate() {
-        let line = line.trim_end_matches(['\r', '\n']);
-        if line.is_empty() || line.starts_with('#') || line.trim_start().starts_with('<') {
-            continue;
-        }
-        let mut parts = line.splitn(3, '|');
-        let (Some(id), Some(addr), Some(body)) = (parts.next(), parts.next(), parts.next()) else {
-            warnings.push(format!("line {}: not ID|ADDRESS|TEXT", n + 1));
-            continue;
-        };
-        let addr = match addr.get(..2) {
-            Some(p) if p.eq_ignore_ascii_case("0x") => u32::from_str_radix(&addr[2..], 16).ok(),
-            _ => addr.parse().ok(),
-        };
-        let (Some(addr), Ok(_)) = (addr, id.parse::<i64>()) else {
-            warnings.push(format!("line {}: bad ID or address", n + 1));
-            continue;
-        };
-        texts.insert(addr, unescape(body));
-    }
-    (texts, warnings)
-}
-
-/// Undoes the Python VNTools' escapes: `\n`, `\r`, `\\`; any other
-/// backslash is kept.
-fn unescape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('\\') => out.push('\\'),
-            Some(other) => {
-                out.push('\\');
-                out.push(other);
-            }
-            None => out.push('\\'),
-        }
-    }
-    out
-}
-
 /// Fills an exported catalog of `hcb` with the texts of Python text files
 /// (by address, see [`read_txt`]). A text equal to the original (or to
 /// the catalog's `msgid`) stays untranslated. Returns warnings for
@@ -797,21 +627,6 @@ mod tests {
     }
 
     #[test]
-    fn charmaps() {
-        let map = CharMap::parse("\u{feff}# accents\ná=ｱ\n\né=ｲ\n==＝\nll=ｳ\nl=ｴ\n").unwrap();
-        assert_eq!(map.apply("Él está allí, =").0, "Éｴ estｱ aｳí, ＝");
-        let (text, used) = map.apply("allá");
-        assert_eq!(
-            (text.as_str(), used),
-            ("aｳｱ", vec!["ll".into(), "á".into()])
-        );
-        assert_eq!(map.reverse("aｳｱ"), "allá");
-        assert!(CharMap::parse("x\n").unwrap_err().contains("line 1"));
-        assert!(CharMap::parse("a=\n").unwrap_err().contains("empty"));
-        assert!(CharMap::parse("a=ñ\n").unwrap_err().contains("Shift-JIS"));
-    }
-
-    #[test]
     fn encoding() {
         let e = encode("Hola", None, None).unwrap();
         assert_eq!(e.payload, b"Hola\0");
@@ -873,12 +688,6 @@ mod tests {
 
     #[test]
     fn python_text_files() {
-        let (texts, warnings) = read_txt(
-            "\u{feff}# Part: 1\n<part name=\"a\">\n0000|0x0000000A|Hi\\nthere\\\\ \\t\r\n0001|zz|x\nbad\n",
-        );
-        assert_eq!(texts.get(&10).map(String::as_str), Some("Hi\nthere\\ \\t"));
-        assert_eq!(warnings.len(), 2);
-
         let hcb = script();
         let addr = entries(&hcb)[0].addr;
         let bg = entries(&hcb)[2].addr;

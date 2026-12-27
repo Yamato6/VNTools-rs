@@ -103,6 +103,93 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
+        /// Character map of a patched font (`á=ｱ` per line): texts show
+        /// the originals of its replacements.
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+    },
+    /// Export the scripts' text for translation, check or apply a
+    /// translation, or import the text files of the Python VNTools.
+    #[command(subcommand)]
+    Text(TextCommand),
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script with its messages, speakers' names,
+    /// scene titles and choices, ready for translation.
+    Export {
+        /// Rio.arc or a .wsc file.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO header (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Character map of a patched font (`á=ｱ` per line): the scripts'
+        /// replacements are exported as their originals.
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Overwrite PO files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Export as `export` does, with the texts of the Python VNTools' text
+    /// files (<NAME>.txt, ID|0xADDRESS|TEXT) filled in as translations.
+    ImportTxt {
+        /// The original Rio.arc (or .wsc file) the text files were made from.
+        source: PathBuf,
+        /// Folder with the <NAME>.txt files.
+        txt: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO header (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Character map of a patched font, as for `export`.
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Overwrite PO files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a folder of translated PO files against the scripts: stale or
+    /// unknown entries, text Shift-JIS cannot hold, texts cut to fit,
+    /// changed % codes, and progress.
+    Check {
+        /// Rio.arc or a .wsc file.
+        source: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// Character map of a patched font (`á=ｱ` per line).
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Keep every text at its original size (padded with spaces or
+        /// cut), so no code moves.
+        #[arg(long)]
+        fixed: bool,
+    },
+    /// Write a copy of Rio.arc (or of a .wsc file) with the translations
+    /// applied, moving jumps after texts that changed size. Texts whose
+    /// translation has a problem keep the original (see `check`).
+    Apply {
+        /// Rio.arc or a .wsc file.
+        source: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// The file to write (may be the input; replaced only once it is
+        /// complete).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Character map of a patched font (`á=ｱ` per line).
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Keep every text at its original size (padded with spaces or
+        /// cut), so no code moves.
+        #[arg(long)]
+        fixed: bool,
     },
 }
 
@@ -141,7 +228,39 @@ pub fn run(command: Command) -> Result<(), String> {
             allow_resize,
         } => images::images_pack(&original, &images, &output, allow_resize),
         Command::Audio { source, output } => images::audio(&source, &output),
-        Command::Disasm { source, output } => scripts::disasm(&source, &output),
+        Command::Disasm {
+            source,
+            output,
+            charmap,
+        } => scripts::disasm(&source, &output, charmap.as_deref()),
+        Command::Text(TextCommand::Export {
+            source,
+            output,
+            lang,
+            charmap,
+            force,
+        }) => scripts::text_export(&source, &output, &lang, charmap.as_deref(), force),
+        Command::Text(TextCommand::ImportTxt {
+            source,
+            txt,
+            output,
+            lang,
+            charmap,
+            force,
+        }) => scripts::text_import_txt(&source, &txt, &output, &lang, charmap.as_deref(), force),
+        Command::Text(TextCommand::Check {
+            source,
+            translation,
+            charmap,
+            fixed,
+        }) => scripts::text_check(&source, &translation, charmap.as_deref(), fixed),
+        Command::Text(TextCommand::Apply {
+            source,
+            translation,
+            output,
+            charmap,
+            fixed,
+        }) => scripts::text_apply(&source, &translation, &output, charmap.as_deref(), fixed),
     }
 }
 

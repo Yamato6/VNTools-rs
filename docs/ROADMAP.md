@@ -108,7 +108,7 @@ when a step is done.
 - [x] `.arc` packs: list, extract, pack; the shipped packs rebuild byte for byte; extraction matches the Python tool
 - [x] WIPF pictures (LZSS): to PNG with masks as transparency, and back (`images`, `images-pack`), audio; pixel-equal to the Python tool, same re-encoded bytes
 - [x] `.wsc` scripts: decrypt, parse, disassemble, rebuild with relocated jumps; every script rebuilds byte for byte; listing identical to the Python tool
-- [ ] Text for translation: PO export, check, apply (relocating or fixed size), character map, import of the Python `.txt` files
+- [x] Text for translation: PO export, check, apply (relocating or fixed size), character map, import of the Python `.txt` files; applied `Rio.arc` byte for byte the Python tool's
 - [ ] Fuzz targets, crate README and FORMATS.md
 
 ### Movies

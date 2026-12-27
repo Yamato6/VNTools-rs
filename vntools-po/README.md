@@ -23,3 +23,12 @@ for message in &catalog.messages {
 }
 let text = catalog.write(); // gettext-style output
 ```
+
+Two helpers serve the engines that rebuild their own scripts in
+Shift-JIS (`favorite-fvp`, `willplus-advhd`):
+
+- `CharMap`: a character map for a patched font, the Python VNTools'
+  format (`á=ｱ` per line). `apply` writes a translation with the
+  replacements, `reverse` shows a script's text with the originals.
+- `txt::read_txt`: reads the Python VNTools' text files
+  (`ID|0xADDRESS|TEXT`), so translations made with them can be imported.

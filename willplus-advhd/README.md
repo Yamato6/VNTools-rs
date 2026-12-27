@@ -12,7 +12,7 @@ games, for its **WIPF pictures** and its **`.wsc` scripts**. Ported from the Adv
 | WIPF pictures (`WIP`, `MSK`, `MOS`), LZSS | ✅ read and write; every picture of the install decodes and re-encodes; same packed bytes as the Python tool |
 | Pictures as PNG (masks as transparency) and back | ✅ `images` and `images-pack`, pixel-equal to the Python tool, same `_images.json` |
 | `.wsc` scripts | ✅ decrypt, parse, disassemble (same listing as the Python tool), rebuild with relocated jumps; every script rebuilds byte for byte |
-| Script text for translation | ⏳ planned |
+| Script text for translation | ✅ PO export, check, apply (relocating, or fixed size), character map, import of the Python tool's `.txt` files; applied packs byte for byte the Python tool's |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -26,9 +26,11 @@ rebuilt and compared with the original byte for byte; every WIPF picture
 (835, 1 812 frames) decodes, encodes and decodes back to the same frames;
 every script (324) parses to its end, rebuilds byte for byte, and with
 every text made longer still parses to the same instructions with every
-jump on an instruction.
+jump on an instruction; every text exports, and translated (through a
+character map) applies, reads back and exports again as translated, in
+both modes.
 
-`fuzz/` has `arc`, `wipf` and `wsc` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+`fuzz/` has `arc`, `wipf`, `wsc` and `text` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain):
 
 ```sh
@@ -50,6 +52,10 @@ vntools advhd images  "<game>" --output png --resume
 vntools advhd images-pack "<game>/Chip_T.arc" png --output Chip_T.arc
 vntools advhd audio   "<game>" --output sound
 vntools advhd disasm  "<game>/Rio.arc" --output listing
+vntools advhd text export     "<game>/Rio.arc" --output po --lang es
+vntools advhd text import-txt "<game>/Rio.arc" python-text --output po --lang es
+vntools advhd text check      "<game>/Rio.arc" po --charmap charmap.txt
+vntools advhd text apply      "<game>/Rio.arc" po --charmap charmap.txt --output Rio.arc
 ```
 
 `extract` writes each member unchanged as `NAME.ext` (the type in lower
@@ -95,3 +101,18 @@ address, its name (`msg`, `msgname`, `choice`, `title`, `if`, `jmp`, or
 `op_XX`) and its arguments, strings decoded and quoted, `label_XXXXX:`
 where jumps land, and the tail after `end`. The text is the same as the
 Python tool's `wsc-strings --listing`.
+
+`text export` writes one PO file per script with text (295), each
+message keyed `<script>:<n>`, with a comment for speakers' names, scene
+titles and choices, and the speaker of each named message. `text apply`
+writes the translations back into a copy of `Rio.arc` (or of one `.wsc`
+file) in Shift-JIS: texts may grow, and the jumps after them are moved;
+with `--fixed` every text keeps its size instead, padded with spaces or
+cut. `--charmap` takes a character map (`á=ｱ` per line, the Python tool's
+format) for a patched font. Stale translations, characters Shift-JIS
+lacks, cut texts and changed `%` codes (`%K%P` ends every message) are
+reported by `text check` and `text apply`; the first two keep the
+original. `text import-txt` turns the Python tool's text folder
+(`<NAME>.txt`, `ID|0xADDRESS|TEXT`) into PO files, so an existing
+translation carries over; applied, it gives the same `Rio.arc` as the
+Python tool's `wsc-rebuild`.

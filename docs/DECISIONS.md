@@ -121,3 +121,9 @@ keyed by line number (`<script>:<line>`), the engine's natural position
 under D6. Characters Shift-JIS lacks (accented letters, `¿`, `¡`) are an
 error unless the user asks for folding (`--fold`), which writes their
 plain form.
+
+**D23. Character maps and the Python text files are shared.** `CharMap`
+and `read_txt` live in `vntools-po`, used by every engine that rebuilds
+Shift-JIS scripts (FVP, AdvHD); `favorite-fvp` re-exports them. Each
+engine keeps its own `Translation`, encoder and issues, since limits,
+keys and padding differ.

@@ -234,3 +234,58 @@ fn every_script_parses_and_rebuilds_byte_for_byte() {
     println!("{scripts} scripts, {instrs} instructions, {texts} texts, {relocated} relocated");
     assert_eq!(scripts, 324);
 }
+
+#[test]
+fn every_text_exports_and_applies() {
+    use willplus_advhd::Script;
+    use willplus_advhd::text::{self, CharMap, Translation};
+
+    let Some(path) = game_file("Rio.arc") else {
+        return;
+    };
+    let mut arc = Arc::open(&path).unwrap();
+    let entries = arc.entries().to_vec();
+    let map = CharMap::parse("á=ｱ\né=ｲ\n").unwrap();
+    let (mut texts, mut relocated) = (0, 0);
+    for entry in entries.iter().filter(|e| e.ext == "WSC") {
+        let name = entry.file_name();
+        let script = Script::from_encrypted(&arc.read(entry).unwrap()).unwrap();
+        let originals: Vec<String> = text::entries(&script).into_iter().map(|e| e.text).collect();
+
+        // Nothing translated: the script is unchanged.
+        let mut catalog = text::export(&name, &script, "es", Some(&map));
+        let mut empty = Translation::new();
+        assert!(empty.add_catalog("x.po", &catalog).is_empty());
+        let applied = empty.apply(&name, &script, Some(&map), false).unwrap();
+        assert_eq!(applied.data, script.data(), "{name}");
+        texts += catalog.messages.len();
+
+        // Every text translated, with mapped characters: the script reads
+        // back with the new texts, and exports them back through the map.
+        for m in &mut catalog.messages {
+            m.string = format!("{}é", m.id);
+        }
+        let mut t = Translation::new();
+        assert!(t.add_catalog("x.po", &catalog).is_empty());
+        let applied = t.apply(&name, &script, Some(&map), false).unwrap();
+        assert!(applied.issues.is_empty(), "{name}: {:?}", applied.issues);
+        assert_eq!(applied.progress.translated, originals.len());
+        relocated += applied.relocated;
+        let out = Script::parse(applied.data).unwrap();
+        let new: Vec<String> = text::entries(&out).into_iter().map(|e| e.text).collect();
+        let expected: Vec<String> = originals.iter().map(|o| format!("{o}ｲ")).collect();
+        assert_eq!(new, expected, "{name}");
+        let again = text::export(&name, &out, "es", Some(&map));
+        for (a, m) in again.messages.iter().zip(&catalog.messages) {
+            assert_eq!(a.id, m.string);
+        }
+
+        // Fixed mode: the same size, every text cut by its last character.
+        let applied = t.apply(&name, &script, Some(&map), true).unwrap();
+        assert_eq!(applied.data.len(), script.data().len(), "{name}");
+        assert_eq!(applied.relocated, 0);
+        assert_eq!(applied.progress.cut, originals.len());
+    }
+    assert_eq!(texts, 63_227);
+    assert_eq!(relocated, 80);
+}

@@ -151,3 +151,20 @@ its instruction ends up (`Script::rebuild`). Unchanged, a script rebuilds
 byte for byte; with every text one byte longer, 80 of the 1 961 move. The
 listing of `vntools advhd disasm` is the same text as the Python tool's
 `wsc-strings --listing`.
+
+### Text 🔶
+
+63 227 texts: 41 629 messages, 21 175 speakers' names, 295 scene titles,
+128 choices. Every one is valid Shift-JIS; none is empty and none holds a
+control character. Messages carry the engine's `%` codes: every message
+ends in `%K%P`; a few have `%XS48`…`%XE`, `%FF`, `%LC`. Ruby is written
+`{base:reading}` (`{欧羅巴:ヨーロッパ}`), and 140 messages break lines with
+the two characters `\n` (rankings, a technique's name).
+
+`vntools advhd text` exports each script's texts as a PO file
+(`<script>:<n>`, `n` the text's number in the script, the `ID` of the
+Python tool's text files; D6) and writes translations back by rebuilding
+the script (D21): in Shift-JIS, through a character map if one is given,
+the jumps relocated, or in fixed mode every text kept at its size (padded
+with spaces or cut). Rebuilt from the same translation, `Rio.arc` is byte
+for byte the Python tool's `wsc-rebuild` output in both modes.
