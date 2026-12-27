@@ -84,7 +84,7 @@ when a step is done.
 - [x] Screens: save/load dialog and slot titles (`SummerRadish.sdll`), popup menu, settings pages, key selection; `EasySaveLoad`/`EasyConfig` unused
 - [x] Census of referenced vs present assets: all present but 93 voices of six scripts; 21 pictures, 17 sounds, 92 voices never named
 - [x] Fuzz targets: xml_script, ini_utf16, xml_save (5 min each clean); pack, lz and graphic shared with the older MainSystem
-- [ ] VNRevival backend
+- [x] VNRevival backend (`vnr-summer-radish`, complete in 1.3.0)
 
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
