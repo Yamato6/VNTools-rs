@@ -20,3 +20,10 @@ path = "fuzz_targets/lzss.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "xtx"
+path = "fuzz_targets/xtx.rs"
+test = false
+doc = false
+bench = false

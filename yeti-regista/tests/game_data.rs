@@ -10,7 +10,8 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
 
 use criware::Cpk;
-use yeti_regista::{is_xtx, lzss, pak, unpack_member};
+use yeti_regista::xtx::{self, Format, Header};
+use yeti_regista::{is_xtx, leaves, lzss, pak, unpack_member};
 
 fn data_file(name: &str) -> Option<PathBuf> {
     let dir = std::env::var_os("YETI_GAME_DIR")?;
@@ -103,6 +104,53 @@ fn every_member_unpacks() {
         assert_eq!((compressed, lzss_count), (crilayla, lzss_members), "{name}");
         println!("{name}: {textures} paks or textures");
     }
+}
+
+/// Every texture of the texture packs decodes (the Python VNTools gives
+/// the same pixels: checked with `vntools yeti images` on the whole game).
+#[test]
+fn every_texture_decodes() {
+    // (pack, textures, other leaves)
+    let expected = [
+        ("bg.cpk", 8860, 0),
+        ("bgs.cpk", 3437, 0),
+        ("sys.cpk", 529, 50),
+    ];
+    let mut formats = BTreeMap::new();
+    for (name, textures, others) in expected {
+        let Some(path) = data_file(name) else { return };
+        let mut cpk = Cpk::open(&path).unwrap();
+        let (mut found, mut rest) = (0, 0);
+        for entry in cpk.entries().to_vec() {
+            let (data, _) = unpack_member(cpk.read(&entry).unwrap(), entry.compressed());
+            for (leaf, blob) in leaves(&data, &entry.path).unwrap() {
+                if !is_xtx(blob) {
+                    rest += 1;
+                    continue;
+                }
+                let header = Header::read(blob).unwrap();
+                let picture = xtx::decode(blob).unwrap_or_else(|e| panic!("{name} {leaf}: {e}"));
+                assert_eq!(
+                    (picture.width, picture.height),
+                    (header.width, header.height)
+                );
+                *formats.entry(format!("{:?}", header.format)).or_insert(0) += 1;
+                found += 1;
+            }
+        }
+        assert_eq!((found, rest), (textures, others), "{name}");
+    }
+    let formats: Vec<_> = formats.iter().map(|(f, n)| (f.as_str(), *n)).collect();
+    assert_eq!(
+        formats,
+        [("Argb4444", 1), ("Argb8888", 8420), ("Dxt5", 4405)]
+    );
+    let Some(path) = data_file("font48.xtx") else {
+        return;
+    };
+    let font = std::fs::read(path).unwrap();
+    assert_eq!(Header::read(&font).unwrap().format, Format::Argb4444);
+    xtx::decode(&font).unwrap();
 }
 
 #[test]

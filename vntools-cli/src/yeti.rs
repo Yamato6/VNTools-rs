@@ -11,6 +11,8 @@ use yeti_regista::{lzss, unpack_member};
 
 use crate::safe_member_path;
 
+mod images;
+
 #[derive(Subcommand)]
 pub enum Command {
     /// List the members of a .cpk pack with their sizes.
@@ -29,6 +31,72 @@ pub enum Command {
         /// Only these IDs: a list of numbers and ranges, e.g. `0-40,100`.
         #[arg(long, value_parser = parse_ids)]
         ids: Option<BTreeSet<u64>>,
+        /// Write the XTX textures as PNG, named as `images` names them
+        /// (<id>.png, <id>_<entry>.png…), and the rest of their paks as
+        /// <id>_<entry>.bin.
+        #[arg(long)]
+        png: bool,
+    },
+    /// Extract the textures of a .cpk pack, or of every texture pack of
+    /// the game's data folder, as PNG in <output>/<pack>/ (<id>.png,
+    /// <id>_<entry>.png…; other pak entries as .bin). Writes _images.json
+    /// for `images-pack`.
+    Images {
+        /// The game's data folder or one .cpk pack.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Skip the members already done (listed in <pack>/_progreso.txt)
+        /// and the PNG already written.
+        #[arg(long)]
+        resume: bool,
+        /// Only these IDs, added to an earlier extraction.
+        #[arg(long, value_parser = parse_ids)]
+        ids: Option<BTreeSet<u64>>,
+        /// Members converted at the same time (default: half the cores).
+        #[arg(long)]
+        workers: Option<usize>,
+        /// PNG compression, 0-9; the pixels are the same at every level.
+        #[arg(long, default_value_t = images::DEFAULT_PNG_LEVEL, value_parser = clap::value_parser!(u8).range(0..=9))]
+        png_level: u8,
+    },
+    /// Convert the textures of <id>.bin files written by `extract` (one
+    /// file or a folder) to PNG, named as `images` names them.
+    BinPng {
+        /// A .bin file or a folder of them.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Convert a loose XTX texture (font48.xtx) to PNG.
+    Xtx {
+        /// The .xtx file.
+        texture: PathBuf,
+        /// The PNG to write.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Write each channel as a grey picture (<name>_a/_r/_g/_b.png):
+        /// font48.xtx keeps a glyph sheet in each.
+        #[arg(long)]
+        split: bool,
+    },
+    /// Extract the sound of bgm, se and vo.cpk (or of one pack) as
+    /// <output>/<pack>/<id>.hca, and as .wav when vgmstream-cli is on the
+    /// PATH or next to vntools.
+    Audio {
+        /// The game's data folder or one .cpk pack.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Do not convert to WAV.
+        #[arg(long)]
+        no_wav: bool,
+        /// Conversions at the same time (default: half the cores).
+        #[arg(long)]
+        workers: Option<usize>,
     },
     /// Write a copy of a .cpk pack with the <id>.bin (as `extract` wrote
     /// them) or <id>.hca files of a folder that differ from the original.
@@ -49,7 +117,43 @@ pub enum Command {
 pub fn run(command: Command) -> Result<(), String> {
     match command {
         Command::List { pack } => list(&pack),
-        Command::Extract { pack, output, ids } => extract(&pack, &output, ids.as_ref()),
+        Command::Extract {
+            pack,
+            output,
+            ids,
+            png,
+        } => extract(&pack, &output, ids.as_ref(), png),
+        Command::Images {
+            source,
+            output,
+            resume,
+            ids,
+            workers,
+            png_level,
+        } => images::images(
+            &source,
+            &output,
+            &images::ImagesOptions {
+                resume,
+                workers,
+                png_level,
+                ids,
+            },
+        ),
+        Command::BinPng { source, output } => {
+            images::bin_png(&source, &output, images::DEFAULT_PNG_LEVEL)
+        }
+        Command::Xtx {
+            texture,
+            output,
+            split,
+        } => images::xtx_to_png(&texture, &output, split),
+        Command::Audio {
+            source,
+            output,
+            no_wav,
+            workers,
+        } => images::audio(&source, &output, !no_wav, workers),
         Command::Pack {
             original,
             folder,
@@ -106,7 +210,12 @@ pub(crate) fn parse_ids(text: &str) -> Result<BTreeSet<u64>, String> {
     Ok(ids)
 }
 
-fn extract(path: &Path, output: &Path, ids: Option<&BTreeSet<u64>>) -> Result<(), String> {
+fn extract(
+    path: &Path,
+    output: &Path,
+    ids: Option<&BTreeSet<u64>>,
+    png: bool,
+) -> Result<(), String> {
     let mut cpk = open(path)?;
     let entries = cpk.entries().to_vec();
     let mut count = 0;
@@ -124,12 +233,20 @@ fn extract(path: &Path, output: &Path, ids: Option<&BTreeSet<u64>>) -> Result<()
         let (data, _) = unpack_member(stored, entry.compressed());
         let folder = dirs.iter().fold(output.to_path_buf(), |p, d| p.join(d));
         fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        if png && let Some(id) = entry.id {
+            let written = images::extract_member_png(&data, id, &folder, images::DEFAULT_PNG_LEVEL)
+                .map_err(|e| format!("{}: {e}", entry.path))?;
+            if let Some(written) = written {
+                count += written;
+                continue;
+            }
+        }
         let target = folder.join(file);
         fs::write(&target, data).map_err(|e| format!("{}: {e}", target.display()))?;
         count += 1;
     }
     println!(
-        "extracted {count} of {} members to {}",
+        "extracted {count} files from {} members to {}",
         entries.len(),
         output.display()
     );

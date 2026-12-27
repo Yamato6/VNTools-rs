@@ -132,6 +132,52 @@ pub(crate) fn write_catalogs(
     Ok(())
 }
 
+/// Half the processor cores: leaves the rest of the machine free.
+pub(crate) fn default_workers() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1))
+}
+
+/// Writes a file through `<path>.tmp`, so an interrupted run never leaves
+/// half a file under the real name.
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    let result = fs::write(&temporary, data)
+        .and_then(|()| fs::rename(&temporary, path))
+        .map_err(|e| format!("{}: {e}", path.display()));
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+/// Encodes 8-bit grey (1 channel), RGB (3) or RGBA (4) pixels as a PNG at
+/// zlib `level` (0-9).
+pub(crate) fn encode_png(
+    width: u32,
+    height: u32,
+    channels: usize,
+    pixels: &[u8],
+    level: u8,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(match channels {
+        1 => png::ColorType::Grayscale,
+        3 => png::ColorType::Rgb,
+        _ => png::ColorType::Rgba,
+    });
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_deflate_compression(png::DeflateCompression::Level(level));
+    let mut writer = encoder.write_header().expect("in-memory PNG header");
+    writer
+        .write_image_data(pixels)
+        .expect("pixels match the header");
+    writer.finish().expect("in-memory PNG");
+    out
+}
+
 /// JSON with one-space indents, as Python's `json.dumps(indent=1)`.
 pub(crate) fn to_json(value: &serde_json::Value) -> String {
     // serde_json indents by two spaces; strings never hold a raw line break,

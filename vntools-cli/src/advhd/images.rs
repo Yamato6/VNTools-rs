@@ -20,7 +20,7 @@ use willplus_advhd::wipf::{self, Pixels, indices_from_grey, planes_from_rgb};
 use willplus_advhd::{Arc, Entry, Frame, Wipf};
 
 use crate::sha1::hex_digest;
-use crate::{safe_file_name, to_json};
+use crate::{default_workers, encode_png, safe_file_name, to_json, write_atomic};
 
 /// Names finished by `images`, one per line, for `--resume`.
 const PROGRESS_FILE: &str = "_progreso.txt";
@@ -39,11 +39,6 @@ pub struct ImagesOptions {
     pub compose: bool,
     pub workers: Option<usize>,
     pub png_level: u8,
-}
-
-/// Half the processor cores: leaves the rest of the machine free.
-pub fn default_workers() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1))
 }
 
 fn stem(path: &Path) -> String {
@@ -76,21 +71,6 @@ fn find_arcs(src: &Path, audio: bool) -> Result<Vec<PathBuf>, String> {
     }
     arcs.sort();
     Ok(arcs)
-}
-
-/// Writes a file through `<path>.tmp`, so an interrupted run never leaves
-/// half a file under the real name.
-fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = PathBuf::from(temporary);
-    let result = fs::write(&temporary, data)
-        .and_then(|()| fs::rename(&temporary, path))
-        .map_err(|e| format!("{}: {e}", path.display()));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
 }
 
 /// `NAME<suffix>.png`, or `NAME<suffix>_000.png`… for several frames.
@@ -187,24 +167,6 @@ fn decode_png(data: &[u8]) -> Result<Image, String> {
 fn read_png(path: &Path) -> Result<Image, String> {
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     decode_png(&data).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn encode_png(width: u32, height: u32, channels: usize, pixels: &[u8], level: u8) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, width, height);
-    encoder.set_color(match channels {
-        1 => png::ColorType::Grayscale,
-        3 => png::ColorType::Rgb,
-        _ => png::ColorType::Rgba,
-    });
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_deflate_compression(png::DeflateCompression::Level(level));
-    let mut writer = encoder.write_header().expect("in-memory PNG header");
-    writer
-        .write_image_data(pixels)
-        .expect("pixels match the header");
-    writer.finish().expect("in-memory PNG");
-    out
 }
 
 /// RGB plus an alpha channel.

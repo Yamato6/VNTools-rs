@@ -2,7 +2,7 @@
 
 Reader and writer for the data of the **Yeti/Regista engine**, used by
 **CROSS†CHANNEL -Final Complete-** (PC, 2014, a port of the Xbox 360
-release): its LZSS and pak containers. The `.cpk` packs that hold them
+release): its LZSS, pak containers and XTX textures. The `.cpk` packs that hold them
 are read by [`criware`](../criware/). Ported from the Yeti Tools of the
 Python [VNTools](https://github.com/Yamato6/VNTools).
 
@@ -10,8 +10,10 @@ Python [VNTools](https://github.com/Yamato6/VNTools).
 |---|---|
 | `.cpk` packs (pictures, interface, music, sound effects, voices) | ✅ through `criware`: list, extract (CRILAYLA and LZSS undone), repack edited members; the six packs rebuild byte for byte; same files and packs as the Python tool |
 | Yeti LZSS (`sys.cpk`, `sn.bin`) | ✅ decompress and compress; same compressed bytes as the Python tool |
-| Pak containers | 🔶 detected; pictures inside them come next |
-| XTX textures, `sn.bin` scripts, text | not yet |
+| Pak containers | 🔶 walked, nested paks included |
+| XTX textures (ARGB8888, ARGB4444, DXT5, Xbox 360 tiling) | 🔶 to PNG; every texture of the game gives the same pixels as the Python tool; repacking edited pictures comes next |
+| HCA sound (`bgm`, `se`, `vo`) | ✅ extracted as is, as WAV through vgmstream-cli when it is at hand |
+| `sn.bin` scripts, text | not yet |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -24,13 +26,15 @@ count and is rebuilt and compared with the original byte for byte; every
 member reads (3.5 GB), with the expected CRILAYLA and LZSS members, every
 picture member is a pak or texture and every sound member HCA, and every
 LZSS member compresses and decompresses back to itself; `sn.bin`
-decompresses to a pak of 353 entries and round trips.
+decompresses to a pak of 353 entries and round trips; every texture of
+`bg`, `bgs` and `sys.cpk` and `font48.xtx` decodes, with the expected
+counts of textures, other leaves and formats.
 
 ```sh
 YETI_GAME_DIR="<game>" cargo test --release -p yeti-regista --test game_data
 ```
 
-`fuzz/` has an `lzss` target for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+`fuzz/` has `lzss` and `xtx` (pak walk and texture decoding) targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain); see [`criware`](../criware/) for the pack
 targets and the AddressSanitizer DLL on Windows.
 
@@ -41,9 +45,26 @@ vntools yeti list    "<game>/data/sys.cpk"
 vntools yeti extract "<game>/data/sys.cpk" --output extracted/sys
 vntools yeti extract "<game>/data/bg.cpk"  --output extracted/bg --ids 0-40,100
 vntools yeti pack    "<game>/data/sys.cpk" extracted/sys --output sys.cpk
+vntools yeti images  "<game>/data" --output png
+vntools yeti extract "<game>/data/sys.cpk" --output extracted/sys --png
+vntools yeti bin-png extracted/sys --output png/sys
+vntools yeti xtx     "<game>/data/font48.xtx" --output font48.png --split
+vntools yeti audio   "<game>/data" --output audio
 ```
 
 `extract` writes each member decompressed as `<id>.bin` (the packs have
 no names). `pack` takes the original pack and a folder of `<id>.bin` or
 `<id>.hca` files and replaces the members that differ, compressing again
 with LZSS those that had it.
+
+`images` writes every texture of `bg`, `bgs` and `sys.cpk` (or of one
+pack) as PNG in `<output>/<pack>/`, named after the member and its pak
+entries (`00012_003.png`; other leaves as `.bin`), with several members
+at a time (`--workers`), `--resume` after an interruption and `--ids` to
+add some members to an earlier run. `_images.json` records whether each
+member was LZSS and the SHA-1 of each PNG, as the Python tool writes it.
+`extract --png` writes members holding textures as their leaves instead,
+and `bin-png` converts `.bin` files already extracted. `xtx --split`
+writes each channel of `font48.xtx` (a glyph sheet in each) as a grey
+picture. `audio` copies the HCA files and converts them to WAV when
+vgmstream-cli is on the PATH or next to `vntools` (`--no-wav` to skip).

@@ -7,12 +7,27 @@
 
 pub mod lzss;
 pub mod pak;
+pub mod xtx;
 
 use criware::is_hca;
 
 /// Whether `data` is an XTX texture (`xtx\0`).
 pub fn is_xtx(data: &[u8]) -> bool {
-    data.starts_with(b"xtx\0")
+    data.starts_with(xtx::MAGIC)
+}
+
+/// The leaves of a member named `name` (its ID, `00012`): those of its
+/// pak (`00012_003`, `00012_003_001`…, see [`pak::walk`]) or the member
+/// itself.
+pub fn leaves<'a>(
+    data: &'a [u8],
+    name: &str,
+) -> Result<Vec<(String, &'a [u8])>, pak::TooManyMembers> {
+    if pak::is_pak(data) {
+        pak::walk(data, &format!("{name}_"))
+    } else {
+        Ok(vec![(name.to_owned(), data)])
+    }
 }
 
 /// A `.cpk` member as the game uses it, from its bytes after CRILAYLA

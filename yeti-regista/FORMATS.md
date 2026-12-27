@@ -63,3 +63,75 @@ u32 0. The first offset is the table's size, so the entry count is
 a pak when its size is a non-zero multiple of 16 inside the data and every
 non-empty entry lies after the table and inside the data. Entries may be
 paks themselves.
+
+Walking a pak gives its leaves in table order, named by the entry's index
+with three digits and `_` between the levels: member 12 → `00012_003`,
+`00012_003_001`. Empty entries are skipped; an entry is walked into when
+it is a pak and not an XTX texture. A member that is not a pak is one
+leaf named by its ID (`00012`). In the shipped packs the paks of `bg.cpk`
+give 8 860 textures, those of `bgs.cpk` 3 437, those of `sys.cpk` 529
+textures and 50 other leaves. Entries may overlap, so the walk stops
+after 65 536 members (leaves and nested paks) instead of naming the same
+bytes an exponential number of times.
+
+## XTX textures 🔶
+
+The Xbox 360 textures, kept as they were. Header of 0x20 bytes:
+
+| Offset | Size | Field |
+|--------|------|-------|
+| 0x00 | 4 | `xtx\0` |
+| 0x04 | 1 | format: 0 ARGB8888, 1 ARGB4444, 2 DXT5 |
+| 0x05 | 3 | padding |
+| 0x08 | 4 | aligned width, big-endian |
+| 0x0C | 4 | aligned height, big-endian |
+| 0x10 | 4 | width, big-endian |
+| 0x14 | 4 | height, big-endian |
+| 0x18 | 8 | zero |
+
+The pixels follow at 0x20 at the aligned size (a multiple of 32 in the
+game), in the Xbox 360's tiled order; the picture is the top-left
+width×height of it. Bytes after the pixels, if any, are kept.
+
+| Format | Unit | Pixels | Count in the packs |
+|--------|------|--------|--------------------|
+| 0 ARGB8888 | 4 bytes | a big-endian word `A<<24 \| R<<16 \| G<<8 \| B` | 8 420 (`bg`, `bgs`, part of `sys`) |
+| 1 ARGB4444 | 2 bytes | a big-endian half-word `A<<12 \| R<<8 \| G<<4 \| B`, each nibble ×17 | 1 in `sys`, and `font48.xtx` |
+| 2 DXT5 | 16 bytes, 4×4 pixels | a BC3 block with its bytes swapped in pairs (big-endian half-words) | 4 405 (most of `sys`) |
+
+**Untiling.** Unit `i` of a surface `W` units wide (pixels, or blocks
+for DXT5) of `P` bytes each lands at the `(x, y)` that the Xbox 360 SDK's
+XGAddress2DTiledX/Y give:
+
+```text
+AW = (W + 31) & ~31
+lb = (P >> 2) + ((P >> 1) >> (P >> 2))         log2 of P for 2, 4 and 16
+ob = i << lb
+ot = ((ob & ~4095) >> 3) + ((ob & 1792) >> 2) + (ob & 63)
+om = ot >> (7 + lb)
+
+mx = (om % (AW >> 5)) << 2
+tx = (((ot >> (5 + lb)) & 2) + (ob >> 6)) & 3
+x  = ((mx + tx) << 3) + (((((ot >> 1) & ~15) + (ot & 15)) & ((P << 3) - 1)) >> lb)
+
+my = (om / (AW >> 5)) << 2
+ty = ((ot >> (6 + lb)) & 1) + ((ob & 2048) >> 10)
+y  = ((my + ty) << 3)
+   + ((((ot & (((P << 6) - 1) & ~31)) + ((ot & 15) << 1)) >> (3 + lb)) & ~1)
+   + ((ot & 16) >> 4)
+```
+
+Units landing outside the surface are dropped and places no unit
+reaches stay zero (for DXT5 the surface is `AW/4` blocks wide, which is
+not always a multiple of 32).
+
+**BC3 decoding.** The pixels match Pillow's `bcn` decoder, which the
+Python tool uses: colours from RGB565 with the top bits repeated
+(`r | r >> 5`, `g | g >> 6`), the two middle colours `(2·c0 + c1) / 3`
+and `(c0 + 2·c1) / 3` with truncating division, always in 4-colour mode
+(the alpha is apart); alpha with 6 middle levels `((7−k)·a0 + k·a1) / 7`
+when `a0 > a1`, else 4 middle levels `/ 5` and then 0 and 255.
+
+The decoder refuses textures with pixels missing, a DXT5 size not a
+multiple of 4, or a real size of zero or larger than the aligned one
+(none in the game; Pillow would pad with zeros there).
