@@ -27,7 +27,7 @@ Everything is under `data\`.
 | `bgm.cpk`, `se.cpk`, `vo.cpk` | music, sound effects and voices: 27, 241 and 15 050 HCA files |
 | `sn.bin` | the scripts: Yeti LZSS, a pak of 353 entries |
 | `font48.xtx` | the font texture (ARGB4444, 1536×3072) |
-| `movie\CCOP.wmv`, `CCOP_B.wmv`, `ED.wmv` | opening and ending movies, Windows Media |
+| `movie\CCOP.wmv`, `CCOP_B.wmv`, `ED.wmv` | opening and ending movies: plain Windows Media files outside the packs, played by any player; not handled here (nor by the Python tool) |
 
 ## Yeti LZSS 🔶
 

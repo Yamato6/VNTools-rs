@@ -28,6 +28,8 @@ const PACKET_HEADER: usize = 16;
 /// Members whose stored and real sizes are both under this go in `DataL`.
 const SMALL_LIMIT: u64 = 0x10000;
 const COPY_CHUNK: u64 = 1 << 20;
+/// The largest `Align` a u16 column holds.
+const MAX_ALIGN: u64 = 0xFFFF;
 
 #[derive(Debug, Error)]
 pub enum CpkError {
@@ -53,6 +55,8 @@ pub enum CpkError {
     HeaderTooLarge,
     #[error("no member has ID {0}")]
     UnknownId(u64),
+    #[error("alignment {0:#x} is larger than a CRIWARE pack can hold")]
+    BadAlign(u64),
 }
 
 /// One member of a pack.
@@ -73,6 +77,9 @@ impl Entry {
         self.extract_size != self.size
     }
 }
+
+/// (entry, stored size, real size) of a member being written.
+type Sizes = (Entry, u64, u64);
 
 pub struct Cpk<R> {
     reader: R,
@@ -142,6 +149,11 @@ impl<R: Read + Seek> Cpk<R> {
             .get_u64(0, "Align")
             .filter(|&a| a != 0)
             .unwrap_or(0x800);
+        // `Align` is a u16 column (2048 in every pack seen); a larger value
+        // would pad each member with gigabytes of zeros on rewrite.
+        if align > MAX_ALIGN {
+            return Err(CpkError::BadAlign(align));
+        }
         let content_offset = header.get_u64(0, "ContentOffset").unwrap_or(0);
         let mut cpk = Cpk {
             reader,
@@ -321,8 +333,7 @@ impl<R: Read + Seek> Cpk<R> {
             lists.push(table);
         }
 
-        // (entry, stored size, real size) of every member.
-        let sizes: Vec<(Entry, u64, u64)> = self
+        let sizes: Vec<Sizes> = self
             .entries
             .iter()
             .map(|e| match e.id.and_then(|id| replace.get(&id)) {
@@ -354,16 +365,22 @@ impl<R: Read + Seek> Cpk<R> {
         let after_itoc = itoc_at + itoc_packet.len() as u64;
         let content_at = after_itoc + pad(after_itoc, align);
         let mut header = self.header.clone();
-        let sum = |f: &dyn Fn(&(Entry, u64, u64)) -> u64| sizes.iter().map(f).sum::<u64>();
+        // Real sizes come straight from the ITOC, so their sum may overflow.
+        let sum = |f: &dyn Fn(&Sizes) -> Option<u64>| {
+            sizes
+                .iter()
+                .try_fold(0u64, |total, s| total.checked_add(f(s)?))
+                .ok_or(CpkError::Overflow)
+        };
         header.set(0, "ItocSize", Value::Int(itoc_packet.len() as u64));
         header.set(0, "ContentOffset", Value::Int(content_at));
         header.set(
             0,
             "ContentSize",
-            Value::Int(sum(&|s| s.1 + pad(s.1, align))),
+            Value::Int(sum(&|s| s.1.checked_add(pad(s.1, align)))?),
         );
-        header.set(0, "EnabledDataSize", Value::Int(sum(&|s| s.1)));
-        header.set(0, "EnabledPackedSize", Value::Int(sum(&|s| s.2)));
+        header.set(0, "EnabledDataSize", Value::Int(sum(&|s| Some(s.1))?));
+        header.set(0, "EnabledPackedSize", Value::Int(sum(&|s| Some(s.2))?));
         header.set(0, "Files", Value::Int(sizes.len() as u64));
         let header_packet = packet(b"CPK ", &header.to_bytes()?);
 
@@ -591,5 +608,20 @@ mod tests {
             }
         }
         assert!(Cpk::new(Cursor::new(b"not a pack".to_vec())).is_err());
+    }
+
+    #[test]
+    fn huge_alignment_is_an_error() {
+        let mut bytes = sample(&[b"first"]);
+        let mut header = Cpk::new(Cursor::new(bytes.clone())).unwrap().header;
+        let i = header.column("Align").unwrap();
+        header.columns[i].flags = STORAGE_PER_ROW | 6;
+        header.set(0, "Align", Value::Int(0x8000_0000));
+        let p = packet(b"CPK ", &header.to_bytes().unwrap());
+        bytes[..p.len()].copy_from_slice(&p);
+        assert!(matches!(
+            Cpk::new(Cursor::new(bytes)),
+            Err(CpkError::BadAlign(0x8000_0000))
+        ));
     }
 }

@@ -80,7 +80,9 @@ are blobs holding `CpkItocL` and `CpkItocH` tables of `ID`, `FileSize`,
 `ExtractSize`: `DataL` for members whose stored and real sizes are both
 under 0x10000 (u16 sizes), `DataH` for the rest (u32 sizes). Members are
 laid out in ID order from `ContentOffset`, each starting on a multiple of
-`Align`. The string `(c)CRI` ends the area before the ITOC.
+`Align`. The string `(c)CRI` ends the area before the ITOC. `Align` is a
+u16 column; a pack giving a larger value is refused (the Python tool takes
+any value, which lets a damaged header ask for gigabytes of padding).
 
 A member whose `ExtractSize` differs from `FileSize` is CRILAYLA. The
 header's `EnabledDataSize` is the sum of the stored sizes and

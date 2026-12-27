@@ -10,10 +10,11 @@ Python [VNTools](https://github.com/Yamato6/VNTools).
 |---|---|
 | `.cpk` packs (pictures, interface, music, sound effects, voices) | ✅ through `criware`: list, extract (CRILAYLA and LZSS undone), repack edited members; the six packs rebuild byte for byte; same files and packs as the Python tool |
 | Yeti LZSS (`sys.cpk`, `sn.bin`) | ✅ decompress and compress; same compressed bytes as the Python tool |
-| Pak containers | 🔶 walked, nested paks included |
-| XTX textures (ARGB8888, ARGB4444, DXT5, Xbox 360 tiling) | 🔶 to PNG and back; every texture of the game gives the same pixels as the Python tool, and edited pictures are written in their own format (DXT5 the same bytes as the Python tool) |
+| Pak containers | ✅ walked, nested paks included, and rebuilt with leaves replaced; every pak of the game rebuilds to its bytes |
+| XTX textures (ARGB8888, ARGB4444, DXT5, Xbox 360 tiling) | ✅ to PNG and back; every texture of the game gives the same pixels as the Python tool, and edited pictures are written in their own format (DXT5 the same bytes as the Python tool) |
 | HCA sound (`bgm`, `se`, `vo`) | ✅ extracted as is, as WAV through vgmstream-cli when it is at hand |
-| `sn.bin` scripts | 🔶 parsed, disassembled (the same listing as the Python tool) and rebuilt with jumps and the headers' entry points moved |
+| `sn.bin` scripts | ✅ parsed, disassembled (the same listing as the Python tool) and rebuilt with jumps and the headers' entry points moved |
+| Movies (`movie\*.wmv`) | — plain Windows Media files outside the packs; not handled |
 | Script text for translation | ✅ PO export, check, apply (relocating, or fixed size; script 000 always fixed), character map, import of the Python tool's `.txt` files; applied `sn.bin` byte for byte the Python tool's, apart from the headers' entry points (D26) |
 
 Format details: [FORMATS.md](FORMATS.md).
@@ -47,7 +48,7 @@ The ignored test `reloc_matches_the_reference` compares that grown
 appended), decompressed.
 
 `fuzz/` has `lzss`, `xtx` (pak walk and rebuild, texture decoding
-and encoding) `script` (parse, listing, rebuild) and `text` (export, translate, apply
+and encoding), `script` (parse, listing, rebuild) and `text` (export, translate, apply
 in both modes) targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain); see [`criware`](../criware/) for the pack
 targets and the AddressSanitizer DLL on Windows.

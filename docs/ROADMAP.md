@@ -120,7 +120,8 @@ when a step is done.
 - [x] Repack edited pictures in their original texture format (DXT5 byte-equal to the Python tool)
 - [x] `sn.bin` scripts: parse, disassemble (listing equal to the Python tool's), rebuild with relocated jumps and header entry points
 - [x] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files; applied `sn.bin` matches the Python tool's
-- [ ] Fuzz targets, crate READMEs and FORMATS.md, parity with the Python tool's commands
+- [x] Parity with the Python tool's commands (the `movie\*.wmv` files are plain Windows Media, left out as the Python tool does)
+- [x] Fuzz targets, crate READMEs and FORMATS.md
 - [ ] See a translated scene in the running game
 
 ### Movies
@@ -130,6 +131,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP and AdvHD engines done
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP, AdvHD and Yeti engines done
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
