@@ -235,6 +235,32 @@ pub(crate) fn encode_png(
     out
 }
 
+/// A PNG as RGBA, 8 bits per channel, as Pillow's `convert('RGBA')` gives
+/// it: grey spread to RGB, a missing alpha opaque, `tRNS` applied. Returns
+/// the width, the height and the pixels.
+pub(crate) fn decode_png_rgba(png: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut pixels = vec![0; reader.output_buffer_size().ok_or("PNG too large")?];
+    let info = reader.next_frame(&mut pixels).map_err(|e| e.to_string())?;
+    pixels.truncate(info.buffer_size());
+    let channels = info.color_type.samples();
+    let pixels = match channels {
+        4 => pixels,
+        _ => pixels
+            .chunks_exact(channels)
+            .flat_map(|p| match p {
+                [g] => [*g, *g, *g, 255],
+                [g, a] => [*g, *g, *g, *a],
+                [r, g, b] => [*r, *g, *b, 255],
+                _ => unreachable!("PNG samples are 1 to 4"),
+            })
+            .collect(),
+    };
+    Ok((info.width, info.height, pixels))
+}
+
 /// JSON with one-space indents, as Python's `json.dumps(indent=1)`.
 pub(crate) fn to_json(value: &serde_json::Value) -> String {
     // serde_json indents by two spaces; strings never hold a raw line break,

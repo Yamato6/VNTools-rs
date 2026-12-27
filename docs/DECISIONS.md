@@ -150,7 +150,14 @@ in those words only (checked with every text one byte longer).
 
 **D27. Members that repeat a name are numbered on disk.** NeXAS packs may
 hold several members with one name, some with different contents. The first
-keeps its name and the rest get `~2`, `~3`… before the extension, and
+keeps its name and the rest get `#2`, `#3`… before the extension, and
 packing takes the original pack (`--like`) to put each back in its place.
+Not `~2`: on Windows `Thumbs~2.db` may be the short (8.3) name of
+`Thumbs~11.db`, and copying the folder then overwrites one with the other.
 The Python tool keeps only the last and cannot rewrite such packs, so its
 folders differ from these where names repeat.
+
+**D28. The JPEG of `.nmv` frames are written as they are.** The Python tool
+joins colour and transparency into a PNG; here each frame gives two `.jpg`,
+with nothing lost and no JPEG decoder to depend on. No game at hand has
+`.nmv` files. Take a decoder when one needs it.

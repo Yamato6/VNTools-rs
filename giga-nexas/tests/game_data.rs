@@ -8,7 +8,10 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
 
+use giga_nexas::dat::Table;
+use giga_nexas::fil::Mask;
 use giga_nexas::pac::unique_paths;
+use giga_nexas::spm::Spm;
 use giga_nexas::{Compression, Member, Pac, PacWriter, lzss};
 
 fn game_file(name: &str) -> Option<PathBuf> {
@@ -114,5 +117,69 @@ fn the_lzss_encoder_is_the_games() {
         let encoded = lzss::encode(&pac.read(&entry).unwrap());
         assert!(stored.starts_with(&encoded), "{}", entry.name);
         assert!(stored.len() - encoded.len() <= 16, "{}", entry.name);
+    }
+}
+
+/// The members of a pack with one extension: name and contents.
+fn members(pack: &str, extension: &str) -> Vec<(String, Vec<u8>)> {
+    let Some(path) = game_file(pack) else {
+        return Vec::new();
+    };
+    let mut pac = Pac::open(path).unwrap();
+    let entries = pac.entries().to_vec();
+    entries
+        .iter()
+        .filter(|e| e.extension() == extension)
+        .map(|e| (e.name.clone(), pac.read(e).unwrap()))
+        .collect()
+}
+
+/// `groups` is how many times each sprite repeats its animations.
+fn check_sprites(pack: &str, sprites: usize, groups: usize) {
+    if game_file(pack).is_none() {
+        return;
+    }
+    let files = members(pack, "spm");
+    assert_eq!(files.len(), sprites);
+    for (name, data) in files {
+        let spm = Spm::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(spm.rest.is_empty(), "{name}");
+        assert_eq!(spm.groups.len(), groups, "{name}");
+        assert!(spm.groups.iter().all(|g| *g == spm.groups[0]), "{name}");
+        assert!(spm.groups[0].kind == 1, "{name}");
+        for pattern in &spm.patterns {
+            assert_eq!(pattern.unknown, [0; 3], "{name}");
+        }
+    }
+}
+
+#[test]
+fn system_sprites_are_read_to_the_end() {
+    check_sprites("System.pac", 126, 2);
+}
+
+#[test]
+fn stand_sprites_are_read_to_the_end() {
+    check_sprites("Stand.pac", 6507, 1);
+}
+
+#[test]
+fn masks_and_tables_round_trip() {
+    if game_file("System.pac").is_none() {
+        return;
+    }
+    let masks = members("System.pac", "fil");
+    assert_eq!(masks.len(), 19);
+    for (name, data) in masks {
+        assert_eq!(Mask::parse(&data).unwrap().to_bytes(), data, "{name}");
+    }
+    let tables = members("Config.pac", "dat");
+    assert_eq!(tables.len(), 19);
+    for (name, data) in tables {
+        match Table::parse(&data) {
+            Ok(table) => assert_eq!(table.to_bytes(), data, "{name}"),
+            // A leftover that is no table.
+            Err(_) => assert_eq!(name, "TDM45.dat"),
+        }
     }
 }

@@ -9,7 +9,11 @@ use clap::{Subcommand, ValueEnum};
 use giga_nexas::pac::{encode_name, unique_paths};
 use giga_nexas::{Compression, Entry, Member, Pac, PacWriter};
 
-use crate::{finish_temporary, is_inside, safe_member_path, write_temporary};
+use crate::{finish_temporary, is_inside, write_temporary};
+
+mod files;
+
+use files::Category;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -22,17 +26,58 @@ pub enum Command {
         filter: Option<String>,
     },
     /// Extract a .pac pack, or every pack of the game folder, to
-    /// <output>/<pack>/. Where a pack repeats a name, the first member
-    /// keeps it and the rest get a number (day10~2.png).
+    /// <output>/<pack>/, with the masks (.fil) as PNG. Where a pack repeats
+    /// a name, the first member keeps it and the rest get a number
+    /// (day10#2.png). `_files.json` lets `repack` find the edited files.
     Extract {
         /// The game folder or one .pac pack.
         source: PathBuf,
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only members whose name contains this text (any case).
+        /// Only members whose name contains this text (any case); they are
+        /// added to an earlier extraction.
         #[arg(short, long)]
         filter: Option<String>,
+        /// Only these kinds of file, separated by commas.
+        #[arg(long, value_enum, value_delimiter = ',')]
+        only: Vec<Category>,
+        /// Continue an extraction that was interrupted.
+        #[arg(long)]
+        resume: bool,
+        /// Keep the masks as .fil.
+        #[arg(long)]
+        raw: bool,
+        /// Leave out the files that are only to look at: sprites as JSON
+        /// (_spm), .dat tables as CSV (_csv), .nmv frames (_frames).
+        #[arg(long, conflicts_with = "sprites")]
+        no_extras: bool,
+        /// Put every sprite (.spm) together as PNG too, in _sprites.
+        #[arg(long)]
+        sprites: bool,
+        /// Threads to use (half the cores by default).
+        #[arg(long)]
+        workers: Option<usize>,
+    },
+    /// Write a copy of a .pac with the files edited since `extract`. The
+    /// other members are copied as they are.
+    Repack {
+        /// The pack the files came from.
+        original: PathBuf,
+        /// The folder `extract` wrote, or the one of the pack inside it.
+        folder: PathBuf,
+        /// The .pac pack to write. It may be the original, without --patch.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Write only the changed and added members, for a patch pack.
+        #[arg(long)]
+        patch: bool,
+        /// Add the files of the folder that are not in the pack.
+        #[arg(long)]
+        add_new: bool,
+        /// Allow pictures of another size than the original.
+        #[arg(long)]
+        allow_resize: bool,
     },
     /// Pack a folder and its subfolders into a .pac. Files starting with
     /// `_` are left out.
@@ -82,7 +127,42 @@ pub fn run(command: Command) -> Result<(), String> {
             source,
             output,
             filter,
-        } => extract(&source, &output, filter.as_deref()),
+            only,
+            resume,
+            raw,
+            no_extras,
+            sprites,
+            workers,
+        } => files::extract(
+            &source,
+            &output,
+            &files::ExtractOptions {
+                filter,
+                only,
+                resume,
+                convert: !raw,
+                extras: !no_extras,
+                sprites,
+                workers,
+            },
+        ),
+        Command::Repack {
+            original,
+            folder,
+            output,
+            patch,
+            add_new,
+            allow_resize,
+        } => files::repack(
+            &original,
+            &folder,
+            &output,
+            &files::RepackOptions {
+                patch,
+                add_new,
+                allow_resize,
+            },
+        ),
         Command::Pack {
             folder,
             output,
@@ -161,38 +241,6 @@ fn find_packs(source: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(packs)
 }
 
-fn extract(source: &Path, output: &Path, filter: Option<&str>) -> Result<(), String> {
-    for path in find_packs(source)? {
-        let mut pac = open(&path)?;
-        let entries = pac.entries().to_vec();
-        let folder = output.join(path.file_stem().unwrap_or_default());
-        let mut count = 0;
-        for (entry, file) in entries.iter().zip(unique_paths(&entries)) {
-            if !matches(entry, filter) {
-                continue;
-            }
-            let Some((dirs, file)) = safe_member_path(&file) else {
-                eprintln!("warning: skipped {file:?}: not a safe file name");
-                continue;
-            };
-            let data = pac
-                .read(entry)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            let folder = dirs.iter().fold(folder.clone(), |p, d| p.join(d));
-            fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-            let target = folder.join(file);
-            fs::write(&target, data).map_err(|e| format!("{}: {e}", target.display()))?;
-            count += 1;
-        }
-        println!(
-            "extracted {count} of {} members to {}",
-            entries.len(),
-            folder.display()
-        );
-    }
-    Ok(())
-}
-
 /// The files of a folder and its subfolders, by their path in it (with `/`).
 fn files_in(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let mut files = Vec::new();
@@ -223,6 +271,17 @@ fn is_packable(name: &str) -> bool {
     !name.split('/').any(|part| part.starts_with('_')) && !name.ends_with(".tmp")
 }
 
+/// `pack` takes files as they are, so a converted mask would go in as a PNG
+/// that the game does not look for.
+fn refuse_converted<'a>(mut names: impl Iterator<Item = &'a String>) -> Result<(), String> {
+    match names.find(|name| name.to_lowercase().ends_with(files::MASK_SUFFIX)) {
+        Some(name) => Err(format!(
+            "{name} is a converted mask: use `repack`, or `extract --raw` before `pack`"
+        )),
+        None => Ok(()),
+    }
+}
+
 fn read_file(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -242,6 +301,7 @@ fn pack(folder: &Path, output: &Path, compression: Compression) -> Result<(), St
     check_output(output, folder)?;
     let mut files = files_in(folder)?;
     files.retain(|(name, _)| is_packable(name));
+    refuse_converted(files.iter().map(|(name, _)| name))?;
     if files.is_empty() {
         return Err(format!("{}: no files to pack", folder.display()));
     }
@@ -287,6 +347,7 @@ fn pack_like(folder: &Path, original: &Path, output: &Path) -> Result<(), String
         .into_values()
         .filter(|(name, _)| is_packable(name))
         .collect();
+    refuse_converted(added.iter().map(|(name, _)| name))?;
     if members.is_empty() {
         return Err(format!(
             "{}: none of the members of {} are here",

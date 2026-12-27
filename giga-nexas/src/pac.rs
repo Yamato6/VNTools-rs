@@ -468,7 +468,9 @@ impl<W: Write> PacWriter<W> {
 
 /// A path for each member, with `/` between folders and no two alike, not
 /// even by case. Shipped packs repeat names, some with other contents: the
-/// first keeps its name and the rest get a number (`DAY10~2.png`).
+/// first keeps its name and the rest get a number (`DAY10#2.png`),
+/// not with `~`: Windows makes short names such as `THUMBS~1.DB`, and one of
+/// those may open another file.
 ///
 /// The paths only depend on the names and their order, so the files of an
 /// extraction can be told apart again from the original pack.
@@ -491,7 +493,7 @@ pub fn unique_paths(entries: &[Entry]) -> Vec<String> {
                 _ => name.len(),
             };
             loop {
-                let path = format!("{}~{number}{}", &name[..dot], &name[dot..]);
+                let path = format!("{}#{number}{}", &name[..dot], &name[dot..]);
                 if taken.insert(path.to_lowercase()) {
                     return path;
                 }
@@ -643,7 +645,7 @@ mod tests {
         let entries: Vec<Entry> = [
             "DAY.png",
             "day.PNG",
-            "day~2.png",
+            "day#2.png",
             "Day.png",
             "d.x\\a",
             "D.X\\A",
@@ -663,13 +665,13 @@ mod tests {
             unique_paths(&entries),
             [
                 "DAY.png",
-                "day~3.PNG",
-                "day~2.png",
-                "Day~4.png",
+                "day#3.PNG",
+                "day#2.png",
+                "Day#4.png",
                 "d.x/a",
-                "D.X/A~2",
+                "D.X/A#2",
                 ".db",
-                ".db~2",
+                ".db#2",
             ]
         );
     }

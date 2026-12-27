@@ -25,7 +25,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | [`favorite-fvp`](favorite-fvp/) | Favorite FVP engine | 星空のメモリア -Wish upon a Shooting Star- (2009, HD release) | `.bin` packs (read and write; ported from VNTools' FVP Tools), NVSG pictures (to PNG and back), `.hcb` script (listing, rebuild with relocation), text export for translation (PO) and rebuild with it, character map and the font patch for it |
 | [`willplus-advhd`](willplus-advhd/) | WillPlus AdvHD engine | CROSS†CHANNEL (2012, WillPlus edition) | `.arc` packs (read and write; ported from VNTools' AdvHD Tools), WIPF pictures (to PNG with masks as transparency, and back), sound, `.wsc` scripts (disassemble, rebuild), text as PO (export, check, apply, character map, `.txt` import); movies through `mpeg1` |
 | [`yeti-regista`](yeti-regista/) | Yeti/Regista engine | CROSS†CHANNEL -Final Complete- (2014, PC) | CRIWARE `.cpk` packs through `criware` (list, extract, repack edited members; ported from VNTools' Yeti Tools), Yeti LZSS (decompress and compress), pak containers, XTX textures to PNG and back (Xbox 360 tiling; ARGB8888, ARGB4444, DXT5), HCA sound, `sn.bin` scripts (disassemble, rebuild), text as PO (export, check, apply, character map, `.txt` import) |
-| [`giga-nexas`](giga-nexas/) | GIGA NeXAS engine | マジこい！ (2009, Minato Soft) | `.pac` packs (read and write; ported from VNTools' NeXAS Tools) |
+| [`giga-nexas`](giga-nexas/) | GIGA NeXAS engine | マジこい！ (2009, Minato Soft) | `.pac` packs (read and write; repack edited members, whole or as a patch pack; ported from VNTools' NeXAS Tools), `.fil` masks to PNG and back, `.spm` sprites (to PNG and JSON), `.dat` tables (to CSV) |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), [Summer Radish Vacation!!](https://yamato6.github.io/VNRevival-web/games/summer-radish/)'s (`summer_op.mpg`), CROSS†CHANNEL's (WillPlus edition) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
 | [`criware`](criware/) | any (CRIWARE) | CROSS†CHANNEL -Final Complete- | `.cpk` packs (TOC and ITOC; write ITOC packs), `@UTF` tables (read and write), CRILAYLA, HCA detection |
@@ -86,7 +86,8 @@ vntools yeti audio   "<game>/data" --output audio
 vntools yeti disasm  "<game>/data/sn.bin" --output listing
 vntools yeti text apply "<game>/data/sn.bin" po --output sn.bin
 vntools nexas extract "<game>" --output extracted
-vntools nexas pack   extracted/System --like "<game>/System.pac" --output System.pac
+vntools nexas repack "<game>/System.pac" extracted --output System.pac
+vntools nexas pack   my-files --like "<game>/System.pac" --output System.pac
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 vntools mpeg info    "<game>/TITLE.DAT"

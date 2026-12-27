@@ -34,3 +34,10 @@ path = "fuzz_targets/lzss.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "formats"
+path = "fuzz_targets/formats.rs"
+test = false
+doc = false
+bench = false
