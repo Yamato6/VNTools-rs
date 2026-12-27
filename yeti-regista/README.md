@@ -14,7 +14,7 @@ Python [VNTools](https://github.com/Yamato6/VNTools).
 | XTX textures (ARGB8888, ARGB4444, DXT5, Xbox 360 tiling) | 🔶 to PNG and back; every texture of the game gives the same pixels as the Python tool, and edited pictures are written in their own format (DXT5 the same bytes as the Python tool) |
 | HCA sound (`bgm`, `se`, `vo`) | ✅ extracted as is, as WAV through vgmstream-cli when it is at hand |
 | `sn.bin` scripts | 🔶 parsed, disassembled (the same listing as the Python tool) and rebuilt with jumps and the headers' entry points moved |
-| Text | not yet |
+| Script text for translation | ✅ PO export, check, apply (relocating, or fixed size; script 000 always fixed), character map, import of the Python tool's `.txt` files; applied `sn.bin` byte for byte the Python tool's, apart from the headers' entry points (D26) |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -31,7 +31,8 @@ decompresses to a pak of 353 entries and round trips; every script parses,
 every jump lands on an instruction, the header entry points are the
 expected ones, every script rebuilds unchanged to its bytes and with every
 text one byte longer to the same instructions with jumps and entry points
-moved; every texture of
+moved; every text exports to PO and, translated with itself, applies
+without issues to the same script; every texture of
 `bg`, `bgs` and `sys.cpk` and `font48.xtx` decodes, with the expected
 counts of textures, other leaves and formats, and encodes back to its own
 bytes; every pak rebuilt with its own leaves gives its bytes back.
@@ -46,7 +47,8 @@ The ignored test `reloc_matches_the_reference` compares that grown
 appended), decompressed.
 
 `fuzz/` has `lzss`, `xtx` (pak walk and rebuild, texture decoding
-and encoding) and `script` (parse, listing, rebuild) targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+and encoding) `script` (parse, listing, rebuild) and `text` (export, translate, apply
+in both modes) targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain); see [`criware`](../criware/) for the pack
 targets and the AddressSanitizer DLL on Windows.
 
@@ -64,6 +66,10 @@ vntools yeti bin-png extracted/sys --output png/sys
 vntools yeti xtx     "<game>/data/font48.xtx" --output font48.png --split
 vntools yeti audio   "<game>/data" --output audio
 vntools yeti disasm  "<game>/data/sn.bin" --output listing
+vntools yeti text export     "<game>/data/sn.bin" --output po --lang es
+vntools yeti text import-txt "<game>/data/sn.bin" python-text --output po --lang es
+vntools yeti text check      "<game>/data/sn.bin" po --charmap charmap.txt
+vntools yeti text apply      "<game>/data/sn.bin" po --charmap charmap.txt --output sn.bin
 ```
 
 `extract` writes each member decompressed as `<id>.bin` (the packs have
@@ -87,5 +93,18 @@ and `bin-png` converts `.bin` files already extracted. `xtx --split`
 writes each channel of `font48.xtx` (a glyph sheet in each) as a grey
 picture. `disasm` writes a listing of each script of `sn.bin` as
 `<NNN>.txt`, the same text as the Python tool's `script-strings --listing`.
+`text export` writes one PO file per script with text (323), `<NNN>.po`,
+each message keyed `<NNN>:<n>` with the original as `msgid`: messages,
+speakers' names and choices, and the speaker of each message.
+`text apply` writes `sn.bin` again, compressed with Yeti LZSS, with the
+translations in Shift-JIS (through a character map of a patched font if
+one is given): texts may grow, and the jumps after them and the headers'
+entry points are moved; with `--fixed` every text keeps its size instead,
+padded with spaces or cut. Script 000 (the debug menu) is always written
+that way. Stale translations, characters Shift-JIS lacks, cut texts and
+changed `%` codes (`%N` breaks lines) are reported by `text check` and
+`text apply`; the first two keep the original. `text import-txt` turns
+the Python tool's text folder (`<NNN>.txt`, `ID|0xADDRESS|TEXT`) into PO
+files with its texts as translations.
 `audio` copies the HCA files and converts them to WAV when
 vgmstream-cli is on the PATH or next to `vntools` (`--no-wav` to skip).

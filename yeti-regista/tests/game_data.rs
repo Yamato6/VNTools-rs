@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use criware::Cpk;
 use yeti_regista::script::{self, Script};
+use yeti_regista::text::{self, Translation};
 use yeti_regista::xtx::{self, Format, Header};
 use yeti_regista::{is_xtx, leaves, lzss, pak, unpack_member};
 
@@ -279,6 +280,33 @@ fn every_text_can_grow() {
             let k = s.instrs().iter().position(|ins| ins.addr == old).unwrap();
             assert_eq!(again.instrs()[k].addr, new, "{i}");
         }
+    }
+}
+
+#[test]
+fn every_text_exports_and_applies_unchanged() {
+    let Some(data) = sn_scripts() else {
+        return;
+    };
+    let scripts = script::read_sn(&data).unwrap();
+    let mut translation = Translation::new();
+    let parsed = parse_all(&scripts);
+    let mut texts = 0;
+    for (i, s) in parsed.iter().enumerate() {
+        let mut catalog = text::export(i, s, "ja", None);
+        texts += catalog.messages.len();
+        for m in &mut catalog.messages {
+            m.string.clone_from(&m.id);
+        }
+        let catalog = vntools_po::Catalog::parse(&catalog.write()).unwrap();
+        assert!(translation.add_catalog("x.po", &catalog).is_empty());
+    }
+    assert_eq!(texts, 83317);
+    for (i, s) in parsed.iter().enumerate() {
+        let applied = translation.apply(i, s, None, false).unwrap();
+        assert!(applied.issues.is_empty(), "{i}: {:?}", applied.issues);
+        assert_eq!(applied.progress.translated, applied.progress.total);
+        assert!(applied.data == s.data(), "{i}");
     }
 }
 

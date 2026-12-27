@@ -119,7 +119,7 @@ when a step is done.
 - [x] Pak containers and XTX textures (Xbox 360 tiling; ARGB8888, ARGB4444, DXT5): to PNG, pixel-equal to the Python tool; HCA audio
 - [x] Repack edited pictures in their original texture format (DXT5 byte-equal to the Python tool)
 - [x] `sn.bin` scripts: parse, disassemble (listing equal to the Python tool's), rebuild with relocated jumps and header entry points
-- [ ] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files
+- [x] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files; applied `sn.bin` matches the Python tool's
 - [ ] Fuzz targets, crate READMEs and FORMATS.md, parity with the Python tool's commands
 - [ ] See a translated scene in the running game
 

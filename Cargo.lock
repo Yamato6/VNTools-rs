@@ -482,6 +482,7 @@ dependencies = [
  "criware",
  "encoding_rs",
  "thiserror",
+ "vntools-po",
 ]
 
 [[package]]

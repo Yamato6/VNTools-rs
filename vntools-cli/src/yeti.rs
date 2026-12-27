@@ -123,6 +123,10 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Export the scripts' text for translation, check or apply a
+    /// translation, or import the text files of the Python VNTools.
+    #[command(subcommand)]
+    Text(TextCommand),
     /// Write a copy of a .cpk pack with the <id>.bin (as `extract` wrote
     /// them) or <id>.hca files of a folder that differ from the original.
     /// Members that were Yeti LZSS are compressed again; the rest are
@@ -136,6 +140,85 @@ pub enum Command {
         /// it is complete).
         #[arg(short, long)]
         output: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script with text (<NNN>.po): its messages,
+    /// speakers' names and choices, ready for translation.
+    Export {
+        /// The game's sn.bin.
+        sn: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO header (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Character map of a patched font (`á=ｱ` per line): the scripts'
+        /// replacements are exported as their originals.
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Overwrite PO files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Export as `export` does, with the texts of the Python VNTools' text
+    /// files (<NNN>.txt, ID|0xADDRESS|TEXT) filled in as translations.
+    ImportTxt {
+        /// The original sn.bin the text files were made from.
+        sn: PathBuf,
+        /// Folder with the <NNN>.txt files.
+        txt: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO header (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Character map of a patched font, as for `export`.
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Overwrite PO files that already exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a folder of translated PO files against the scripts: stale or
+    /// unknown entries, text Shift-JIS cannot hold, texts cut to fit,
+    /// changed % codes, and progress.
+    Check {
+        /// The game's sn.bin.
+        sn: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// Character map of a patched font (`á=ｱ` per line).
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Keep every text at its original size (padded with spaces or
+        /// cut), so no code moves. Script 000 is always written this way.
+        #[arg(long)]
+        fixed: bool,
+    },
+    /// Write a copy of sn.bin with the translations applied, moving jumps
+    /// after texts that changed size, compressed again. Texts whose
+    /// translation has a problem keep the original (see `check`).
+    Apply {
+        /// The game's sn.bin.
+        sn: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// The file to write (may be the input; replaced only once it is
+        /// complete).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Character map of a patched font (`á=ｱ` per line).
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Keep every text at its original size (padded with spaces or
+        /// cut), so no code moves. Script 000 is always written this way.
+        #[arg(long)]
+        fixed: bool,
     },
 }
 
@@ -190,6 +273,34 @@ pub fn run(command: Command) -> Result<(), String> {
             output,
         } => pack(&original, &folder, &output),
         Command::Disasm { sn, output } => scripts::disasm(&sn, &output),
+        Command::Text(TextCommand::Export {
+            sn,
+            output,
+            lang,
+            charmap,
+            force,
+        }) => scripts::text_export(&sn, &output, &lang, charmap.as_deref(), force),
+        Command::Text(TextCommand::ImportTxt {
+            sn,
+            txt,
+            output,
+            lang,
+            charmap,
+            force,
+        }) => scripts::text_import_txt(&sn, &txt, &output, &lang, charmap.as_deref(), force),
+        Command::Text(TextCommand::Check {
+            sn,
+            translation,
+            charmap,
+            fixed,
+        }) => scripts::text_check(&sn, &translation, charmap.as_deref(), fixed),
+        Command::Text(TextCommand::Apply {
+            sn,
+            translation,
+            output,
+            charmap,
+            fixed,
+        }) => scripts::text_apply(&sn, &translation, &output, charmap.as_deref(), fixed),
     }
 }
 

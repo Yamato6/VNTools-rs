@@ -8,6 +8,7 @@
 pub mod lzss;
 pub mod pak;
 pub mod script;
+pub mod text;
 pub mod xtx;
 
 use criware::is_hca;

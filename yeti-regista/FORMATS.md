@@ -243,3 +243,8 @@ With every text one byte longer the scripts are the Python tool's
 the Python tool leaves where they were. Script 000 keeps data in its
 header that would not move, so its texts are only rewritten in place (the
 Python tool does the same).
+
+**Text.** Messages (`0x45`, `0x86`), names (`0x47`, `0x90`) and choices
+are the player's text: 83 317 in 323 scripts. The only control code in
+them is `%N`, a line break (162 times). A name is its own instruction
+before the message it introduces.
