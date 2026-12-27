@@ -11,7 +11,9 @@ use std::path::PathBuf;
 use giga_nexas::dat::Table;
 use giga_nexas::fil::Mask;
 use giga_nexas::pac::unique_paths;
+use giga_nexas::script::{Layout, Script, TextKind};
 use giga_nexas::spm::Spm;
+use giga_nexas::text::{self, Document, Translation};
 use giga_nexas::{Compression, Member, Pac, PacWriter, lzss};
 
 fn game_file(name: &str) -> Option<PathBuf> {
@@ -181,5 +183,94 @@ fn masks_and_tables_round_trip() {
             // A leftover that is no table.
             Err(_) => assert_eq!(name, "TDM45.dat"),
         }
+    }
+}
+
+#[test]
+fn scripts_round_trip_and_their_jumps_have_labels() {
+    if game_file("Script.pac").is_none() {
+        return;
+    }
+    let scripts = members("Script.pac", "bin");
+    assert_eq!(scripts.len(), 27);
+    let mut texts = std::collections::BTreeMap::new();
+    for (name, data) in scripts {
+        let script = Script::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(script.layout, Layout::Single, "{name}");
+        assert_eq!(script.to_bytes(), data, "{name}");
+
+        // Every string is used once, by a call.
+        let mut used: Vec<usize> = script
+            .string_uses(&script.code)
+            .iter()
+            .map(|u| {
+                assert!(u.call.is_some(), "{name}: {u:?}");
+                u.string
+            })
+            .collect();
+        used.sort_unstable();
+        assert!(used.into_iter().eq(0..script.strings.len()), "{name}");
+        for kind in script.texts().into_values() {
+            *texts.entry(kind).or_insert(0) += 1;
+        }
+
+        // The scenes are those of the code, in its order.
+        let args = |op| {
+            let code = script.code.iter();
+            code.filter(move |i| i.op == op).map(|i| i.arg)
+        };
+        let scenes = script.symbols().unwrap().scenes;
+        assert!(args(27).eq(scenes.iter().map(|s| s.id as u32)), "{name}");
+
+        // A jump goes to its label or, without one, to its block's end.
+        let labels: std::collections::HashSet<u32> = args(3).collect();
+        for target in args(1).chain(args(2)) {
+            assert!(
+                labels.contains(&target) || labels.contains(&(target | 0xFFFF)),
+                "{name}: {target:#x}"
+            );
+        }
+    }
+    assert_eq!(
+        texts.into_iter().collect::<Vec<_>>(),
+        [
+            (TextKind::Name, 76596),
+            (TextKind::Choice, 452),
+            (TextKind::Message, 93555),
+            (TextKind::Title, 27),
+        ]
+    );
+}
+
+/// Exports a member with every text translated as itself and a letter, and
+/// applies that: only the texts change.
+#[test]
+fn texts_are_exported_and_applied() {
+    if game_file("Script.pac").is_none() {
+        return;
+    }
+    for (pack, extension, expected) in [("Script.pac", "bin", 170_630), ("Config.pac", "dat", 1102)]
+    {
+        let documents: Vec<(String, Document)> = members(pack, extension)
+            .into_iter()
+            .filter_map(|(name, data)| Some((name, Document::parse(extension, &data).ok()?)))
+            .collect();
+        let known = text::known_texts(documents.iter().map(|(_, document)| document));
+        let mut total = 0;
+        for (name, document) in &documents {
+            let mut catalog = text::export(name, document, &known, "", None);
+            total += catalog.messages.len();
+            for message in &mut catalog.messages {
+                message.string = format!("{} x", message.id);
+            }
+            let mut translation = Translation::default();
+            assert_eq!(translation.add_catalog(name, &catalog), []);
+            let applied = translation.apply(name, document, &known, None);
+            assert_eq!(applied.issues, [], "{name}");
+            assert_eq!(applied.progress.translated, catalog.messages.len());
+            let grown = applied.document.to_bytes().len() - document.to_bytes().len();
+            assert_eq!(grown, 2 * catalog.messages.len(), "{name}");
+        }
+        assert_eq!(total, expected);
     }
 }

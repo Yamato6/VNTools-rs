@@ -5,13 +5,14 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use clap::{Subcommand, ValueEnum};
+use clap::{Args, Subcommand, ValueEnum};
 use giga_nexas::pac::{encode_name, unique_paths};
 use giga_nexas::{Compression, Entry, Member, Pac, PacWriter};
 
 use crate::{finish_temporary, is_inside, write_temporary};
 
 mod files;
+mod scripts;
 
 use files::Category;
 
@@ -97,6 +98,100 @@ pub enum Command {
         #[arg(long, value_enum, default_value_t = Method::None)]
         compression: Method,
     },
+    /// Write a listing of each .bin script as <output>/<name>.txt: its
+    /// variables and scenes, then one instruction per line with its strings
+    /// and what is known of it.
+    Disasm {
+        /// Script.pac or an extracted .bin file.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Only scripts of the pack whose name contains this text (any
+        /// case).
+        #[arg(short, long)]
+        filter: Option<String>,
+    },
+    /// Export the text of the scripts (.bin) and tables (.dat) for
+    /// translation, check or apply a translation, or import the text files
+    /// of the Python VNTools.
+    #[command(subcommand)]
+    Text(TextCommand),
+}
+
+/// What every way of reading the text takes.
+#[derive(Args)]
+pub struct TextSource {
+    /// Script.pac, Config.pac, or an extracted .bin or .dat file.
+    source: PathBuf,
+    /// Character map of a patched font (`á=ｱ` per line): what the
+    /// translation writes, and what the game's files hold for it.
+    #[arg(long)]
+    charmap: Option<PathBuf>,
+}
+
+/// What writing PO files takes.
+#[derive(Args)]
+pub struct TextOutput {
+    /// Output folder (created if missing).
+    #[arg(short, long)]
+    output: PathBuf,
+    /// Language code for the PO header (e.g. es, en, pt_BR).
+    #[arg(short, long, default_value = "")]
+    lang: String,
+    /// The same pack or file in another version, such as a translation:
+    /// its text is added to each message as a comment.
+    #[arg(long)]
+    reference: Option<PathBuf>,
+    /// Overwrite PO files that already exist.
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script or table with text (<name>.po):
+    /// messages, speakers' names, choices and scene titles, or the cells
+    /// that do not look like file names.
+    Export {
+        #[command(flatten)]
+        source: TextSource,
+        #[command(flatten)]
+        output: TextOutput,
+    },
+    /// Export as `export` does, with the texts of the Python VNTools' text
+    /// files (<name>.txt, NUMBER|TEXT) filled in as translations.
+    ImportTxt {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the <name>.txt files.
+        txt: PathBuf,
+        #[command(flatten)]
+        output: TextOutput,
+    },
+    /// Check a folder of translated PO files: stale or unknown entries,
+    /// text Shift-JIS cannot hold, changed @ codes, and progress.
+    Check {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+    },
+    /// Write a copy of the pack (or file) with the translations applied.
+    /// Texts whose translation has a problem keep the original (see
+    /// `check`).
+    Apply {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// The file to write. It may be the original, without --patch.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Write only the changed members, for a patch pack.
+        #[arg(long)]
+        patch: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -175,6 +270,29 @@ pub fn run(command: Command) -> Result<(), String> {
             like: None,
             compression,
         } => pack(&folder, &output, compression.into()),
+        Command::Disasm {
+            source,
+            output,
+            filter,
+        } => scripts::disasm(&source, &output, filter.as_deref()),
+        Command::Text(command) => match command {
+            TextCommand::Export { source, output } => scripts::text_export(&source, None, &output),
+            TextCommand::ImportTxt {
+                source,
+                txt,
+                output,
+            } => scripts::text_export(&source, Some(&txt), &output),
+            TextCommand::Check {
+                source,
+                translation,
+            } => scripts::text_check(&source, &translation),
+            TextCommand::Apply {
+                source,
+                translation,
+                output,
+                patch,
+            } => scripts::text_apply(&source, &translation, &output, patch),
+        },
     }
 }
 

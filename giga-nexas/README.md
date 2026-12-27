@@ -12,6 +12,8 @@ were made for its sequel, マジこい！S.
 | `.fil` masks | ✅ to PNG and back |
 | `.spm` sprites | ✅ read to the last byte (parts, areas, animations); put together as PNG, same pixels as the Python tool |
 | `.dat` tables | ✅ read, write, to CSV |
+| `.bin` scripts | ✅ read to the last byte (code, strings, variables, scenes), listed and rebuilt byte for byte; same code listing as the Python tool. 🔶 the two-block layout of マジこい！S, not tried on a real one |
+| Text for translation | ✅ scripts and tables to PO and back, whole or as a patch pack; imports the Python tool's `.txt` files; same packs as the Python tool |
 | `.nmv` animations | 🔶 frames split into their JPEG (version 4); no real file at hand |
 
 Format details: [FORMATS.md](FORMATS.md).
@@ -23,7 +25,8 @@ game folder (the one with `まじこい.exe`) and run in release to add
 `tests/game_data.rs`: each pack has the expected members, every member
 decompresses to its size, the pack is rebuilt and compared with the
 original byte for byte, the LZSS encoder gives the shipped bytes, sprites
-are read to the end, and masks and tables round trip.
+are read to the end, masks, tables and scripts round trip, and every text is
+exported, changed and written back.
 
 ```sh
 NEXAS_GAME_DIR="<game>" cargo test --release -p giga-nexas --test game_data
@@ -46,6 +49,11 @@ vntools nexas repack  "<game>/System.pac" extracted --output System.pac
 vntools nexas repack  "<game>/System.pac" extracted --patch --output patch.pac
 vntools nexas pack    raw/System --like "<game>/System.pac" --output System.pac
 vntools nexas pack    my-files --compression zlib --output new.pac
+vntools nexas disasm  "<game>/Script.pac" --output listing
+vntools nexas text export "<game>/Script.pac" --output po --lang es
+vntools nexas text check  "<game>/Script.pac" po
+vntools nexas text apply  "<game>/Script.pac" po --output Script.pac
+vntools nexas text apply  "<game>/Script.pac" po --patch --output patch.pac
 ```
 
 `extract` writes to `<output>/<pack>/`. Where a pack repeats a name, the
@@ -65,3 +73,19 @@ the files that are not in the pack, and pictures must keep their size unless
 `extract --raw`. With `--like` it puts each file back in its place, copies
 the unchanged members and adds new files at the end; members whose file is
 gone are left out.
+
+`disasm` writes `<name>.bin.txt` per script (75 MB for the whole pack;
+`--filter` picks some): variables, scenes, then one instruction per line.
+
+`text` works on `Script.pac`, `Config.pac` or one extracted `.bin` or `.dat`.
+`export` writes `<name>.po` for each file with text, with who speaks each
+message; `--reference` adds the text of another version of the pack as
+comments. `import-txt` fills it with the Python tool's text files. A
+translation may have any length, but Shift-JIS must have its characters:
+for others (`ñ`, `á`…) give a font that draws them and `--charmap` with one
+`á=ｱ` per line. `check` reports what cannot be written, texts whose
+original changed, and `@` codes that differ (but for `@n`, the line break);
+`apply` keeps the original of what cannot be written.
+
+Which names of patch packs this game loads is not known yet, besides its own
+`Update.pac`. Until then, replace the pack (keeping a copy).

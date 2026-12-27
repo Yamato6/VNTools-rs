@@ -163,6 +163,100 @@ The tables of `Config.pac`: u32 column count; a u32 type per column (1 text,
 2 number); then the rows, to the end of the file. Text ends in NUL; numbers
 are i32. 18 of the 19 round trip; `TDM45.dat` is a leftover that is no table.
 
+Seven hold text to translate, 1 102 cells. `System.dat` mixes messages with
+the game's registry key, window titles and font name, which should stay.
+`FontColor.dat` (11 rows) and `Char.dat` name speakers as the scripts do, so
+the game probably looks them up by name: translate a name the same way
+everywhere.
+
+## `.bin` scripts 🔶
+
+| Size | Field |
+|------|-------|
+| u32 n, n × 8 | code: u32 operation, u32 argument |
+| u32 n | strings, each ending in NUL |
+| | symbols, to the end of the file |
+
+All 27 of `Script.pac` are read to their last byte and round trip. The code
+names strings by index, so a string can change length and nothing else
+moves. Each is used exactly once.
+
+The scripts of マジこい！S (from the Python tool, untested here) have another
+code block before this one, for initialisation, and tables not known after
+the strings. A file is taken as this game's layout when it reads as such to
+its last byte. The other way round would not do: `EventMode.bin`, with no
+strings, also reads as two blocks.
+
+**Symbols**: u32 count and names, each ending in NUL, of the script's
+variables (`nMonth`, `choices`…); u32 scene count; the scenes, 17 i32 each:
+number, the variables that receive its 8 arguments (−1 for none) and their
+8 default values. The Python tool copies them undecoded.
+
+**Code**: a machine with registers 0 and 1, a stack and a list of arguments
+for the next call. Every script begins with the same 1 370 or so loads of
+constants. What is known, from how the scripts use it:
+
+| Op | Argument | Meaning |
+|---:|---|---|
+| 0 | value | load a constant, a variable's number or a string's index into register 0 |
+| 1 | block << 16 \| branch | go to that label |
+| 2 | block << 16 \| branch | go to it if the condition is false |
+| 3 | block << 16 \| branch | label; branch 0xFFFF closes the block |
+| 4 | register | push it on the stack |
+| 5 | 0 or 1 | register 0 is the next argument: a number (0) or a string (1) |
+| 6 | register | pop the stack into it |
+| 7 | count << 16 \| function | call an engine function |
+| 8 | register | replace a variable's number by its value |
+| 14 | variable | store register 0 in it |
+| 27 | scene number | a scene begins, in the order of the symbols |
+| 28 | 0 | it ends |
+| 29 | n | statement, numbered from 0 without gaps |
+| 44 | n | line in the source |
+
+Blocks are numbered from 0 in each script. An `if` with no `else` jumps to a
+branch that has no label: the block's end follows. An argument may be the
+result of another call, so the arguments work as a stack, which no script
+leaves unbalanced. The Python tool gives a string to the first call after
+it, which is wrong for one sprite name of `CharSelect.bin`.
+
+Operations 9 to 26 are arithmetic and comparisons (25 is `==`, 16 joins
+conditions with "and"); 30 to 43 and 57 to 59, loops and `switch`. Their
+exact meanings are not settled. マジこい！S also has 63 to 65, jumps to an
+instruction's index.
+
+Functions with text or file names (argument from 0):
+
+| Function | マジこい！ |
+|---|---|
+| 0x159 | message: 2 speaker (93 415, empty in 16 819), 3 text |
+| 0x15A | 0: text added to the message (140) |
+| 0xA8 | 1: choice (452) |
+| 0x21 | 0: scene title (27) |
+| 0x16A | script file, some with Japanese names |
+| 0x174, 0x175 | sound effect |
+| 0x44, 0x45, 0x0E | picture, sprite, movie |
+
+マジこい！S numbers them otherwise: 0x1A9 speaker; 0x1AA, 0x1AB, 0x5E and
+0x5D (argument 3) text; 0x56 (1) choice; 0x6A, 0x62, 0x0F, 0x11 and 0x1D (1)
+notices.
+
+**Codes in messages**, from the 93 555 of this game:
+
+| Code | Meaning |
+|---|---|
+| `@v` + name | the message's voice, `@vA00010001`: up to three letters, eight digits and at times a letter more; nearly always at the start |
+| `@n` | line break; messages have up to three lines, almost all within 54 bytes |
+| `@h`, `@H` + name | face shown, `@hS25_TETSU_0_00A_05_00_N` |
+| `@s`, `@w` + 4 digits | not known (speed and wait, by their letters) |
+| `@k`, `@e`, `@a` | not known |
+
+How the game finds the end of a name is not known. In the shipped texts a
+Japanese character or another code always follows, so a translation should
+not put a Latin letter or a digit right after one.
+
+`ReplaySeen.bin` repeats scenes of the other scripts: their texts have to be
+translated there too.
+
 ## `.nmv` animations 🔶
 
 Not used by this game; from the Python tool, untested on real files.

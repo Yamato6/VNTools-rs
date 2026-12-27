@@ -36,7 +36,7 @@ pub fn read_txt(text: &str) -> (BTreeMap<u32, String>, Vec<String>) {
 
 /// Undoes the Python VNTools' escapes: `\n`, `\r`, `\\`; any other
 /// backslash is kept.
-fn unescape(text: &str) -> String {
+pub fn unescape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {

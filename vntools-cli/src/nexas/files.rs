@@ -3,7 +3,8 @@
 //! so either tool can repack the other's folder.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs;
+use std::fs::{self, File};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -14,7 +15,7 @@ use giga_nexas::fil::Mask;
 use giga_nexas::nmv::{JPEG_VERSION, Nmv};
 use giga_nexas::pac::{encode_name, unique_paths};
 use giga_nexas::spm::{Picture, Spm};
-use giga_nexas::{Entry, Member, PacWriter};
+use giga_nexas::{Entry, Member, Pac, PacWriter};
 use serde_json::{Map, Value, json};
 
 use super::{
@@ -618,12 +619,8 @@ pub fn repack(
     check_output(output, &folder)?;
     let records = read_records(&folder)?;
     let mut pac = open(original)?;
-    let same_file = matches!(
-        (original.canonicalize(), output.canonicalize()),
-        (Ok(a), Ok(b)) if a == b
-    );
-    if options.patch && same_file {
-        return Err("a patch pack cannot replace the original".to_owned());
+    if options.patch {
+        refuse_replacing(original, output)?;
     }
     let entries = pac.entries().to_vec();
     let paths = unique_paths(&entries);
@@ -672,8 +669,35 @@ pub fn repack(
         return Ok(());
     }
 
+    write_edited(pac, &paths, &replaced, &added, options.patch, output)
+}
+
+/// A patch pack only holds what changed, so it must not be the original.
+pub fn refuse_replacing(original: &Path, output: &Path) -> Result<(), String> {
+    let same_file = matches!(
+        (original.canonicalize(), output.canonicalize()),
+        (Ok(a), Ok(b)) if a == b
+    );
+    if same_file {
+        return Err("a patch pack cannot replace the original".to_owned());
+    }
+    Ok(())
+}
+
+/// Writes a copy of `pac` with the members `replaced`, by index, and the
+/// files `added`; or, as a `patch`, only those. `paths` names the members.
+/// The output may be the original.
+pub fn write_edited(
+    mut pac: Pac<BufReader<File>>,
+    paths: &[String],
+    replaced: &HashMap<usize, Vec<u8>>,
+    added: &[(String, PathBuf)],
+    patch: bool,
+    output: &Path,
+) -> Result<(), String> {
+    let entries = pac.entries().to_vec();
     let kept: Vec<usize> = (0..entries.len())
-        .filter(|i| !options.patch || replaced.contains_key(i))
+        .filter(|i| !patch || replaced.contains_key(i))
         .collect();
     let count = kept.len() + added.len();
     let temporary = write_temporary(output, |out| {
@@ -696,7 +720,7 @@ pub fn repack(
                 .write_member(&entry.name_bytes, member)
                 .map_err(|e| format!("{}: {e}", entry.name))?;
         }
-        for (name, path) in &added {
+        for (name, path) in added {
             println!("  added: {name}");
             let name = encode_name(&key_of(name)).map_err(|e| e.to_string())?;
             writer

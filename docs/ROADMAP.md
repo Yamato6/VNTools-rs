@@ -127,8 +127,9 @@ when a step is done.
 ### NeXAS engine — マジこい！ (`giga-nexas`, ported from VNTools)
 - [x] `.pac` packs (Huffman index; zlib, LZSS and stored members): list, extract, pack, with the repeated names some packs hold; unchanged packs rebuild byte for byte
 - [x] FIL masks, SPM sprites (areas and animations too) and `.dat` tables; repack edited members, whole or as a patch pack
-- [ ] `.bin` scripts: parse and list both layouts (this game's single code block, and the later one with two)
-- [ ] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files
+- [x] `.bin` scripts: parse, list and rebuild both layouts (this game's single code block, with its variables and scenes; and the later one with two, without real files to try)
+- [x] Text for translation (scripts and tables): PO export, check, apply (whole or as a patch pack), character map, reference pack, import of the Python `.txt` files; applied packs match the Python tool's
+- [ ] Names and order of the patch packs the game loads; see a translated scene in the running game
 - [ ] Movies through `mpeg1`; parity with the Python tool's commands
 - [ ] Fuzz targets, crate README and FORMATS.md
 
