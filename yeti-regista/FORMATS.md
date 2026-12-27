@@ -171,3 +171,75 @@ does, which the Python tool uses, so both give the same bytes:
 
 An unchanged picture therefore encodes to its texture's own bytes in all
 three formats.
+
+## sn.bin scripts 🔶
+
+`sn.bin` is Yeti LZSS around a pak of 353 entries laid out one after
+another with no gaps: 352 scripts (`000` to `351`) and a table of their
+tails, 16 bytes per script in script order. The Python tool writes it the
+same way (table, then each entry right after the previous one).
+
+A script:
+
+| Offset | Size | Field |
+|-------:|------|-------|
+| 0x00 | u32 | code start (4 in 323 scripts; up to 0x168) |
+| 0x04 | | header, up to the code start |
+| code start | | instructions, the last one `0x05` (return) |
+| code end | 16 | tail, the script's row of the tail table |
+| | | zeros up to a multiple of 16 |
+
+Each instruction is an opcode byte and its little-endian arguments. Their
+sizes come from the Python tool, which walks all 352 scripts with them
+(every jump lands on an instruction); the opcodes' meanings are not known.
+
+| Opcodes | Arguments after the opcode |
+|---|---|
+| 00 05 1B 1C 2A 2B 2E 33 37 59 5A 5F 70 87 8D FF | none |
+| 2C 2F 3B 3C 48 4A 53 66 69 6B 82 84 8A | 2 bytes |
+| 36 | 3 bytes |
+| 02 04 10–18 1A 22 25 2D 39 3A 43 49 4B 4F 56 6A 6E 72 75 7B 80 83 8B | 4 bytes |
+| 1D 20 21 24 4C 51 6F 71 74 81 8F | 6 bytes |
+| 19 23 42 | 8 bytes |
+| 1E 30 34 68 8E | 10 bytes |
+| 1F 8C | 12 bytes |
+| 6C | 16 bytes |
+| 01 03 | u32 target |
+| 06–0B | 4 bytes, u32 target |
+| 0C 0D | 2 bytes, u32 target |
+| 0E (switch) | u16, u16 n, then n × (u16, u32 target) |
+| 31 32 (choices) | u8, u8, u8 n, 3 bytes, then n × (6 bytes, u32 target, text) |
+| 44 (voice) | u16, u16 v, and one more byte when v is `0xFFFF` |
+| 45 86 (message) | 4 bytes, text |
+| 47 (name) | u16 k, 2 more bytes unless k is `0x0D`, text |
+| 85 | 4 bytes, a string that is not shown as text |
+| 90 (name) | 2 bytes, text |
+
+Strings are Shift-JIS, ended by a NUL. Targets are absolute offsets in the
+script; 0 means none.
+
+**Where the code ends.** The last instruction is `0x05`, but some scripts
+end with `05 05` and a tail may start with `05`, so the code end is the
+offset, among the last 16 before the tail and the padding, where the
+script's row of the tail table follows (and only zeros after it). Without
+the table it is the last such offset with a tail and zeros after it.
+
+**Header.** In 29 scripts the code starts after 4. The rest of the header
+holds data whose meaning is not known, code of its own in a few scripts
+(script 000, the debug menu, and 087, 320), and in 12 scripts u32 entry
+points into the code: from offset 4, words below the code start (they
+point into the header) are followed by words that are each the start of
+an instruction, which always follows a `0x05` or a jump. Those are
+000 (offset 28), 078, 149 (two), 158, 195, 256 (three), 281, 318, 325
+(two), 342, 344 and 345. The list ends at the first word that is neither.
+
+**Rebuilding.** A script with texts of another length is written again:
+the header, each instruction with its new text, the tail, zeros up to a
+multiple of 16. Every jump target, and every header entry point, is moved
+to where its instruction ends up; a target that is not the start of an
+instruction is an error. Unchanged, every script rebuilds to its bytes.
+With every text one byte longer the scripts are the Python tool's
+(`script-rebuild`, relocating mode) except the header entry points, which
+the Python tool leaves where they were. Script 000 keeps data in its
+header that would not move, so its texts are only rewritten in place (the
+Python tool does the same).

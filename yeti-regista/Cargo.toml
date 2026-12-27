@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 criware.workspace = true
+encoding_rs.workspace = true
 thiserror.workspace = true
 
 [lints]

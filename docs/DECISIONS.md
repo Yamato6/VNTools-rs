@@ -140,3 +140,10 @@ Python tool uses (Pillow's licence is permissive), so repacked packs are
 byte-equal to the Python tool's and checkable against it. Unchanged 4×4
 blocks keep their original bytes, so a better encoder would only matter
 for the blocks a translator edits.
+
+**D26. Yeti rebuilds move the headers' entry points.** Twelve `sn.bin`
+scripts list u32 entry points into their code in the header. The Python
+tool leaves them where they were when texts change size, so they would
+land inside other instructions; the port moves them with the code, as
+it does jump targets. Its scripts therefore differ from the Python tool's
+in those words only (checked with every text one byte longer).

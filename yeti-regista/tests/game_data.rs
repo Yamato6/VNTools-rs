@@ -10,6 +10,7 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
 
 use criware::Cpk;
+use yeti_regista::script::{self, Script};
 use yeti_regista::xtx::{self, Format, Header};
 use yeti_regista::{is_xtx, leaves, lzss, pak, unpack_member};
 
@@ -187,6 +188,141 @@ fn scripts_decompress_and_round_trip() {
     assert_eq!(u32::from_le_bytes(data[..4].try_into().unwrap()) / 16, 353);
     let again = lzss::encode(&data).unwrap();
     assert_eq!(lzss::decode(&again).unwrap(), data);
+}
+
+/// Scripts whose header lists entry points into the code, with the
+/// offsets of those words.
+const HEADER_ENTRIES: &[(usize, &[usize])] = &[
+    (0, &[28]),
+    (78, &[4]),
+    (149, &[4, 8]),
+    (158, &[4]),
+    (195, &[4]),
+    (256, &[4, 8, 12]),
+    (281, &[4]),
+    (318, &[4]),
+    (325, &[4, 8]),
+    (342, &[4]),
+    (344, &[4]),
+    (345, &[4]),
+];
+
+fn sn_scripts() -> Option<Vec<u8>> {
+    let path = data_file("sn.bin")?;
+    Some(lzss::decode(&std::fs::read(path).unwrap()).unwrap())
+}
+
+fn parse_all(scripts: &[&[u8]]) -> Vec<Script> {
+    let tails = script::trailers(scripts);
+    let last = scripts.len() - 1;
+    assert!(Script::parse(scripts[last], tails[last]).is_err());
+    (0..last)
+        .map(|i| Script::parse(scripts[i], tails[i]).unwrap())
+        .collect()
+}
+
+#[test]
+fn every_script_parses_and_rebuilds_unchanged() {
+    let Some(data) = sn_scripts() else {
+        return;
+    };
+    let scripts = script::read_sn(&data).unwrap();
+    assert_eq!(scripts.len(), 353);
+    assert!(script::build_sn(&scripts).unwrap() == data);
+    let parsed = parse_all(&scripts);
+    let mut texts = 0;
+    let mut entries = Vec::new();
+    for (i, s) in parsed.iter().enumerate() {
+        assert_eq!(
+            s.rebuild(&BTreeMap::new()).unwrap(),
+            (scripts[i].to_vec(), 0)
+        );
+        let starts: Vec<usize> = s.instrs().iter().map(|ins| ins.addr).collect();
+        for f in s.instrs().iter().flat_map(|ins| &ins.fields) {
+            if f.value != 0 {
+                assert!(starts.binary_search(&(f.value as usize)).is_ok(), "{i}");
+            }
+        }
+        texts += s.texts().count();
+        if !s.entries().is_empty() {
+            entries.push((i, s.entries().to_vec()));
+        }
+    }
+    assert_eq!(texts, 83317);
+    let expected: Vec<(usize, Vec<usize>)> = HEADER_ENTRIES
+        .iter()
+        .map(|&(i, e)| (i, e.to_vec()))
+        .collect();
+    assert_eq!(entries, expected);
+}
+
+#[test]
+fn every_text_can_grow() {
+    let Some(data) = sn_scripts() else {
+        return;
+    };
+    let scripts = script::read_sn(&data).unwrap();
+    for (i, s) in parse_all(&scripts).iter().enumerate() {
+        let (out, _) = s.rebuild(&grown(s)).unwrap();
+        let again = Script::parse(&out, Some(s.tail())).unwrap();
+        assert_eq!(again.texts().count(), s.texts().count(), "{i}");
+        assert_eq!(again.instrs().len(), s.instrs().len(), "{i}");
+        assert!(
+            again
+                .texts()
+                .zip(s.texts())
+                .all(|(a, b)| again.bytes(a).len() == b.size)
+        );
+        for &q in s.entries() {
+            let old = u32::from_le_bytes(s.data()[q..q + 4].try_into().unwrap()) as usize;
+            let new = u32::from_le_bytes(out[q..q + 4].try_into().unwrap()) as usize;
+            let k = s.instrs().iter().position(|ins| ins.addr == old).unwrap();
+            assert_eq!(again.instrs()[k].addr, new, "{i}");
+        }
+    }
+}
+
+/// Every text of a script one byte longer (`x` appended).
+fn grown(s: &Script) -> BTreeMap<usize, Vec<u8>> {
+    s.texts()
+        .map(|f| (f.pos, [s.bytes(f), b"x"].concat()))
+        .collect()
+}
+
+/// Same scripts as the Python VNTools' `script-rebuild` (reloc) when every
+/// text grows by one byte, except the header entry points, which it leaves
+/// behind. Set `YETI_RELOC_REF` to its output, decompressed; script 000,
+/// always rebuilt with its size by it, is compared unchanged.
+#[test]
+#[ignore = "needs a reference file made with the Python VNTools"]
+fn reloc_matches_the_reference() {
+    let (Some(data), Some(reference)) = (sn_scripts(), std::env::var_os("YETI_RELOC_REF")) else {
+        return;
+    };
+    let reference = std::fs::read(reference).unwrap();
+    let expected = script::read_sn(&reference).unwrap();
+    let scripts = script::read_sn(&data).unwrap();
+    let mut rebuilt: Vec<Vec<u8>> = parse_all(&scripts)
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let mut out = if i == 0 {
+                s.data().to_vec()
+            } else {
+                s.rebuild(&grown(s)).unwrap().0
+            };
+            for &q in s.entries() {
+                out[q..q + 4].copy_from_slice(&s.data()[q..q + 4]);
+            }
+            out
+        })
+        .collect();
+    rebuilt.push(scripts[scripts.len() - 1].to_vec());
+    for (i, (a, b)) in rebuilt.iter().zip(&expected).enumerate() {
+        assert!(a.as_slice() == *b, "script {i}");
+    }
+    let rebuilt: Vec<&[u8]> = rebuilt.iter().map(Vec::as_slice).collect();
+    assert!(script::build_sn(&rebuilt).unwrap() == reference);
 }
 
 /// Same LZSS bytes as the Python VNTools' encoder. Set `YETI_LZSS_REF` to

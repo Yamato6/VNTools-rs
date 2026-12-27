@@ -480,6 +480,7 @@ name = "yeti-regista"
 version = "0.1.0"
 dependencies = [
  "criware",
+ "encoding_rs",
  "thiserror",
 ]
 

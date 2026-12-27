@@ -2,8 +2,8 @@
 
 Reader and writer for the data of the **Yeti/Regista engine**, used by
 **CROSS†CHANNEL -Final Complete-** (PC, 2014, a port of the Xbox 360
-release): its LZSS, pak containers and XTX textures. The `.cpk` packs that hold them
-are read by [`criware`](../criware/). Ported from the Yeti Tools of the
+release): its LZSS, pak containers, XTX textures and `sn.bin` scripts. The `.cpk`
+packs that hold them are read by [`criware`](../criware/). Ported from the Yeti Tools of the
 Python [VNTools](https://github.com/Yamato6/VNTools).
 
 | Format | Status |
@@ -11,9 +11,10 @@ Python [VNTools](https://github.com/Yamato6/VNTools).
 | `.cpk` packs (pictures, interface, music, sound effects, voices) | ✅ through `criware`: list, extract (CRILAYLA and LZSS undone), repack edited members; the six packs rebuild byte for byte; same files and packs as the Python tool |
 | Yeti LZSS (`sys.cpk`, `sn.bin`) | ✅ decompress and compress; same compressed bytes as the Python tool |
 | Pak containers | 🔶 walked, nested paks included |
-| XTX textures (ARGB8888, ARGB4444, DXT5, Xbox 360 tiling) | 🔶 to PNG; every texture of the game gives the same pixels as the Python tool; repacking edited pictures comes next |
+| XTX textures (ARGB8888, ARGB4444, DXT5, Xbox 360 tiling) | 🔶 to PNG and back; every texture of the game gives the same pixels as the Python tool, and edited pictures are written in their own format (DXT5 the same bytes as the Python tool) |
 | HCA sound (`bgm`, `se`, `vo`) | ✅ extracted as is, as WAV through vgmstream-cli when it is at hand |
-| `sn.bin` scripts, text | not yet |
+| `sn.bin` scripts | 🔶 parsed, disassembled (the same listing as the Python tool) and rebuilt with jumps and the headers' entry points moved |
+| Text | not yet |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -26,7 +27,11 @@ count and is rebuilt and compared with the original byte for byte; every
 member reads (3.5 GB), with the expected CRILAYLA and LZSS members, every
 picture member is a pak or texture and every sound member HCA, and every
 LZSS member compresses and decompresses back to itself; `sn.bin`
-decompresses to a pak of 353 entries and round trips; every texture of
+decompresses to a pak of 353 entries and round trips; every script parses,
+every jump lands on an instruction, the header entry points are the
+expected ones, every script rebuilds unchanged to its bytes and with every
+text one byte longer to the same instructions with jumps and entry points
+moved; every texture of
 `bg`, `bgs` and `sys.cpk` and `font48.xtx` decodes, with the expected
 counts of textures, other leaves and formats, and encodes back to its own
 bytes; every pak rebuilt with its own leaves gives its bytes back.
@@ -35,8 +40,13 @@ bytes; every pak rebuilt with its own leaves gives its bytes back.
 YETI_GAME_DIR="<game>" cargo test --release -p yeti-regista --test game_data
 ```
 
-`fuzz/` has `lzss` and `xtx` (pak walk and rebuild, texture decoding
-and encoding) targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+The ignored test `reloc_matches_the_reference` compares that grown
+`sn.bin` with the Python tool's: set `YETI_RELOC_REF` to its
+`script-rebuild` output (every line of `script-strings` with `x`
+appended), decompressed.
+
+`fuzz/` has `lzss`, `xtx` (pak walk and rebuild, texture decoding
+and encoding) and `script` (parse, listing, rebuild) targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain); see [`criware`](../criware/) for the pack
 targets and the AddressSanitizer DLL on Windows.
 
@@ -53,6 +63,7 @@ vntools yeti extract "<game>/data/sys.cpk" --output extracted/sys --png
 vntools yeti bin-png extracted/sys --output png/sys
 vntools yeti xtx     "<game>/data/font48.xtx" --output font48.png --split
 vntools yeti audio   "<game>/data" --output audio
+vntools yeti disasm  "<game>/data/sn.bin" --output listing
 ```
 
 `extract` writes each member decompressed as `<id>.bin` (the packs have
@@ -74,5 +85,7 @@ written if a PNG has the wrong size or cannot be read.
 `extract --png` writes members holding textures as their leaves instead,
 and `bin-png` converts `.bin` files already extracted. `xtx --split`
 writes each channel of `font48.xtx` (a glyph sheet in each) as a grey
-picture. `audio` copies the HCA files and converts them to WAV when
+picture. `disasm` writes a listing of each script of `sn.bin` as
+`<NNN>.txt`, the same text as the Python tool's `script-strings --listing`.
+`audio` copies the HCA files and converts them to WAV when
 vgmstream-cli is on the PATH or next to `vntools` (`--no-wav` to skip).

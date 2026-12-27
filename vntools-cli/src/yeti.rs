@@ -12,6 +12,7 @@ use yeti_regista::{lzss, unpack_member};
 use crate::safe_member_path;
 
 mod images;
+mod scripts;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -113,6 +114,15 @@ pub enum Command {
         #[arg(long)]
         workers: Option<usize>,
     },
+    /// Write a listing of each script of sn.bin as <output>/<NNN>.txt:
+    /// one instruction per line, jump targets as labels.
+    Disasm {
+        /// The game's sn.bin.
+        sn: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
     /// Write a copy of a .cpk pack with the <id>.bin (as `extract` wrote
     /// them) or <id>.hca files of a folder that differ from the original.
     /// Members that were Yeti LZSS are compressed again; the rest are
@@ -179,6 +189,7 @@ pub fn run(command: Command) -> Result<(), String> {
             folder,
             output,
         } => pack(&original, &folder, &output),
+        Command::Disasm { sn, output } => scripts::disasm(&sn, &output),
     }
 }
 
