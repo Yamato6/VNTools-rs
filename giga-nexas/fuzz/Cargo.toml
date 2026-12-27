@@ -1,0 +1,36 @@
+[package]
+name = "giga-nexas-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+giga-nexas = { path = ".." }
+
+# Not part of the main workspace: it needs a nightly toolchain.
+[workspace]
+
+[[bin]]
+name = "pac"
+path = "fuzz_targets/pac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "huffman"
+path = "fuzz_targets/huffman.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lzss"
+path = "fuzz_targets/lzss.rs"
+test = false
+doc = false
+bench = false

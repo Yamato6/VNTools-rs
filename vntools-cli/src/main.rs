@@ -2,7 +2,8 @@
 //!
 //! Each engine is a subcommand, e.g. `vntools adv2 list GRAPHIC.DAT`.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -17,6 +18,7 @@ mod fvp;
 mod lpp;
 mod mainsystem;
 mod mpeg;
+mod nexas;
 mod sha1;
 mod tcd3;
 mod wav;
@@ -60,6 +62,9 @@ enum Engine {
     /// MPEG-1 movies (program streams with MPEG-1 video and Layer II sound).
     #[command(subcommand)]
     Mpeg(mpeg::Command),
+    /// GIGA's NeXAS engine (マジこい！): .pac packs.
+    #[command(subcommand)]
+    Nexas(nexas::Command),
     /// TOPCAT's TCD3 engine (果てしなく青い、この空の下で…): .TCD packs.
     #[command(subcommand)]
     Tcd3(tcd3::Command),
@@ -81,6 +86,7 @@ fn main() -> ExitCode {
         Engine::Lpp(command) => lpp::run(command),
         Engine::Mainsystem(command) => mainsystem::run(command),
         Engine::Mpeg(command) => mpeg::run(command),
+        Engine::Nexas(command) => nexas::run(command),
         Engine::Tcd3(command) => tcd3::run(command),
         Engine::Yeti(command) => yeti::run(command),
     };
@@ -150,6 +156,57 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// Writes `output.tmp` with `write`; [`finish_temporary`] renames it into
+/// place. Nothing is left behind on failure.
+pub(crate) fn write_temporary(
+    output: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<(), String>,
+) -> Result<PathBuf, String> {
+    let mut temporary = output.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    let result = (|| {
+        let file = File::create(&temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
+        let mut out = BufWriter::new(file);
+        write(&mut out)?;
+        out.flush()
+            .map_err(|e| format!("{}: {e}", temporary.display()))
+    })();
+    match result {
+        Ok(()) => Ok(temporary),
+        Err(e) => {
+            let _ = fs::remove_file(&temporary);
+            Err(e)
+        }
+    }
+}
+
+pub(crate) fn finish_temporary(temporary: &Path, output: &Path) -> Result<(), String> {
+    fs::rename(temporary, output).map_err(|e| {
+        let _ = fs::remove_file(temporary);
+        format!("{}: {e}", output.display())
+    })
+}
+
+/// Whether `output` would be written inside `folder` (both must exist, or
+/// at least the output's parent).
+pub(crate) fn is_inside(output: &Path, folder: &Path) -> bool {
+    let parent = output.parent().map(|p| {
+        if p.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            p
+        }
+    });
+    match (
+        folder.canonicalize(),
+        parent.and_then(|p| p.canonicalize().ok()),
+    ) {
+        (Ok(folder), Some(parent)) => parent.starts_with(folder),
+        _ => false,
+    }
 }
 
 /// Encodes 8-bit grey (1 channel), RGB (3) or RGBA (4) pixels as a PNG at

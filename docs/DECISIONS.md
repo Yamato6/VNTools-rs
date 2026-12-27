@@ -147,3 +147,10 @@ tool leaves them where they were when texts change size, so they would
 land inside other instructions; the port moves them with the code, as
 it does jump targets. Its scripts therefore differ from the Python tool's
 in those words only (checked with every text one byte longer).
+
+**D27. Members that repeat a name are numbered on disk.** NeXAS packs may
+hold several members with one name, some with different contents. The first
+keeps its name and the rest get `~2`, `~3`… before the extension, and
+packing takes the original pack (`--like`) to put each back in its place.
+The Python tool keeps only the last and cannot rewrite such packs, so its
+folders differ from these where names repeat.

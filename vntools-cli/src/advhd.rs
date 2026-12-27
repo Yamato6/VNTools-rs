@@ -9,7 +9,7 @@ use clap::Subcommand;
 use willplus_advhd::arc::sort_members;
 use willplus_advhd::{Arc, ArcWriter, Entry, NewMember};
 
-use crate::safe_file_name;
+use crate::{is_inside, safe_file_name};
 
 mod images;
 mod scripts;
@@ -364,18 +364,7 @@ fn pack(folder: &Path, output: &Path) -> Result<(), String> {
     if files.is_empty() {
         return Err(format!("{}: no NAME.ext files to pack", folder.display()));
     }
-    if let (Ok(folder), Some(parent)) = (
-        folder.canonicalize(),
-        output.parent().and_then(|p| {
-            let p = if p.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                p
-            };
-            p.canonicalize().ok()
-        }),
-    ) && parent.starts_with(&folder)
-    {
+    if is_inside(output, folder) {
         return Err("the output pack cannot be inside the folder being packed".to_owned());
     }
     let mut members = Vec::new();

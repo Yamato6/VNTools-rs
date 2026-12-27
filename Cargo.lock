@@ -181,6 +181,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "giga-nexas"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "flate2",
+ "thiserror",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -429,6 +438,7 @@ dependencies = [
  "encoding_rs",
  "favorite-fvp",
  "flyingshine-fs",
+ "giga-nexas",
  "indeo",
  "mpeg1",
  "overflow-adv2",

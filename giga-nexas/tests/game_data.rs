@@ -1,0 +1,118 @@
+//! Checks against a real game install.
+//!
+//! Set `NEXAS_GAME_DIR` to the マジこい！ folder, the one with `まじこい.exe`.
+//! Without it these tests are skipped, so CI never needs copyrighted data.
+//! Run them in release: the packs hold 7 GB.
+
+use std::fs::File;
+use std::io::{self, BufReader, Read, Write};
+use std::path::PathBuf;
+
+use giga_nexas::pac::unique_paths;
+use giga_nexas::{Compression, Member, Pac, PacWriter, lzss};
+
+fn game_file(name: &str) -> Option<PathBuf> {
+    let dir = std::env::var_os("NEXAS_GAME_DIR")?;
+    Some(PathBuf::from(dir).join(name))
+}
+
+/// A writer that checks every byte against a reader instead of storing it.
+struct Compare<R: Read> {
+    original: R,
+    position: u64,
+}
+
+impl<R: Read> Write for Compare<R> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let mut expected = vec![0u8; data.len()];
+        self.original.read_exact(&mut expected)?;
+        if let Some(i) = expected.iter().zip(data).position(|(a, b)| a != b) {
+            panic!("first difference at {:#x}", self.position + i as u64);
+        }
+        self.position += data.len() as u64;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Reads every member and writes the pack again: it must give its bytes.
+/// `repeated` is how many members repeat an earlier name.
+fn check_pack(name: &str, members: usize, compression: Compression, repeated: usize) {
+    let Some(path) = game_file(name) else { return };
+    let mut pac = Pac::open(&path).unwrap();
+    let entries = pac.entries().to_vec();
+    assert_eq!(entries.len(), members);
+    assert_eq!(pac.compression(), compression);
+    assert!(!pac.has_plain_index());
+    let numbered = unique_paths(&entries)
+        .iter()
+        .zip(&entries)
+        .filter(|(path, entry)| **path != entry.name)
+        .count();
+    assert_eq!(numbered, repeated);
+
+    let compare = Compare {
+        original: BufReader::new(File::open(&path).unwrap()),
+        position: 0,
+    };
+    let mut writer = PacWriter::new(compare, members as u32, compression).unwrap();
+    for entry in &entries {
+        let stored = pac.read_stored(entry).unwrap();
+        let member = Member::Stored {
+            bytes: &stored,
+            size: entry.size,
+        };
+        writer.write_member(&entry.name_bytes, member).unwrap();
+        if compression != Compression::None {
+            pac.unpack(entry, stored).unwrap();
+        }
+    }
+    let compare = writer.finish().unwrap();
+    let len = std::fs::metadata(&path).unwrap().len();
+    assert_eq!(compare.position, len, "shorter than the original");
+}
+
+/// One test per pack, so they run at the same time.
+macro_rules! pack_tests {
+    ($($test:ident: $name:literal, $members:literal, $compression:ident, $repeated:literal;)*) => {
+        $(#[test]
+        fn $test() {
+            check_pack($name, $members, Compression::$compression, $repeated);
+        })*
+    };
+}
+
+pack_tests! {
+    bgm: "Bgm.pac", 116, None, 58;
+    config: "Config.pac", 19, Zlib, 0;
+    face: "Face.pac", 16264, Zlib, 10410;
+    script: "Script.pac", 27, Zlib, 0;
+    se: "Se.pac", 256, None, 0;
+    stand: "Stand.pac", 23065, Zlib, 0;
+    system: "System.pac", 6098, Zlib, 528;
+    thumbnail: "Thumbnail.pac", 973, Lzss, 0;
+    update: "Update.pac", 5, None, 0;
+    visual: "Visual.pac", 961, Zlib, 0;
+    voice: "Voice.pac", 12454, None, 0;
+    voice2: "Voice2.pac", 11804, None, 0;
+    voice3: "Voice3.pac", 17330, None, 0;
+    voice4: "Voice4.pac", 14811, None, 7;
+}
+
+/// The thumbnails are what [`lzss::encode`] writes, then leftover bytes.
+#[test]
+fn the_lzss_encoder_is_the_games() {
+    let Some(path) = game_file("Thumbnail.pac") else {
+        return;
+    };
+    let mut pac = Pac::open(path).unwrap();
+    for entry in pac.entries().to_vec() {
+        let stored = pac.read_stored(&entry).unwrap();
+        let encoded = lzss::encode(&pac.read(&entry).unwrap());
+        assert!(stored.starts_with(&encoded), "{}", entry.name);
+        assert!(stored.len() - encoded.len() <= 16, "{}", entry.name);
+    }
+}

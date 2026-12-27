@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::{BufReader, BufWriter, Write};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use criware::Cpk;
 use yeti_regista::{lzss, unpack_member};
 
-use crate::safe_member_path;
+use crate::{finish_temporary, safe_member_path, write_temporary};
 
 mod images;
 mod scripts;
@@ -393,38 +393,6 @@ fn extract(
         output.display()
     );
     Ok(())
-}
-
-/// Writes `output.tmp` with `write`; [`finish_temporary`] renames it into
-/// place. Nothing is left behind on failure.
-pub(crate) fn write_temporary(
-    output: &Path,
-    write: impl FnOnce(&mut BufWriter<File>) -> Result<(), String>,
-) -> Result<PathBuf, String> {
-    let mut temporary = output.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = PathBuf::from(temporary);
-    let result = (|| {
-        let file = File::create(&temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
-        let mut out = BufWriter::new(file);
-        write(&mut out)?;
-        out.flush()
-            .map_err(|e| format!("{}: {e}", temporary.display()))
-    })();
-    match result {
-        Ok(()) => Ok(temporary),
-        Err(e) => {
-            let _ = fs::remove_file(&temporary);
-            Err(e)
-        }
-    }
-}
-
-pub(crate) fn finish_temporary(temporary: &Path, output: &Path) -> Result<(), String> {
-    fs::rename(temporary, output).map_err(|e| {
-        let _ = fs::remove_file(temporary);
-        format!("{}: {e}", output.display())
-    })
 }
 
 fn pack(original: &Path, folder: &Path, output: &Path) -> Result<(), String> {

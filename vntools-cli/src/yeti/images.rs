@@ -773,13 +773,13 @@ pub fn images_pack(original: &Path, folder: &Path, output: &Path) -> Result<(), 
         }
         return Err("the pack was not written: fix the errors and try again".into());
     }
-    let temporary = super::write_temporary(output, |out| {
+    let temporary = crate::write_temporary(output, |out| {
         cpk.write_itoc(out, &replace)
             .map_err(|e| format!("{}: {e}", original.display()))
     })?;
     // The original is closed first, so it may be the output.
     drop(cpk);
-    super::finish_temporary(&temporary, output)?;
+    crate::finish_temporary(&temporary, output)?;
     for file in &replaced {
         println!("  replaced: {file}");
     }

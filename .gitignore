@@ -53,3 +53,11 @@
 *.MSK
 *.mos
 *.MOS
+
+# NeXAS engine data
+*.pac
+*.PAC
+*.spm
+*.SPM
+*.fil
+*.FIL

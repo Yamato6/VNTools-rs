@@ -16,6 +16,7 @@ path = "src/main.rs"
 criware.workspace = true
 favorite-fvp.workspace = true
 flyingshine-fs.workspace = true
+giga-nexas.workspace = true
 indeo.workspace = true
 mpeg1.workspace = true
 overflow-adv2.workspace = true
