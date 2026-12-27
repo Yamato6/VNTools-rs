@@ -12,6 +12,7 @@ games, for its **WIPF pictures** and its **`.wsc` scripts**. Ported from the Adv
 | WIPF pictures (`WIP`, `MSK`, `MOS`), LZSS | ✅ read and write; every picture of the install decodes and re-encodes; same packed bytes as the Python tool |
 | Pictures as PNG (masks as transparency) and back | ✅ `images` and `images-pack`, pixel-equal to the Python tool, same `_images.json` |
 | `.wsc` scripts | ✅ decrypt, parse, disassemble (same listing as the Python tool), rebuild with relocated jumps; every script rebuilds byte for byte |
+| Opening and ending movies (`ccop_a.dat`, `ccop_b.dat`, `ED.dat`) | ✅ plain MPEG-1, decoded by the [`mpeg1`](../mpeg1/) crate (`vntools mpeg`), checked against FFmpeg |
 | Script text for translation | ✅ PO export, check, apply (relocating, or fixed size), character map, import of the Python tool's `.txt` files; applied packs byte for byte the Python tool's |
 
 Format details: [FORMATS.md](FORMATS.md).
@@ -56,6 +57,8 @@ vntools advhd text export     "<game>/Rio.arc" --output po --lang es
 vntools advhd text import-txt "<game>/Rio.arc" python-text --output po --lang es
 vntools advhd text check      "<game>/Rio.arc" po --charmap charmap.txt
 vntools advhd text apply      "<game>/Rio.arc" po --charmap charmap.txt --output Rio.arc
+vntools mpeg frames "<game>/ccop_a.dat" --output frames --every 30
+vntools mpeg audio  "<game>/ED.dat" --output ED.wav
 ```
 
 `extract` writes each member unchanged as `NAME.ext` (the type in lower

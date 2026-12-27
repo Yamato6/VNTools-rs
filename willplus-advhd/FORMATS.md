@@ -26,7 +26,7 @@ SHA-256 `250f819b901c184a4da81f4cc2021b7c545a53eada586cb1aab99dcd8daac953`.
 | `Effect.arc` | 19 | animated effects: 9 `WIP`, 9 `MAT`, 1 `MSK` |
 | `Rio.arc` | 324 | scripts, `WSC` |
 | `Bgm.arc`, `Se.arc`, `Voice.arc` | 26, 120, 8 704 | music, sound effects and voices, Ogg Vorbis |
-| `ccop_a.dat`, `ccop_b.dat`, `ED.dat` | | opening and ending movies, MPEG program streams |
+| `ccop_a.dat`, `ccop_b.dat`, `ED.dat` | | opening and ending movies: MPEG-1 program streams, 800×600 at 30 fps, Layer II sound; read by the `mpeg1` crate |
 
 Name suffixes: `A`/`B`/`C` are variants (pose or time of day), `S` is
 sepia (memories). One name can appear under several types: `TBYM0000` is

@@ -109,6 +109,7 @@ when a step is done.
 - [x] WIPF pictures (LZSS): to PNG with masks as transparency, and back (`images`, `images-pack`), audio; pixel-equal to the Python tool, same re-encoded bytes
 - [x] `.wsc` scripts: decrypt, parse, disassemble, rebuild with relocated jumps; every script rebuilds byte for byte; listing identical to the Python tool
 - [x] Text for translation: PO export, check, apply (relocating or fixed size), character map, import of the Python `.txt` files; applied `Rio.arc` byte for byte the Python tool's
+- [x] Movies (`ccop_a.dat`, `ccop_b.dat`, `ED.dat`): plain MPEG-1, read by `mpeg1`; every frame and sample matches FFmpeg (IDCT rounding aside)
 - [ ] Fuzz targets, crate README and FORMATS.md
 
 ### Movies

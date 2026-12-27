@@ -123,6 +123,16 @@ The opening of サマー・ラディッシュ・バケーション！！ Ver1.1
 picture: 631 071 of 1 714 636 800 samples (0.037 %) differ, by at most 2,
 worst frame 76.4 dB.
 
+The three movies of CROSS†CHANNEL, WillPlus edition (`ccop_a.dat`,
+`ccop_b.dat`, `ED.dat`: 800×600 at 30 fps, 48 kHz stereo Layer II at
+192 kbit/s), against FFmpeg 8.1.2 with the same options:
+
+| Movie | Pictures | Samples that differ | Worst frame |
+|---|---|---|---|
+| `ccop_a.dat` | 2 579 (144 I, 717 P, 1 718 B) | 428 586 of 1 856 880 000 (0.023 %), by at most 2 | 81.4 dB |
+| `ccop_b.dat` | 120 (8 I, 36 P, 76 B) | 11 329 of 86 400 000 (0.013 %), by at most 2 | 80.3 dB |
+| `ED.dat` | 8 384 (466 I, 2 330 P, 5 588 B) | 1 037 115 of 6 036 480 000 (0.017 %), by at most 2 | 79.1 dB |
+
 ## Audio, Layer II (`audio/`) ✅
 
 ### Frame
@@ -177,6 +187,9 @@ FFmpeg's `mp2float` decoder gives the same 16 277 760 samples (7065
 frames); the largest difference is 7.6·10⁻⁶ (a quarter of a 16-bit
 step), RMS 2.1·10⁻⁷.
 For `summer_op.mpg`, 10 950 912 samples: at most 7.7·10⁻⁷, RMS 1.3·10⁻⁷.
+For CROSS†CHANNEL's movies: `ccop_a.dat` 8 252 928 samples, at most
+5.8·10⁻⁷, RMS 1.1·10⁻⁷; `ccop_b.dat` 384 768 samples, identical;
+`ED.dat` 26 830 080 samples, at most 7.6·10⁻⁷, RMS 1.3·10⁻⁷.
 
 ## Robustness
 
