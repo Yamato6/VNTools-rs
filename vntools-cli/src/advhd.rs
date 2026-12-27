@@ -11,6 +11,8 @@ use willplus_advhd::{Arc, ArcWriter, Entry, NewMember};
 
 use crate::safe_file_name;
 
+mod images;
+
 #[derive(Subcommand)]
 pub enum Command {
     /// List the members of an .arc pack with their sizes.
@@ -42,6 +44,55 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Extract the pictures of an .arc pack, or of every pack of the game
+    /// folder, as PNG in <output>/<pack>/: masks (MSK) become transparency,
+    /// WIP frames NAME_000.png…, other members are copied unchanged.
+    /// Writes _images.json for `images-pack`.
+    Images {
+        /// The game folder or one .arc pack.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Skip the pictures already done (listed in <pack>/_progreso.txt).
+        #[arg(long)]
+        resume: bool,
+        /// Also copy the sound of Bgm, Se and Voice.arc as .ogg.
+        #[arg(long)]
+        audio: bool,
+        /// Do not apply the masks: save the picture and NAME_msk.png apart.
+        #[arg(long)]
+        no_alpha: bool,
+        /// Pictures converted at the same time (default: half the cores).
+        #[arg(long)]
+        workers: Option<usize>,
+        /// PNG compression, 0-9; the pixels are the same at every level.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(0..=9))]
+        png_level: u8,
+    },
+    /// Write a copy of an .arc pack with the pictures edited since `images`
+    /// extracted them (by the SHA-1 in _images.json); the rest is copied.
+    ImagesPack {
+        /// The original .arc pack.
+        original: PathBuf,
+        /// The output of `images` (or its folder for this pack).
+        images: PathBuf,
+        /// The .arc pack to write (replaced only once it is complete).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Allow pictures of another size than the original.
+        #[arg(long)]
+        allow_resize: bool,
+    },
+    /// Copy the .ogg files of Bgm, Se and Voice.arc (or of one pack) to
+    /// <output>/<pack>/.
+    Audio {
+        /// The game folder or one .arc pack.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -53,6 +104,32 @@ pub fn run(command: Command) -> Result<(), String> {
             filter,
         } => extract(&pack, &output, filter.as_deref()),
         Command::Pack { folder, output } => pack(&folder, &output),
+        Command::Images {
+            source,
+            output,
+            resume,
+            audio,
+            no_alpha,
+            workers,
+            png_level,
+        } => images::images(
+            &source,
+            &output,
+            &images::ImagesOptions {
+                resume,
+                audio,
+                compose: !no_alpha,
+                workers,
+                png_level,
+            },
+        ),
+        Command::ImagesPack {
+            original,
+            images,
+            output,
+            allow_resize,
+        } => images::images_pack(&original, &images, &output, allow_resize),
+        Command::Audio { source, output } => images::audio(&source, &output),
     }
 }
 

@@ -20,3 +20,10 @@ path = "fuzz_targets/arc.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "wipf"
+path = "fuzz_targets/wipf.rs"
+test = false
+doc = false
+bench = false

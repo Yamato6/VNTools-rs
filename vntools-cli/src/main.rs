@@ -17,6 +17,7 @@ mod fvp;
 mod lpp;
 mod mainsystem;
 mod mpeg;
+mod sha1;
 mod tcd3;
 mod wav;
 
@@ -35,7 +36,8 @@ enum Engine {
     /// OverflowADV3 engine (Snow Radish Vacation): .DAT packs.
     #[command(subcommand)]
     Adv3(adv3::Command),
-    /// WillPlus' AdvHD engine (CROSS†CHANNEL, WillPlus edition): .arc packs.
+    /// WillPlus' AdvHD engine (CROSS†CHANNEL, WillPlus edition): .arc packs,
+    /// WIPF pictures and sound.
     #[command(subcommand)]
     Advhd(advhd::Command),
     /// AVI movies (Indeo 5 video, PCM sound).

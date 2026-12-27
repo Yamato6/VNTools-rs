@@ -120,3 +120,49 @@ fn every_member_reads_and_every_pack_rebuilds_byte_for_byte() {
         assert_eq!(compare.position, next, "{name}");
     }
 }
+
+#[test]
+fn every_wipf_picture_decodes_and_encodes_back() {
+    use std::collections::BTreeMap;
+    use willplus_advhd::Wipf;
+
+    let mut census: BTreeMap<(String, u16), (usize, usize)> = BTreeMap::new();
+    let (mut original, mut ours) = (0, 0);
+    for &(name, _) in PACKS {
+        let Some(path) = game_file(name) else { return };
+        let mut arc = Arc::open(&path).unwrap();
+        for entry in arc.entries().to_vec() {
+            if !matches!(entry.ext.as_str(), "WIP" | "MSK" | "MOS") {
+                continue;
+            }
+            let data = arc.read(&entry).unwrap();
+            let picture = Wipf::read(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let count = census.entry((entry.ext.clone(), picture.bpp)).or_default();
+            count.0 += 1;
+            count.1 += picture.frames.len();
+            for frame in &picture.frames {
+                assert_eq!(frame.unknown, 0);
+                assert_eq!(frame.palette.is_some(), picture.bpp == 8);
+            }
+            let bytes = picture.write().unwrap();
+            assert_eq!(
+                Wipf::read(&bytes).unwrap(),
+                picture,
+                "{}",
+                entry.file_name()
+            );
+            original += data.len();
+            ours += bytes.len();
+        }
+    }
+    let census: Vec<_> = census.into_iter().collect();
+    assert_eq!(
+        census,
+        [
+            (("MOS".to_owned(), 8), (25, 25)),
+            (("MSK".to_owned(), 8), (757, 1046)),
+            (("WIP".to_owned(), 24), (53, 741)),
+        ],
+        "sizes: original {original}, re-encoded {ours}"
+    );
+}

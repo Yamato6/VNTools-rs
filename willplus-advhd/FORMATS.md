@@ -52,3 +52,60 @@ in ASCII order, the entry tables right after the type table and one after
 the other, names sorted by their Shift-JIS bytes within a type, and the
 data right after the last table in table order with no padding; nothing
 follows the last member.
+
+## Pictures
+
+A picture can be several members with the same name:
+
+| Members | What they are |
+|---------|---------------|
+| `PNG` + `MSK` | an ordinary PNG (RGB) and its opacity mask |
+| `WIP` (+ `MSK`) | a 24-bit WIPF picture, one or more frames (button states, animations; up to 92), and a mask with as many frames |
+| `MSK` alone | transition and button masks |
+| `MOS` | the mosaic area of some event pictures (`EVCC*`) |
+| `ANM`, `TBL`, `TXT`, `MAT` | animation, table, text and effect data next to the pictures (not decoded) |
+
+Census of the install: 757 `MSK` (1 046 frames) and 25 `MOS` (25 frames),
+all 8-bit; 53 `WIP` (741 frames), all 24-bit. The fifth word of every
+frame record is 0.
+
+Three masks (`CHATWND`, `RAIN`, `RAIN3`) have a palette other than the
+grey ramp. `CHATWND`'s palette is all black, so the mask is fully
+transparent: applied as opacity it would hide the whole chat window
+picture.
+
+### WIPF 🔶
+
+All integers little-endian.
+
+| Offset | Size | Field |
+|-------:|-----:|-------|
+| 0 | 4 | `WIPF` |
+| 4 | 2 | frame count `n` |
+| 6 | 2 | bits per pixel, 8 or 24 |
+| 8 | 24·`n` | per frame: width, height, x, y, unknown, packed size |
+| | | per frame, in order: the palette (8 bits only: 256 BGRA colours, 1 024 bytes), then the packed pixels |
+
+Unpacked, an 8-bit frame is one palette index per pixel; a 24-bit frame
+is planar, the whole blue plane, then green, then red. The first frame is
+usually the whole picture and the others are drawn over it at their
+`x, y`.
+
+In a mask the palette is almost always the grey ramp (entry `i` is grey
+level `i`), so the index is the opacity. Otherwise the opacity is the
+palette colour's level.
+
+### LZSS 🔶
+
+A 4 096-byte window filled with zeros, written from position 1. Each flag
+byte gives eight items, lowest bit first: 1 is a literal byte; 0 is a
+match of two bytes `b0 b1`, window offset `b0 << 4 | b1 >> 4` and length
+`(b1 & 15) + 2` (2 to 17). Every byte produced is also written to the
+window. Unpacking stops at width × height × bytes per pixel.
+
+`wipf::lzss_encode` packs byte for byte as the Python VNTools do (the
+first longest match among a run of the previous byte and the last 16
+places that started with the same two bytes), so pictures re-encoded by
+either tool are identical. It is not the encoder the game's pictures were
+made with: re-encoded, the install's pictures take 97.6 MB instead of
+93.1 MB.

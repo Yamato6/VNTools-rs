@@ -1,8 +1,11 @@
 //! Reader and writer for the `.arc` packs of WillPlus' AdvHD engine, used by
-//! the WillPlus edition of CROSS†CHANNEL and other games.
+//! the WillPlus edition of CROSS†CHANNEL and other games, and their WIPF
+//! pictures.
 //!
 //! Format notes live in `FORMATS.md` next to this crate.
 
 pub mod arc;
+pub mod wipf;
 
 pub use arc::{Arc, ArcError, ArcWriter, Entry, NewMember};
+pub use wipf::{Frame, Pixels, Wipf, WipfError};
