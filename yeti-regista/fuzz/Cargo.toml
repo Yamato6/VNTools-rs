@@ -1,0 +1,22 @@
+[package]
+name = "yeti-regista-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+yeti-regista = { path = ".." }
+
+# Not part of the main workspace: it needs a nightly toolchain.
+[workspace]
+
+[[bin]]
+name = "lzss"
+path = "fuzz_targets/lzss.rs"
+test = false
+doc = false
+bench = false

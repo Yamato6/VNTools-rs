@@ -20,6 +20,7 @@ mod mpeg;
 mod sha1;
 mod tcd3;
 mod wav;
+mod yeti;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -62,6 +63,10 @@ enum Engine {
     /// TOPCAT's TCD3 engine (果てしなく青い、この空の下で…): .TCD packs.
     #[command(subcommand)]
     Tcd3(tcd3::Command),
+    /// The Yeti/Regista engine (CROSS†CHANNEL -Final Complete-): CRIWARE
+    /// .cpk packs and Yeti LZSS.
+    #[command(subcommand)]
+    Yeti(yeti::Command),
 }
 
 fn main() -> ExitCode {
@@ -77,6 +82,7 @@ fn main() -> ExitCode {
         Engine::Mainsystem(command) => mainsystem::run(command),
         Engine::Mpeg(command) => mpeg::run(command),
         Engine::Tcd3(command) => tcd3::run(command),
+        Engine::Yeti(command) => yeti::run(command),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

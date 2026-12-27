@@ -1,0 +1,36 @@
+[package]
+name = "criware-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+criware = { path = ".." }
+
+# Not part of the main workspace: it needs a nightly toolchain.
+[workspace]
+
+[[bin]]
+name = "utf"
+path = "fuzz_targets/utf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cpk"
+path = "fuzz_targets/cpk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crilayla"
+path = "fuzz_targets/crilayla.rs"
+test = false
+doc = false
+bench = false

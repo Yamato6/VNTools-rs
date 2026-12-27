@@ -114,6 +114,15 @@ when a step is done.
 - [x] Parity with the Python tool's commands (`wsc-strings` and `wsc-rebuild` replaced by `disasm`, PO export and `text import-txt`)
 - [ ] See a translated scene in the running game
 
+### Yeti/Regista engine — CROSS†CHANNEL -Final Complete- (`criware`, `yeti-regista`, ported from VNTools)
+- [x] CRIWARE `.cpk` packs (@UTF tables, ITOC, CRILAYLA) and Yeti LZSS: list, extract, pack; unchanged packs rebuild byte for byte; extraction and repacked packs match the Python tool
+- [ ] Pak containers and XTX textures (Xbox 360 tiling; ARGB8888, ARGB4444, DXT5): to PNG, pixel-equal to the Python tool; HCA audio
+- [ ] Repack edited pictures in their original texture format
+- [ ] `sn.bin` scripts: parse, disassemble, rebuild with relocated jumps
+- [ ] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files
+- [ ] Fuzz targets, crate READMEs and FORMATS.md, parity with the Python tool's commands
+- [ ] See a translated scene in the running game
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet

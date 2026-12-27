@@ -13,6 +13,7 @@ name = "vntools"
 path = "src/main.rs"
 
 [dependencies]
+criware.workspace = true
 favorite-fvp.workspace = true
 flyingshine-fs.workspace = true
 indeo.workspace = true
@@ -28,6 +29,7 @@ serde_json.workspace = true
 encoding_rs.workspace = true
 vntools-po.workspace = true
 willplus-advhd.workspace = true
+yeti-regista.workspace = true
 
 [lints]
 workspace = true

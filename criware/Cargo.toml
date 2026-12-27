@@ -1,0 +1,15 @@
+[package]
+name = "criware"
+description = "Reader and writer for CRI Middleware's .cpk packs, their @UTF tables and CRILAYLA compression"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true

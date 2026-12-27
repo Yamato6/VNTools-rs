@@ -126,6 +126,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "criware"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -418,6 +425,7 @@ name = "vntools-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "criware",
  "encoding_rs",
  "favorite-fvp",
  "flyingshine-fs",
@@ -432,6 +440,7 @@ dependencies = [
  "topcat-tcd3",
  "vntools-po",
  "willplus-advhd",
+ "yeti-regista",
 ]
 
 [[package]]
@@ -464,6 +473,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
+]
+
+[[package]]
+name = "yeti-regista"
+version = "0.1.0"
+dependencies = [
+ "criware",
+ "thiserror",
 ]
 
 [[package]]

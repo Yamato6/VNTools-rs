@@ -127,3 +127,9 @@ and `read_txt` live in `vntools-po`, used by every engine that rebuilds
 Shift-JIS scripts (FVP, AdvHD); `favorite-fvp` re-exports them. Each
 engine keeps its own `Translation`, encoder and issues, since limits,
 keys and padding differ.
+
+**D24. CRIWARE containers get a crate of their own.** `.cpk` packs, their
+`@UTF` tables and CRILAYLA come from CRI Middleware, not from the game's
+developer, and other engines ship them too. They live in `criware`, like
+`mpeg1` and `indeo`; `yeti-regista` keeps what is Yeti's own (LZSS, pak
+containers, XTX textures, `sn.bin` scripts).

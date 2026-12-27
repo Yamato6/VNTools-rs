@@ -24,8 +24,10 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | [`flyingshine-fs`](flyingshine-fs/) | FlyingShine FS engine | CROSS†CHANNEL (2003) | `.pd` packs (read and write; ported from VNTools' CrossChannel MultiTool), `.dsf` scripts (read, listing), translation (PO export, check, apply into `script.pd`) |
 | [`favorite-fvp`](favorite-fvp/) | Favorite FVP engine | 星空のメモリア -Wish upon a Shooting Star- (2009, HD release) | `.bin` packs (read and write; ported from VNTools' FVP Tools), NVSG pictures (to PNG and back), `.hcb` script (listing, rebuild with relocation), text export for translation (PO) and rebuild with it, character map and the font patch for it |
 | [`willplus-advhd`](willplus-advhd/) | WillPlus AdvHD engine | CROSS†CHANNEL (2012, WillPlus edition) | `.arc` packs (read and write; ported from VNTools' AdvHD Tools), WIPF pictures (to PNG with masks as transparency, and back), sound, `.wsc` scripts (disassemble, rebuild), text as PO (export, check, apply, character map, `.txt` import); movies through `mpeg1` |
+| [`yeti-regista`](yeti-regista/) | Yeti/Regista engine | CROSS†CHANNEL -Final Complete- (2014, PC) | CRIWARE `.cpk` packs through `criware` (list, extract, repack edited members; ported from VNTools' Yeti Tools), Yeti LZSS (decompress and compress) |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), [Summer Radish Vacation!!](https://yamato6.github.io/VNRevival-web/games/summer-radish/)'s (`summer_op.mpg`), CROSS†CHANNEL's (WillPlus edition) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
+| [`criware`](criware/) | any (CRIWARE) | CROSS†CHANNEL -Final Complete- | `.cpk` packs (TOC and ITOC; write ITOC packs), `@UTF` tables (read and write), CRILAYLA, HCA detection |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write; character maps and the Python VNTools' text files |
 
 ## Command line
@@ -74,6 +76,9 @@ vntools advhd pack    extracted/Rio --output Rio.arc
 vntools advhd images  "<game>" --output png
 vntools advhd disasm  "<game>/Rio.arc" --output listing
 vntools advhd text apply "<game>/Rio.arc" po --output Rio.arc
+vntools yeti list    "<game>/data/sys.cpk"
+vntools yeti extract "<game>/data/bg.cpk" --output extracted/bg --ids 0-40
+vntools yeti pack    "<game>/data/sys.cpk" extracted/sys --output sys.cpk
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 vntools mpeg info    "<game>/TITLE.DAT"
@@ -116,6 +121,7 @@ points at the install; see each crate's README.
   FORMATS.md       reverse-engineering notes for that engine
 indeo/             AVI movies and the Indeo 5 video codec
 mpeg1/             MPEG-1 movies: program streams, video, Layer II sound
+criware/           CRIWARE .cpk packs, @UTF tables and CRILAYLA
 vntools-po/        PO files, the format game translations are exchanged in
 vntools-cli/       the `vntools` command, one subcommand per engine
 ```

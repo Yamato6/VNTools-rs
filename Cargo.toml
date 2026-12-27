@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["favorite-fvp", "flyingshine-fs", "indeo", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "vntools-cli", "vntools-po", "willplus-advhd"]
+members = ["criware", "favorite-fvp", "flyingshine-fs", "indeo", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "vntools-cli", "vntools-po", "willplus-advhd", "yeti-regista"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ license = "MIT"
 repository = "https://github.com/Yamato6/VNTools-rs"
 
 [workspace.dependencies]
+criware = { path = "criware" }
 favorite-fvp = { path = "favorite-fvp" }
 flyingshine-fs = { path = "flyingshine-fs" }
 indeo = { path = "indeo" }
@@ -22,6 +23,7 @@ overflow-mainsystem = { path = "overflow-mainsystem" }
 topcat-tcd3 = { path = "topcat-tcd3" }
 vntools-po = { path = "vntools-po" }
 willplus-advhd = { path = "willplus-advhd" }
+yeti-regista = { path = "yeti-regista" }
 clap = { version = "4.5", features = ["derive"] }
 encoding_rs = "0.8"
 flate2 = "1"
