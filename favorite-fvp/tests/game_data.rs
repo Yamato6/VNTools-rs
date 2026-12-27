@@ -276,3 +276,79 @@ fn script_parses_rebuilds_and_relocates() {
         "grow and shrink did not give the original"
     );
 }
+
+#[test]
+fn script_text_exports_and_applies() {
+    use favorite_fvp::Hcb;
+    use favorite_fvp::text::{self, CharMap, Translation};
+
+    let Some(path) = game_file("Hoshimemo_HD.hcb") else {
+        eprintln!("FVP_GAME_DIR not set, skipping");
+        return;
+    };
+    let data = std::fs::read(path).unwrap();
+    let hcb = Hcb::parse(&data).unwrap();
+    let entries = text::entries(&hcb);
+    assert_eq!(entries.len(), 115_344);
+    assert_eq!(entries.iter().filter(|e| e.text.is_empty()).count(), 105);
+    // Most lines are pushed twice: as written, then wrapped shorter for
+    // another function.
+    let shown_by = |f: &str| {
+        entries
+            .iter()
+            .filter(|e| e.consumer.as_deref() == Some(f))
+            .count()
+    };
+    assert_eq!(
+        (
+            shown_by("call FUNCTION_4339"),
+            shown_by("call FUNCTION_4341")
+        ),
+        (55_208, 55_199)
+    );
+    assert_eq!(entries[20_000].text, "Say cheese!");
+
+    let mut catalog = text::export("Hoshimemo_HD.hcb", &hcb, "es", None);
+    assert_eq!(catalog.messages.len(), 115_239);
+    assert_eq!(
+        catalog.messages[0].context.as_deref(),
+        Some("hoshimemo_hd:0")
+    );
+
+    // A catalog with every text copied unchanged rebuilds the same file.
+    for m in &mut catalog.messages {
+        m.string.clone_from(&m.id);
+    }
+    let mut translation = Translation::new();
+    assert!(translation.add_catalog("hd.po", &catalog).is_empty());
+    let (same, progress, issues) = translation.apply("Hoshimemo_HD.hcb", &hcb, None, false);
+    assert!(issues.is_empty());
+    assert_eq!(progress.translated, 115_239);
+    assert!(same.to_bytes().unwrap().0 == data);
+
+    // Accents through a character map come back in a new export.
+    let map = CharMap::parse("á=ｱ\né=ｲ\n").unwrap();
+    let index = catalog
+        .messages
+        .iter()
+        .position(|m| m.id == "Say cheese!")
+        .unwrap();
+    for m in &mut catalog.messages {
+        m.string.clear();
+    }
+    catalog.messages[index].string = "Di patata, José, ya está!".into();
+    let mut translation = Translation::new();
+    translation.add_catalog("hd.po", &catalog);
+    let (out, progress, issues) = translation.apply("Hoshimemo_HD.hcb", &hcb, Some(&map), false);
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!((progress.translated, progress.replaced), (1, 1));
+    let (bytes, reloc) = out.to_bytes().unwrap();
+    assert!(reloc.moved);
+    let back = Hcb::parse(&bytes).unwrap();
+    let again = text::export("Hoshimemo_HD.hcb", &back, "es", Some(&map));
+    assert_eq!(again.messages[index].id, "Di patata, José, ya está!");
+    assert_eq!(
+        text::entries(&back)[20_000].text,
+        "Di patata, Josｲ, ya estｱ!"
+    );
+}

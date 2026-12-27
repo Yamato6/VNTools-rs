@@ -13,6 +13,7 @@ the Python [VNTools](https://github.com/Yamato6/VNTools).
 | Music and voices (Ogg Vorbis), sound effects (RIFF WAVE) | ✅ standard files, extracted as is |
 | NVSG pictures (formats 0–4: BGR, BGRA, frames, grey, mask) | ✅ to PNG and back, with the Python tool's `decode_log.txt`; every picture of the install decodes (two damaged backgrounds with `decode_lenient`) |
 | `.hcb` script (bytecode and sysdesc) | ✅ parse, list (`disasm`), write; rebuilds byte for byte, and relocates jumps, calls, `ThreadStart` pointers and the entry point when texts change length |
+| `.hcb` text | ✅ export to PO, check, apply (relocating or fixed size), character map for a patched font, import of the Python tool's text files; same output as the Python rebuild |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -25,9 +26,11 @@ read, and every pack is rebuilt and compared with the original byte for
 byte; every NVSG picture (3 494, packed and loose) decodes, and the first
 of each format in each place encodes back to the same pixels. The script
 parses and rebuilds byte for byte, and gives the original back after some
-texts are lengthened and restored.
+texts are lengthened and restored; its text exports, applies unchanged to
+the same file, and a translation through a character map exports back
+with its accents.
 
-`fuzz/` has `pack`, `nvsg` and `hcb` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+`fuzz/` has `pack`, `nvsg`, `hcb` and `text` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain):
 
 ```sh
@@ -51,6 +54,10 @@ vntools fvp encode  png/bg --output extracted/bg          # headers from png/bg/
 vntools fvp decode  "<game>/graph/gaiji_heart" --output heart.png
 vntools fvp encode  heart.png --output gaiji_heart --format 4
 vntools fvp disasm  "<game>/Hoshimemo_HD.hcb" --output hoshimemo.txt
+vntools fvp text export     "<game>/Hoshimemo_HD.hcb" --output po --lang es
+vntools fvp text import-txt "<game>/Hoshimemo_HD.hcb" strings.txt --output po --lang es
+vntools fvp text check      "<game>/Hoshimemo_HD.hcb" po --charmap charmap.txt
+vntools fvp text apply      "<game>/Hoshimemo_HD.hcb" po --charmap charmap.txt --output Hoshimemo_HD.hcb
 ```
 
 `extract` writes each member as `NNNN_<name>`, where `NNNN` is its place

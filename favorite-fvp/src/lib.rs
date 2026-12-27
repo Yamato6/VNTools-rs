@@ -7,6 +7,7 @@
 pub mod hcb;
 pub mod nvsg;
 pub mod pack;
+pub mod text;
 
 pub use hcb::{Hcb, HcbError, Instr, Operand, Relocation, Sysdesc};
 pub use nvsg::{Damage, Format, Header, NvsgError, Picture};

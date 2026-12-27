@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use clap::Subcommand;
 use favorite_fvp::hcb::{self, Hcb, Operand, Sysdesc};
 use favorite_fvp::nvsg::{self, Format, Header, Picture};
+use favorite_fvp::text::{self, CharMap, Translation};
 use favorite_fvp::{Entry, Kind, NewMember, Pack, PackWriter};
 use serde_json::{Map, Value, json};
 
+use crate::adv2::percent;
 use crate::to_json;
 
 /// Written next to extracted members: each file's member name, read back by
@@ -98,6 +100,91 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Export an .hcb script's text for translation, check or apply a
+    /// translation, or import the text files of the Python VNTools.
+    #[command(subcommand)]
+    Text(TextCommand),
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write a PO file with every non-empty string of the script, ready
+    /// for translation.
+    Export {
+        /// Path to the .hcb script.
+        script: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO header (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Character map of a patched font (`á=ｱ` per line): the script's
+        /// replacements are exported as their originals.
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Overwrite a PO file that already exists.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Turn the text files of the Python VNTools (ID|0xADDRESS|TEXT) into a
+    /// PO file, keyed by the addresses of the original script.
+    ImportTxt {
+        /// Path to the original .hcb script the text files were made from.
+        script: PathBuf,
+        /// One or more text files (several: their lines in order, a later
+        /// line for the same address winning).
+        #[arg(required = true)]
+        txt: Vec<PathBuf>,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Language code for the PO header (e.g. es, en, pt_BR).
+        #[arg(short, long, default_value = "")]
+        lang: String,
+        /// Character map of a patched font, as for `export`.
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Overwrite a PO file that already exists.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a folder of translated PO files against the script: stale or
+    /// unknown entries, text Shift-JIS cannot hold, texts cut to fit, and
+    /// progress.
+    Check {
+        /// Path to the .hcb script.
+        script: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// Character map of a patched font (`á=ｱ` per line).
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Keep every string at its original size (padded with spaces or
+        /// cut), so no code moves.
+        #[arg(long)]
+        fixed: bool,
+    },
+    /// Write a copy of the script with the translations applied, moving
+    /// jumps and calls after strings that changed size. Strings whose
+    /// translation has a problem keep the original (see `check`).
+    Apply {
+        /// Path to the .hcb script.
+        script: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// The .hcb to write (may be the input; replaced only once it is
+        /// complete).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Character map of a patched font (`á=ｱ` per line).
+        #[arg(long)]
+        charmap: Option<PathBuf>,
+        /// Keep every string at its original size (padded with spaces or
+        /// cut), so no code moves.
+        #[arg(long)]
+        fixed: bool,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -158,6 +245,34 @@ pub fn run(command: Command) -> Result<(), String> {
             }
         }
         Command::Disasm { script, output } => disasm(&script, &output),
+        Command::Text(TextCommand::Export {
+            script,
+            output,
+            lang,
+            charmap,
+            force,
+        }) => text_export(&script, &output, &lang, charmap.as_deref(), force),
+        Command::Text(TextCommand::ImportTxt {
+            script,
+            txt,
+            output,
+            lang,
+            charmap,
+            force,
+        }) => text_import_txt(&script, &txt, &output, &lang, charmap.as_deref(), force),
+        Command::Text(TextCommand::Check {
+            script,
+            translation,
+            charmap,
+            fixed,
+        }) => text_check(&script, &translation, charmap.as_deref(), fixed),
+        Command::Text(TextCommand::Apply {
+            script,
+            translation,
+            output,
+            charmap,
+            fixed,
+        }) => text_apply(&script, &translation, &output, charmap.as_deref(), fixed),
     }
 }
 
@@ -805,6 +920,154 @@ fn disasm(path: &Path, output: &Path) -> Result<(), String> {
         count(hcb::OP_INITSTACK),
         count(hcb::OP_PUSHSTRING),
         hcb.instrs.iter().filter(|i| i.name().is_none()).count()
+    );
+    Ok(())
+}
+
+fn read_text(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn read_charmap(path: Option<&Path>) -> Result<Option<CharMap>, String> {
+    path.map(|p| CharMap::parse(&read_text(p)?).map_err(|e| format!("{}: {e}", p.display())))
+        .transpose()
+}
+
+/// The file name the script is keyed by.
+fn script_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
+fn text_export(
+    path: &Path,
+    output: &Path,
+    lang: &str,
+    charmap: Option<&Path>,
+    force: bool,
+) -> Result<(), String> {
+    let hcb = read_script(path)?;
+    let charmap = read_charmap(charmap)?;
+    let name = script_name(path);
+    let file = output.join(format!("{}.po", text::script_key(&name)));
+    let catalog = text::export(&name, &hcb, lang, charmap.as_ref());
+    crate::write_catalogs(output, vec![(file, catalog)], force)
+}
+
+fn text_import_txt(
+    path: &Path,
+    txt: &[PathBuf],
+    output: &Path,
+    lang: &str,
+    charmap: Option<&Path>,
+    force: bool,
+) -> Result<(), String> {
+    let hcb = read_script(path)?;
+    let charmap = read_charmap(charmap)?;
+    let mut texts = std::collections::BTreeMap::new();
+    for file in txt {
+        let (found, warnings) = text::read_txt(&read_text(file)?);
+        for w in warnings {
+            eprintln!("{}: {w}", file.display());
+        }
+        texts.extend(found);
+    }
+    let name = script_name(path);
+    let mut catalog = text::export(&name, &hcb, lang, charmap.as_ref());
+    for w in text::fill_from_txt(&mut catalog, &hcb, &texts) {
+        eprintln!("warning: {w}");
+    }
+    let translated = catalog
+        .messages
+        .iter()
+        .filter(|m| m.is_translated())
+        .count();
+    let file = output.join(format!("{}.po", text::script_key(&name)));
+    crate::write_catalogs(output, vec![(file, catalog)], force)?;
+    println!(
+        "{} lines read, {translated} differ from the script and were imported",
+        texts.len()
+    );
+    Ok(())
+}
+
+/// Loads the translation and applies it to the script, reporting issues
+/// and progress. Returns the translated script and the number of issues.
+fn translate(
+    path: &Path,
+    hcb: &Hcb,
+    dir: &Path,
+    charmap: Option<&Path>,
+    fixed: bool,
+) -> Result<(Hcb, usize), String> {
+    let charmap = read_charmap(charmap)?;
+    let (translation, mut issues) =
+        Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let name = script_name(path);
+    issues.extend(translation.unknown_scripts([name.as_str()]));
+    let (out, p, found) = translation.apply(&name, hcb, charmap.as_ref(), fixed);
+    issues.extend(found);
+    for issue in &issues {
+        eprintln!("{issue}");
+    }
+    println!(
+        "translated {} of {} texts ({}%): {} grew, {} shrank, {} cut, {} padded, {} with mapped characters",
+        p.translated,
+        p.total,
+        percent(p.translated, p.total),
+        p.grew,
+        p.shrank,
+        p.cut,
+        p.padded,
+        p.replaced
+    );
+    Ok((out, issues.len()))
+}
+
+fn text_check(path: &Path, dir: &Path, charmap: Option<&Path>, fixed: bool) -> Result<(), String> {
+    let hcb = read_script(path)?;
+    let (out, issues) = translate(path, &hcb, dir, charmap, fixed)?;
+    out.to_bytes().map_err(|e| e.to_string())?;
+    if issues == 0 {
+        Ok(())
+    } else {
+        Err(format!("{issues} problems found"))
+    }
+}
+
+fn text_apply(
+    path: &Path,
+    dir: &Path,
+    output: &Path,
+    charmap: Option<&Path>,
+    fixed: bool,
+) -> Result<(), String> {
+    let hcb = read_script(path)?;
+    let (out, issues) = translate(path, &hcb, dir, charmap, fixed)?;
+    let (data, relocation) = out.to_bytes().map_err(|e| e.to_string())?;
+    // Written next to the output, then renamed: the output may be the input.
+    let tmp = output.with_extension("hcb.tmp");
+    fs::write(&tmp, &data).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    fs::rename(&tmp, output).map_err(|e| format!("{}: {e}", output.display()))?;
+    println!(
+        "wrote {} ({} bytes, was {}); relocated {} jumps, {} function pointers{}{}",
+        output.display(),
+        data.len(),
+        hcb.code_end() as usize + hcb.sysdesc.len(),
+        relocation.jumps,
+        relocation.function_pointers,
+        if relocation.entry_point {
+            ", the entry point"
+        } else {
+            ""
+        },
+        if issues > 0 {
+            format!("; {issues} problems (see above)")
+        } else {
+            String::new()
+        }
     );
     Ok(())
 }

@@ -207,3 +207,54 @@ for line. Unlike the Python tool, it does not add a `label_` line before
 functions that are called before they are defined (402 of them), and the
 entry point it shows is the sysdesc's (the Python footer shows the end
 of the code under that name).
+
+### Text
+
+The 115 344 `pushstring` operands are all the text of the game, and
+more: 105 are empty, and the rest include file and resource names
+(`BG002_000`, `graph/`, `voice/0000010`), debug messages and the font
+name. The function that takes a string tells them apart, but its number
+is the game's own: in 星空のメモリア HD, 55 208 strings go to
+`call FUNCTION_4339` and 55 199 to `call FUNCTION_4341`, which receive
+most lines twice, as written and wrapped shorter for a narrower box:
+
+```text
+pushstring "A camera flash hit me right in the face."  ; [STR_20004]
+pushtrue
+pushtrue
+pushtrue
+call FUNCTION_4339
+pushstring "A camera flash hit me right in~the face."  ; [STR_20005]
+pushtrue
+pushtrue
+pushtrue
+call FUNCTION_4341
+```
+
+No string holds a control character; `~` (53 017 strings) marks where
+a line breaks. The Steam HD script already holds the English text.
+
+`vntools fvp text export` writes every non-empty string as a PO message
+keyed `<script>:<n>`, `n` being the string's number in file order (the
+`[STR_n]` of the listing, D6), with the call or syscall that takes it as
+a comment. `text apply` writes translations as Shift-JIS, cut at a
+character boundary to 254 bytes like the Python tool, and refuses control
+characters (the Python tool writes them). Translations that do not change
+size move nothing; others go through the relocation above. With
+`--fixed` each string keeps its size, padded with spaces or cut, as the
+Python tool's fixed mode.
+
+Shift-JIS has no accented Latin letters. As in the Python tool, a
+character map (`--charmap`, `á=ｱ` per line, `#` comments, the first `=`
+after the first character splitting the pair) writes each original as a
+character Shift-JIS has, longer originals first, and a patched font draws
+it as the original; `text export --charmap` turns the replacements back.
+
+`text import-txt` reads the Python tool's text files (`ID|0xADDRESS|TEXT`,
+`\n`, `\r` and `\\` escaped, lines starting with `#` or `<` skipped, so
+the files of `hcb-split` can be given together) and writes a PO file,
+matching lines by the address of the string in the original script. With
+the same text file and character map, the Python rebuild and `text apply`
+give the same file in fixed mode, and in relocating mode differ only in
+the 31 numbers described above (tested with 921 strings lengthened,
+shortened, cut, given accents and given a character Shift-JIS lacks).

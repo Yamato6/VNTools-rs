@@ -98,9 +98,9 @@ when a step is done.
 - [x] `.bin` packs: list, extract, pack with `_bininfo.json`; all 12 shipped packs rebuild byte for byte; extraction matches the Python tool
 - [x] NVSG pictures: to PNG and back with `decode_log.txt`, pixel-equal to the Python tool; format 4 (masks) that it lacks; two damaged backgrounds decoded with a warning
 - [x] `.hcb` script: parse, sysdesc, `disasm` listing (same lines as the Python tool), rebuild byte for byte and with relocation (only the `ThreadStart` function pointers, not the 31 numbers the Python tool moves by chance)
-- [ ] `.hcb` text: export as PO, check, apply with the rebuild, character table, import of the Python `.txt` files
+- [x] `.hcb` text: export as PO (`<script>:<string number>`), check, apply relocating or fixed size, character map, import of the Python `.txt` files; same bytes as the Python rebuild (fixed) or but for its 31 chance numbers (relocating)
 - [ ] Font patch from the character table
-- [x] Fuzz targets: pack, nvsg, hcb (5 min each clean); crate README and FORMATS.md (packs, pictures, script)
+- [x] Fuzz targets: pack, nvsg, hcb, text (5 min each clean); crate README and FORMATS.md (packs, pictures, script)
 
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
