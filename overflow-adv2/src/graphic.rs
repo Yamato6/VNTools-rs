@@ -23,6 +23,8 @@ pub enum GraphicKind {
     Bgr { width: u32, height: u32 },
     /// Uncompressed bottom-up 8-bit values.
     Gray { width: u32, height: u32 },
+    /// `.map`: uncompressed top-down 8-bit values (click maps).
+    Map { width: u32, height: u32 },
     /// `.sanm` (build 201): a screen rectangle, then its `B, G, R` pixels.
     Sanm,
     /// `.bmp` (build 201): a Windows bitmap.
@@ -134,8 +136,13 @@ pub fn kind(name: &str, size: usize) -> Result<GraphicKind, ImageError> {
             width: 250,
             height: 200,
         },
-        // Full-screen transition masks, masks and click maps.
-        "alpm" | "msk" | "map" => screen_gray,
+        // Full-screen transition masks and masks.
+        "alpm" | "msk" => screen_gray,
+        // Click maps, read top-down (`0x419f80`).
+        "map" => GraphicKind::Map {
+            width: SCREEN_WIDTH,
+            height: SCREEN_HEIGHT,
+        },
         // Staff roll: 608 pixels wide, as tall as needed.
         "rol" => rows(name, size, 608, 1)?,
         "sanm" => GraphicKind::Sanm,
@@ -170,6 +177,7 @@ pub fn decode(name: &str, data: &[u8]) -> Result<Vec<Picture>, ImageError> {
         GraphicKind::Char => single(image::decode_char(data, SCREEN_WIDTH, SCREEN_HEIGHT)?),
         GraphicKind::Bgr { width, height } => single(image::decode_bgr(data, width, height)?),
         GraphicKind::Gray { width, height } => single(image::decode_gray(data, width, height)?),
+        GraphicKind::Map { width, height } => single(image::decode_map(data, width, height)?),
         GraphicKind::Sanm => Ok(vec![decode_sanm(data)?]),
         GraphicKind::Bmp => single(image::decode_bmp(data)?),
         GraphicKind::Anim => {
@@ -253,6 +261,13 @@ mod tests {
             GraphicKind::Gray {
                 width: 608,
                 height: 89
+            }
+        );
+        assert_eq!(
+            kind("RIRE.MAP", 480_000).unwrap(),
+            GraphicKind::Map {
+                width: 800,
+                height: 600
             }
         );
         assert!(matches!(

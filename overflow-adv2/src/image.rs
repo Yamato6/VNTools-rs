@@ -11,6 +11,7 @@
 //! * [`decode_char`]: 24-bit sprite with alpha, run-length coded per row
 //!   (`DecodeChr`).
 //! * [`decode_bgr`] / [`decode_gray`]: uncompressed 24-bit and 8-bit pixels.
+//! * [`decode_map`]: uncompressed 8-bit click maps, stored top-down.
 //! * [`decode_bmp`]: a plain 24-bit Windows bitmap.
 
 use thiserror::Error;
@@ -152,8 +153,18 @@ pub fn decode_bgr(data: &[u8], width: u32, height: u32) -> Result<Image, ImageEr
     })
 }
 
+/// Decodes an uncompressed top-down 8-bit click map (`.map`). The engine
+/// copies the file into its hit buffer as stored and reads the value of
+/// `(x, y)` at `y * width + x` (`PMAIL.EXE` `0x419f80`), so the rows are
+/// not turned over as in [`decode_gray`].
+pub fn decode_map(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
+    let mut image = decode_gray(data, width, height)?;
+    flip_rows(&mut image.pixels, width as usize);
+    Ok(image)
+}
+
 /// Decodes an uncompressed bottom-up 8-bit image (`.alpf`, `.alpa`,
-/// `.alpm`, `.msk`, `.map`, `.rol`).
+/// `.alpm`, `.msk`, `.rol`).
 pub fn decode_gray(data: &[u8], width: u32, height: u32) -> Result<Image, ImageError> {
     let expected = pixel_count(width, height)?;
     if data.len() != expected {
@@ -567,6 +578,9 @@ mod tests {
         assert_eq!(img.pixels, [6, 5, 4, 3, 2, 1]);
         let img = decode_gray(&[1, 2, 3, 4, 5, 6], 3, 2).unwrap();
         assert_eq!(img.pixels, [4, 5, 6, 1, 2, 3]);
+        let img = decode_map(&[1, 2, 3, 4, 5, 6], 3, 2).unwrap();
+        assert_eq!(img.pixels, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(img.format, PixelFormat::Gray8);
         assert_eq!(
             decode_gray(&[0; 5], 3, 2),
             Err(ImageError::BadSize {

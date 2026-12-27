@@ -173,7 +173,7 @@ Common rules:
 * The screen is **800 × 600**.
 * Rows are stored **bottom-up** and pixels as **`B, G, R`**, like a BMP
   without its headers. This holds for every format below, including the
-  8-bit ones.
+  8-bit ones, except the click maps (`.map`), which are top-down.
 * `GRAPHIC.DAT` members are LZSS-compressed in the pack; the formats below
   describe the data after decompression.
 
@@ -190,7 +190,7 @@ Common rules:
 | `.alpa` | 1 | raw 8-bit | 250 × 200 |
 | `.alpm` | 3 | raw 8-bit | 800 × 600 (transition masks) |
 | `.msk` | 1 | raw 8-bit | 800 × 600 |
-| `.map` | 4 | raw 8-bit | 800 × 600 (menu click regions) |
+| `.map` | 4 | raw 8-bit, **top-down** | 800 × 600 (menu click regions; see below) |
 | `.rol` | 15 | raw 8-bit | 608 wide (staff roll) |
 
 Every one of the 2 359 files decodes with these rules
@@ -297,6 +297,24 @@ Raw BGR24. `PMAIL.EXE` passes each size to its blit routine (`0x40df50`).
 | `mailmes_c`, `mailmes_d`, `mailmes_u` | 273 × 12, 273 × 18, 273 × 50 |
 | `ok`, `error` | 98 × 28 (identical files, not referenced by the EXE; size found by inspection) |
 | `pass_c`, `pass_o` | 97 × 27 (same) |
+
+### `.map`
+
+Click maps: each byte is the number of the button under that pixel (0
+or 255 for none). The engine copies the file into its hit buffer as
+stored (`OMAMENU00.MAP` in `0x41e9f0`, `cgmode00.MAP` in `0x42a4c0`,
+`RIRE.MAP` at `0x40387b`) and reads the button at `(x, y)` from
+`y · 800 + x` (`0x419f80`), so the first row is the top of the screen,
+unlike the pictures. The buttons line up with their pictures that way:
+`RIRE.MAP`'s close button (254) is at y 126–144, where `RIRE.CHAR` draws
+it. Pleasure Box's `rire.map` is the same file.
+
+| File | Values |
+|---|---|
+| `OMAMENU00.MAP` | 1–4: CG mode, recollection, music mode, exit |
+| `cgmode00.MAP` | 1–12 thumbnails, 13 and 14 previous and next page, 15–18 the row of tabs in front, 19–22 the row behind, 23 exit |
+| `musmode00.map` | 25 exit, 26–30 the player's buttons |
+| `RIRE.MAP` | 250–253 page back, back, forward, page forward; 254 close |
 
 ### `.rol`
 
