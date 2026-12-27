@@ -86,6 +86,10 @@ when a step is done.
 - [x] Fuzz targets: xml_script, ini_utf16, xml_save (5 min each clean); pack, lz and graphic shared with the older MainSystem
 - [x] VNRevival backend (`vnr-summer-radish`, complete in 1.3.0)
 
+### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)
+- [x] `.pd` packs (`PackOnly`, `PackPlus`): list, extract, pack with `_pdinfo.json`; the shipped packs rebuild byte for byte; extraction matches the Python tool
+- [x] Fuzz target: pack (5 min clean)
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet
@@ -93,5 +97,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS engine done
+- [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)

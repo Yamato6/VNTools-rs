@@ -23,6 +23,8 @@
 *.scr
 *.SCR
 *.BIN
+*.pd
+*.PD
 *.mod
 /extracted/
 /out/

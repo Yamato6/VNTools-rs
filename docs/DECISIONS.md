@@ -6,7 +6,7 @@ Settled choices for VNTools-rs. New ones get the next number.
 DLLs and anything else from a game stay out (`.gitignore`). Readers take the
 user's own copy; tests find it through an environment variable per engine
 (`ADV2_GAME_DIR`, `ADV3_GAME_DIR`, `LPP_GAME_DIR`, `TCD3_GAME_DIR`,
-`MAINSYSTEM_GAME_DIR`) and are skipped when it is not set.
+`MAINSYSTEM_GAME_DIR`, `FS_GAME_DIR`) and are skipped when it is not set.
 
 **D2. Fields come from the program, not from guesses.** A format is reversed
 from the game's own loaders (Ghidra), every member of every pack is decoded
@@ -97,3 +97,18 @@ changes only the value on the line that set it. `Profile::to_engine_bytes`
 writes what `LocalProfile.mod` writes (`[name]` and `key=value`, LF, no
 comments); use it for files the engine itself saves, such as
 `SAVE\SMRADISH.INI`.
+
+**D20. Engines from the Python VNTools are ported at parity.** Each port
+does what its Python tool does (packs, pictures, sound, text, repacking),
+in its own crate with a `vntools <engine>` subcommand, and with round-trip
+tests, a game-data test and fuzz targets (D1, D4, D5). The Python tool is
+the oracle: extractions are compared with its output. Fields come from the
+shipped files and the Python tool's notes, marked 🔶 in FORMATS.md; the
+executable is opened only when the data leaves a question (a relaxation of
+D2). Ports have no saves, screens or VNRevival backend.
+
+**D21. Ported engines rebuild their text into the game's files.** They
+are not played by VNRevival, so for them D7 does not apply: a translation
+is applied by rebuilding the engine's own scripts. Text is exported and
+read back as PO (D6), and a command imports the `.txt` translations made
+with the Python tools so that work is not lost.

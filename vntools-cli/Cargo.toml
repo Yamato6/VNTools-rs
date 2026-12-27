@@ -13,6 +13,7 @@ name = "vntools"
 path = "src/main.rs"
 
 [dependencies]
+flyingshine-fs.workspace = true
 indeo.workspace = true
 mpeg1.workspace = true
 overflow-adv2.workspace = true
@@ -22,6 +23,7 @@ overflow-mainsystem.workspace = true
 topcat-tcd3.workspace = true
 clap.workspace = true
 png.workspace = true
+serde_json.workspace = true
 encoding_rs.workspace = true
 vntools-po.workspace = true
 

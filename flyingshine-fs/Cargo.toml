@@ -1,0 +1,15 @@
+[package]
+name = "flyingshine-fs"
+description = "Reader and writer for the .pd packs of FlyingShine's FS engine (CROSS†CHANNEL, 2003)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -11,6 +11,7 @@ use clap::{Parser, Subcommand};
 mod adv2;
 mod adv3;
 mod avi;
+mod flyingshine;
 mod lpp;
 mod mainsystem;
 mod mpeg;
@@ -35,6 +36,9 @@ enum Engine {
     /// AVI movies (Indeo 5 video, PCM sound).
     #[command(subcommand)]
     Avi(avi::Command),
+    /// FlyingShine's FS engine (CROSS†CHANNEL): .pd packs.
+    #[command(subcommand)]
+    Fs(flyingshine::Command),
     /// Overflow's first engine (Large PonPon): .DAT packs.
     #[command(subcommand)]
     Lpp(lpp::Command),
@@ -55,6 +59,7 @@ fn main() -> ExitCode {
         Engine::Adv2(command) => adv2::run(command),
         Engine::Adv3(command) => adv3::run(command),
         Engine::Avi(command) => avi::run(command),
+        Engine::Fs(command) => flyingshine::run(command),
         Engine::Lpp(command) => lpp::run(command),
         Engine::Mainsystem(command) => mainsystem::run(command),
         Engine::Mpeg(command) => mpeg::run(command),
