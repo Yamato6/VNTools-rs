@@ -431,12 +431,21 @@ dependencies = [
  "serde_json",
  "topcat-tcd3",
  "vntools-po",
+ "willplus-advhd",
 ]
 
 [[package]]
 name = "vntools-po"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "willplus-advhd"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
  "thiserror",
 ]
 

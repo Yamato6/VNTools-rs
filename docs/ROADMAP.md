@@ -104,6 +104,13 @@ when a step is done.
 - [x] Parity with the Python tool's commands (`hcb-strings`, `hcb-split` and `hcb-merge` replaced by PO export and `text import-txt`; `disasm --charmap` for `hcb-decode --reverse`)
 - [ ] See a translated scene with the patched font in the running game
 
+### WillPlus AdvHD engine — CROSS†CHANNEL, WillPlus edition (`willplus-advhd`, ported from VNTools)
+- [x] `.arc` packs: list, extract, pack; the shipped packs rebuild byte for byte; extraction matches the Python tool
+- [ ] WIPF pictures (LZSS): to PNG with masks as transparency, and back (`images`, `images-pack`), audio
+- [ ] `.wsc` scripts: decrypt, parse, disassemble, rebuild with relocated jumps
+- [ ] Text for translation: PO export, check, apply (relocating or fixed size), character map, import of the Python `.txt` files
+- [ ] Fuzz targets, crate README and FORMATS.md
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet
@@ -111,6 +118,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS and FVP engines done
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS and FVP engines done, AdvHD in progress
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)

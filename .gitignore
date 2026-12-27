@@ -41,3 +41,15 @@
 *.bin
 *.hcb
 *.HCB
+
+# AdvHD engine data
+*.arc
+*.ARC
+*.wsc
+*.WSC
+*.wip
+*.WIP
+*.msk
+*.MSK
+*.mos
+*.MOS

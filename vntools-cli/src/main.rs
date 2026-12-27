@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 
 mod adv2;
 mod adv3;
+mod advhd;
 mod avi;
 mod flyingshine;
 mod fvp;
@@ -34,6 +35,9 @@ enum Engine {
     /// OverflowADV3 engine (Snow Radish Vacation): .DAT packs.
     #[command(subcommand)]
     Adv3(adv3::Command),
+    /// WillPlus' AdvHD engine (CROSS†CHANNEL, WillPlus edition): .arc packs.
+    #[command(subcommand)]
+    Advhd(advhd::Command),
     /// AVI movies (Indeo 5 video, PCM sound).
     #[command(subcommand)]
     Avi(avi::Command),
@@ -63,6 +67,7 @@ fn main() -> ExitCode {
     let result = match cli.engine {
         Engine::Adv2(command) => adv2::run(command),
         Engine::Adv3(command) => adv3::run(command),
+        Engine::Advhd(command) => advhd::run(command),
         Engine::Avi(command) => avi::run(command),
         Engine::Fs(command) => flyingshine::run(command),
         Engine::Fvp(command) => fvp::run(command),

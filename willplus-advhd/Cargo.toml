@@ -1,0 +1,16 @@
+[package]
+name = "willplus-advhd"
+description = "Reader and writer for the .arc packs, WIPF pictures and .wsc scripts of WillPlus' AdvHD engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+encoding_rs.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

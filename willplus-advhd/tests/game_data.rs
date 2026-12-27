@@ -1,0 +1,122 @@
+//! Checks against a real game install.
+//!
+//! Set `ADVHD_GAME_DIR` to the CROSS†CHANNEL (WillPlus edition) folder, the
+//! one with `CROSSCHANNEL.exe` and the `.arc` packs. Without it these tests
+//! are skipped, so CI never needs copyrighted data.
+
+use std::fs::File;
+use std::io::{self, BufReader, Read, Write};
+use std::path::PathBuf;
+
+use willplus_advhd::arc::{ENTRY_SIZE, TYPE_SIZE, encode_name};
+use willplus_advhd::{Arc, ArcWriter, NewMember};
+
+fn game_file(name: &str) -> Option<PathBuf> {
+    let dir = std::env::var_os("ADVHD_GAME_DIR")?;
+    Some(PathBuf::from(dir).join(name))
+}
+
+/// `(pack, members per type)` for the shipped install.
+const PACKS: &[(&str, &[(&str, usize)])] = &[
+    ("Bgm.arc", &[("OGG", 26)]),
+    (
+        "Chip.arc",
+        &[
+            ("ANM", 9),
+            ("MOS", 25),
+            ("MSK", 134),
+            ("PNG", 133),
+            ("TBL", 9),
+            ("TXT", 1),
+            ("WIP", 44),
+        ],
+    ),
+    ("Chip_B.arc", &[("MSK", 181), ("PNG", 181)]),
+    ("Chip_E.arc", &[("MSK", 10), ("PNG", 10)]),
+    ("Chip_I.arc", &[("MSK", 1), ("PNG", 1)]),
+    ("Chip_S.arc", &[("MSK", 31), ("PNG", 31)]),
+    ("Chip_T.arc", &[("MSK", 399), ("PNG", 399)]),
+    ("Effect.arc", &[("MAT", 9), ("MSK", 1), ("WIP", 9)]),
+    ("Rio.arc", &[("WSC", 324)]),
+    ("Se.arc", &[("OGG", 120)]),
+    ("Voice.arc", &[("OGG", 8704)]),
+];
+
+/// A writer that checks every byte against a reader instead of storing it.
+struct Compare<R: Read> {
+    original: R,
+    position: u64,
+}
+
+impl<R: Read> Write for Compare<R> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let mut expected = vec![0u8; data.len()];
+        self.original.read_exact(&mut expected)?;
+        if let Some(i) = expected.iter().zip(data).position(|(a, b)| a != b) {
+            panic!("first difference at {:#x}", self.position + i as u64);
+        }
+        self.position += data.len() as u64;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn every_member_reads_and_every_pack_rebuilds_byte_for_byte() {
+    for &(name, types) in PACKS {
+        let Some(path) = game_file(name) else { return };
+        let mut arc = Arc::open(&path).unwrap();
+        let entries = arc.entries().to_vec();
+
+        // Types in ASCII order with the expected counts.
+        let mut counts: Vec<(&str, usize)> = Vec::new();
+        for entry in &entries {
+            match counts.last_mut() {
+                Some((ext, n)) if *ext == entry.ext => *n += 1,
+                _ => counts.push((&entry.ext, 1)),
+            }
+        }
+        assert_eq!(counts, types, "{name}");
+
+        // Names sorted by their Shift-JIS bytes within a type, data right
+        // after the tables in table order, up to the end of the file.
+        let tables = 4 + TYPE_SIZE * types.len() as u64 + ENTRY_SIZE * entries.len() as u64;
+        let mut next = tables;
+        for pair in entries.windows(2) {
+            if pair[0].ext == pair[1].ext {
+                let (a, b) = (&pair[0].name, &pair[1].name);
+                assert!(
+                    encode_name(a).unwrap() < encode_name(b).unwrap(),
+                    "{name}: {a} {b}"
+                );
+            }
+        }
+        for entry in &entries {
+            assert_eq!(entry.offset, next, "{name}: {}", entry.file_name());
+            next += entry.size;
+        }
+        assert_eq!(next, std::fs::metadata(&path).unwrap().len(), "{name}");
+
+        let members = entries
+            .iter()
+            .map(|e| NewMember {
+                name: e.name.clone(),
+                ext: e.ext.clone(),
+                size: e.size,
+            })
+            .collect();
+        let compare = Compare {
+            original: BufReader::new(File::open(&path).unwrap()),
+            position: 0,
+        };
+        let mut writer = ArcWriter::new(compare, members).unwrap();
+        for entry in &entries {
+            writer.write_member(&arc.read(entry).unwrap()).unwrap();
+        }
+        let compare = writer.finish().unwrap();
+        assert_eq!(compare.position, next, "{name}");
+    }
+}

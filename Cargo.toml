@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["favorite-fvp", "flyingshine-fs", "indeo", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "vntools-cli", "vntools-po"]
+members = ["favorite-fvp", "flyingshine-fs", "indeo", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "vntools-cli", "vntools-po", "willplus-advhd"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +21,7 @@ overflow-lpp = { path = "overflow-lpp" }
 overflow-mainsystem = { path = "overflow-mainsystem" }
 topcat-tcd3 = { path = "topcat-tcd3" }
 vntools-po = { path = "vntools-po" }
+willplus-advhd = { path = "willplus-advhd" }
 clap = { version = "4.5", features = ["derive"] }
 encoding_rs = "0.8"
 flate2 = "1"
