@@ -28,13 +28,15 @@ picture member is a pak or texture and every sound member HCA, and every
 LZSS member compresses and decompresses back to itself; `sn.bin`
 decompresses to a pak of 353 entries and round trips; every texture of
 `bg`, `bgs` and `sys.cpk` and `font48.xtx` decodes, with the expected
-counts of textures, other leaves and formats.
+counts of textures, other leaves and formats, and encodes back to its own
+bytes; every pak rebuilt with its own leaves gives its bytes back.
 
 ```sh
 YETI_GAME_DIR="<game>" cargo test --release -p yeti-regista --test game_data
 ```
 
-`fuzz/` has `lzss` and `xtx` (pak walk and texture decoding) targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+`fuzz/` has `lzss` and `xtx` (pak walk and rebuild, texture decoding
+and encoding) targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain); see [`criware`](../criware/) for the pack
 targets and the AddressSanitizer DLL on Windows.
 
@@ -46,6 +48,7 @@ vntools yeti extract "<game>/data/sys.cpk" --output extracted/sys
 vntools yeti extract "<game>/data/bg.cpk"  --output extracted/bg --ids 0-40,100
 vntools yeti pack    "<game>/data/sys.cpk" extracted/sys --output sys.cpk
 vntools yeti images  "<game>/data" --output png
+vntools yeti images-pack "<game>/data/sys.cpk" png --output sys.cpk
 vntools yeti extract "<game>/data/sys.cpk" --output extracted/sys --png
 vntools yeti bin-png extracted/sys --output png/sys
 vntools yeti xtx     "<game>/data/font48.xtx" --output font48.png --split
@@ -63,6 +66,11 @@ entries (`00012_003.png`; other leaves as `.bin`), with several members
 at a time (`--workers`), `--resume` after an interruption and `--ids` to
 add some members to an earlier run. `_images.json` records whether each
 member was LZSS and the SHA-1 of each PNG, as the Python tool writes it.
+`images-pack` takes the original pack and that folder (or the whole
+output folder) and writes a copy with the textures whose PNG changed,
+each in its original format and size: DXT5 re-encodes only the 4×4
+blocks that changed, the same bytes as the Python tool. Nothing is
+written if a PNG has the wrong size or cannot be read.
 `extract --png` writes members holding textures as their leaves instead,
 and `bin-png` converts `.bin` files already extracted. `xtx --split`
 writes each channel of `font48.xtx` (a glyph sheet in each) as a grey

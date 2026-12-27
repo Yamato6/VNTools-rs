@@ -133,3 +133,10 @@ keys and padding differ.
 developer, and other engines ship them too. They live in `criware`, like
 `mpeg1` and `indeo`; `yeti-regista` keeps what is Yeti's own (LZSS, pak
 containers, XTX textures, `sn.bin` scripts).
+
+**D25. Yeti's DXT5 encoder follows Pillow's.** Edited DXT5 textures are
+encoded with the same arithmetic as Pillow's BC3 encoder, which the
+Python tool uses (Pillow's licence is permissive), so repacked packs are
+byte-equal to the Python tool's and checkable against it. Unchanged 4×4
+blocks keep their original bytes, so a better encoder would only matter
+for the blocks a translator edits.

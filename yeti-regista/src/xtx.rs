@@ -200,6 +200,183 @@ fn untile(units: &[u8], width: u32, height: u32, pitch: u32) -> Vec<u8> {
     out
 }
 
+/// Linear units in tiled order: the inverse of [`untile`]. Units that land
+/// outside stay zero.
+fn tile(linear: &[u8], width: u32, height: u32, pitch: u32) -> Vec<u8> {
+    let p = pitch as usize;
+    let mut out = vec![0u8; linear.len()];
+    for (i, unit) in out.chunks_exact_mut(p).enumerate() {
+        let (x, y) = tiled_xy(i as u64, width, pitch);
+        if x < u64::from(width) && y < u64::from(height) {
+            let at = (y as usize * width as usize + x as usize) * p;
+            unit.copy_from_slice(&linear[at..at + p]);
+        }
+    }
+    out
+}
+
+/// Encodes `picture` in the format and size of the texture `original`,
+/// whose header, padding pixels and any bytes after the pixels are kept.
+/// The picture must have the original's real size. ARGB4444 rounds each
+/// channel to 4 bits; DXT5 encodes the edited 4×4 blocks with the
+/// arithmetic of Pillow's BC3 encoder and keeps the bytes of unchanged
+/// blocks, so a repack only loses quality where the picture changed.
+pub fn encode(picture: &Rgba, original: &[u8]) -> Result<Vec<u8>, XtxError> {
+    let header = Header::read(original)?;
+    let mut full = decode_full(original)?;
+    let (w, h) = (header.width, header.height);
+    if (picture.width, picture.height) != (w, h)
+        || picture.pixels.len() != w as usize * h as usize * 4
+        || w > full.width
+        || h > full.height
+    {
+        return Err(XtxError::BadSize(format!(
+            "it is {}x{} and the original texture is {w}x{h}",
+            picture.width, picture.height
+        )));
+    }
+    let old = full.pixels.clone();
+    let (row, aw, ah) = (w as usize * 4, full.width, full.height);
+    for (y, line) in picture.pixels.chunks_exact(row).enumerate() {
+        let at = y * aw as usize * 4;
+        full.pixels[at..at + row].copy_from_slice(line);
+    }
+    let body = match header.format {
+        Format::Argb8888 => {
+            let words: Vec<u8> = full
+                .pixels
+                .chunks_exact(4)
+                .flat_map(|p| [p[3], p[0], p[1], p[2]])
+                .collect();
+            tile(&words, aw, ah, 4)
+        }
+        Format::Argb4444 => {
+            let q = |c: u8| ((u32::from(c) * 15 + 127) / 255) as u8;
+            let halves: Vec<u8> = full
+                .pixels
+                .chunks_exact(4)
+                .flat_map(|p| [q(p[3]) << 4 | q(p[0]), q(p[1]) << 4 | q(p[2])])
+                .collect();
+            tile(&halves, aw, ah, 2)
+        }
+        Format::Dxt5 => {
+            let (bw, bh) = (aw / 4, ah / 4);
+            let units = aw as usize * ah as usize;
+            let mut old_blocks = original[HEADER..HEADER + units].to_vec();
+            for pair in old_blocks.chunks_exact_mut(2) {
+                pair.swap(0, 1);
+            }
+            let old_blocks = untile(&old_blocks, bw, bh, 16);
+            let mut blocks = vec![0u8; units];
+            for (b, block) in blocks.chunks_exact_mut(16).enumerate() {
+                let (bx, by) = ((b % bw as usize) * 4, (b / bw as usize) * 4);
+                let mut pixels = [[0u8; 4]; 16];
+                let mut same = true;
+                for (n, pixel) in pixels.iter_mut().enumerate() {
+                    let at = ((by + n / 4) * aw as usize + bx + n % 4) * 4;
+                    pixel.copy_from_slice(&full.pixels[at..at + 4]);
+                    same &= old[at..at + 4] == *pixel;
+                }
+                if same {
+                    block.copy_from_slice(&old_blocks[b * 16..b * 16 + 16]);
+                } else {
+                    block[..8].copy_from_slice(&encode_bc3_alpha(&pixels));
+                    block[8..].copy_from_slice(&encode_bc1_colour(&pixels));
+                }
+            }
+            let mut tiled = tile(&blocks, bw, bh, 16);
+            for pair in tiled.chunks_exact_mut(2) {
+                pair.swap(0, 1);
+            }
+            tiled
+        }
+    };
+    let mut out = Vec::with_capacity(original.len());
+    out.extend_from_slice(&original[..HEADER]);
+    out.extend_from_slice(&body);
+    out.extend_from_slice(&original[HEADER + body.len()..]);
+    Ok(out)
+}
+
+/// The alpha half of a BC3 block, as Pillow encodes it: the block's lowest
+/// and highest alpha as the two ends (lowest first, so the 6-level mode
+/// with exact 0 and 255), and each pixel's level by its distance from the
+/// lowest in tenths of the range, computed in `f32`.
+fn encode_bc3_alpha(pixels: &[[u8; 4]; 16]) -> [u8; 8] {
+    let low = pixels.iter().map(|p| p[3]).min().unwrap();
+    let high = pixels.iter().map(|p| p[3]).max().unwrap();
+    let range = f32::from(high - low);
+    let level = |a: u8| -> u32 {
+        match a {
+            0 => 6,
+            255 => 7,
+            _ => {
+                let distance = if range == 0.0 {
+                    0.0
+                } else {
+                    f32::from(a - low) / range * 10.0
+                };
+                match distance {
+                    d if d < 3.0 => 2,
+                    d if d < 5.0 => 3,
+                    d if d < 7.0 => 4,
+                    _ => 5,
+                }
+            }
+        }
+    };
+    let mut out = [low, high, 0, 0, 0, 0, 0, 0];
+    for half in 0..2 {
+        let bits = (0..8).fold(0u32, |bits, n| {
+            bits | level(pixels[half * 8 + n][3]) << (3 * n)
+        });
+        out[2 + 3 * half..5 + 3 * half].copy_from_slice(&bits.to_le_bytes()[..3]);
+    }
+    out
+}
+
+/// The colour half of a BC3 block, as Pillow encodes it: the block's
+/// lowest and highest RGB565 values as the ends (highest first), and each
+/// pixel's index by its mean distance from the lowest, per channel whose
+/// ends differ, in `f32`, scaled by the integer `6 / channels`.
+fn encode_bc1_colour(pixels: &[[u8; 4]; 16]) -> [u8; 8] {
+    let pack =
+        |p: &[u8; 4]| u16::from(p[0] >> 3) << 11 | u16::from(p[1] >> 2) << 5 | u16::from(p[2] >> 3);
+    let low = pixels.iter().map(pack).min().unwrap();
+    let high = pixels.iter().map(pack).max().unwrap();
+    let (lo, hi) = (rgb565(low), rgb565(high));
+    let index = |p: &[u8; 4]| -> u32 {
+        let mut distance = 0f32;
+        let mut channels = 0;
+        for k in 0..3 {
+            let range = lo[k].abs_diff(hi[k]);
+            if range != 0 {
+                distance += f32::from(u16::from(p[k]).abs_diff(lo[k])) / f32::from(range);
+                channels += 1;
+            }
+        }
+        if channels == 0 {
+            return 0;
+        }
+        distance *= f32::from(6 / channels as u8);
+        match distance {
+            d if d < 1.0 => 1,
+            d if d < 3.0 => 3,
+            d if d < 5.0 => 2,
+            _ => 0,
+        }
+    };
+    let mut out = [0u8; 8];
+    out[..2].copy_from_slice(&high.to_le_bytes());
+    out[2..4].copy_from_slice(&low.to_le_bytes());
+    for (row, byte) in out[4..].iter_mut().enumerate() {
+        *byte = (0..4).fold(0u8, |bits, x| {
+            bits | (index(&pixels[row * 4 + x]) as u8) << (2 * x)
+        });
+    }
+    out
+}
+
 /// Linear BC3 blocks to RGBA, with the arithmetic of Pillow's `bcn`
 /// decoder (truncating divisions; the colour block always in 4-colour
 /// mode, since the alpha is apart).
@@ -316,6 +493,114 @@ mod tests {
             bc3_alpha(&[10, 20, 0xff, 0xff, 0xff, 0, 0, 0])[..8],
             [255; 8]
         );
+    }
+
+    /// A 4x4 block of varied pixels and the bytes Pillow 13 encodes it to.
+    fn sample_block() -> ([[u8; 4]; 16], [u8; 16]) {
+        let pixels = std::array::from_fn(|n| {
+            let alpha = if n < 12 {
+                [0, 255, 40, 200][n % 4]
+            } else {
+                128
+            };
+            [
+                (n * 37) as u8,
+                (n * 91 + 13) as u8,
+                (255 - n * 16) as u8,
+                alpha,
+            ]
+        });
+        let pillow = [
+            0, 255, 190, 234, 171, 190, 74, 146, 101, 229, 35, 0, 0, 0, 0, 208,
+        ];
+        (pixels, pillow)
+    }
+
+    #[test]
+    fn bc3_encoding_matches_pillow() {
+        let (pixels, pillow) = sample_block();
+        assert_eq!(encode_bc3_alpha(&pixels), pillow[..8]);
+        assert_eq!(encode_bc1_colour(&pixels), pillow[8..]);
+        let flat = [[10, 200, 30, 77]; 16];
+        assert_eq!(encode_bc3_alpha(&flat), [77, 77, 146, 36, 73, 146, 36, 73]);
+        assert_eq!(encode_bc1_colour(&flat), [67, 14, 67, 14, 0, 0, 0, 0]);
+    }
+
+    /// Pseudo-random bytes.
+    fn noise(len: usize, seed: u32) -> Vec<u8> {
+        let mut x = seed;
+        (0..len)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (x >> 16) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn unchanged_pictures_encode_to_the_original() {
+        // Every byte comes back: ARGB4444 levels are n * 17, which round
+        // to n again; DXT5 keeps unchanged blocks. (DXT5 surfaces must be
+        // 32 blocks wide and high for every tiled block to land inside.)
+        for (format, aw, ah, unit) in [(0u8, 64, 32, 4), (1, 64, 32, 2), (2, 128, 128, 1)] {
+            let mut body = noise(aw * ah * unit, u32::from(format));
+            body.extend_from_slice(b"trailing");
+            let original = texture(format, aw as u32, ah as u32, 50, 30, &body);
+            let picture = decode(&original).unwrap();
+            assert_eq!(
+                encode(&picture, &original).unwrap(),
+                original,
+                "format {format}"
+            );
+        }
+    }
+
+    #[test]
+    fn edited_pictures_encode_in_the_original_format() {
+        // ARGB: the edit reads back exactly (4444: as 4-bit levels).
+        for (format, pixel) in [
+            (0u8, [0x11, 0x22, 0x33, 0x44]),
+            (1, [0x11, 0x22, 0x33, 0x44]),
+        ] {
+            let unit = if format == 0 { 4 } else { 2 };
+            let original = texture(format, 32, 64, 20, 40, &noise(32 * 64 * unit, 7));
+            let mut picture = decode(&original).unwrap();
+            picture.pixels[4 * 77..4 * 78].copy_from_slice(&pixel);
+            let encoded = encode(&picture, &original).unwrap();
+            assert_eq!(encoded.len(), original.len());
+            let back = decode(&encoded).unwrap();
+            assert_eq!(back.pixels[..4 * 77], picture.pixels[..4 * 77]);
+            assert_eq!(back.pixels[4 * 78..], picture.pixels[4 * 78..]);
+            assert_eq!(back.pixels[4 * 77..4 * 78], pixel);
+        }
+        // DXT5: only the edited block changes, to Pillow's encoding.
+        let original = texture(2, 128, 128, 128, 128, &noise(128 * 128, 3));
+        let mut picture = decode(&original).unwrap();
+        let (pixels, pillow) = sample_block();
+        for (n, pixel) in pixels.iter().enumerate() {
+            let at = ((8 + n / 4) * 128 + 12 + n % 4) * 4;
+            picture.pixels[at..at + 4].copy_from_slice(pixel);
+        }
+        let encoded = encode(&picture, &original).unwrap();
+        let mut expected = original.clone();
+        // Block (3, 2): find where the tiled order stores it.
+        let stored = (0..1024).find(|&i| tiled_xy(i, 32, 16) == (3, 2)).unwrap() as usize;
+        let mut block = pillow;
+        for pair in block.chunks_exact_mut(2) {
+            pair.swap(0, 1);
+        }
+        expected[HEADER + stored * 16..HEADER + stored * 16 + 16].copy_from_slice(&block);
+        assert_eq!(encoded, expected);
+        // A picture of another size is refused.
+        let small = Rgba {
+            width: 127,
+            height: 128,
+            pixels: vec![0; 127 * 128 * 4],
+        };
+        assert!(matches!(
+            encode(&small, &original),
+            Err(XtxError::BadSize(_))
+        ));
     }
 
     #[test]

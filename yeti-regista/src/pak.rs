@@ -3,6 +3,8 @@
 //! offset is the table's size, so the entry count is `first / 16`. Empty
 //! entries have offset and size 0; entries may be paks themselves.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 /// Whether `data` looks like a pak: a table of whole entries whose
 /// non-empty members all lie after the table and inside the data.
 pub fn is_pak(data: &[u8]) -> bool {
@@ -68,6 +70,79 @@ pub fn walk<'a>(data: &'a [u8], prefix: &str) -> Result<Vec<(String, &'a [u8])>,
         }
     }
     Ok(leaves)
+}
+
+/// A pak could not be rebuilt.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum BuildError {
+    #[error("entry {0:?} is not inside a pak")]
+    NoEntry(Vec<usize>),
+    #[error("the pak would be larger than 4 GiB")]
+    TooLarge,
+}
+
+/// The inverse of [`entries`]: the table, then each non-empty entry
+/// aligned to 16 bytes (as the game's paks are laid out).
+pub fn build(entries: &[&[u8]]) -> Result<Vec<u8>, BuildError> {
+    let table = 16 * entries.len();
+    let mut out = vec![0u8; table];
+    for (i, data) in entries.iter().enumerate() {
+        if data.is_empty() {
+            continue;
+        }
+        out.resize(out.len().next_multiple_of(16), 0);
+        let offset = u32::try_from(out.len()).map_err(|_| BuildError::TooLarge)?;
+        let size = u32::try_from(data.len()).map_err(|_| BuildError::TooLarge)?;
+        out[i * 16..i * 16 + 4].copy_from_slice(&offset.to_le_bytes());
+        out[i * 16 + 4..i * 16 + 8].copy_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(data);
+    }
+    u32::try_from(out.len()).map_err(|_| BuildError::TooLarge)?;
+    Ok(out)
+}
+
+/// Replaces leaves of a pak, nested paks included, and rebuilds the paks
+/// on their way. Each key is a leaf's path of entry indices, as in the
+/// names [`walk`] gives (`00012_003_001` is `[3, 1]`); the empty path
+/// replaces `data` itself. Paks touched are laid out again with
+/// [`build`]; the others keep their bytes.
+pub fn replace_leaves(
+    data: &[u8],
+    replacements: &BTreeMap<Vec<usize>, Vec<u8>>,
+) -> Result<Vec<u8>, BuildError> {
+    replace_in(data, replacements, &[])
+}
+
+fn replace_in(
+    data: &[u8],
+    replacements: &BTreeMap<Vec<usize>, Vec<u8>>,
+    at: &[usize],
+) -> Result<Vec<u8>, BuildError> {
+    if let Some(new) = replacements.get(at) {
+        return Ok(new.clone());
+    }
+    let below: BTreeSet<usize> = replacements
+        .keys()
+        .filter(|path| path.len() > at.len() && path.starts_with(at))
+        .map(|path| path[at.len()])
+        .collect();
+    let no_entry = |i: usize| BuildError::NoEntry([at, &[i]].concat());
+    if !is_pak(data) {
+        return Err(no_entry(below.first().copied().unwrap_or(0)));
+    }
+    let old = entries(data);
+    let mut new = Vec::new();
+    for &i in &below {
+        if old.get(i).is_none_or(|sub| sub.is_empty()) {
+            return Err(no_entry(i));
+        }
+        new.push((i, replace_in(old[i], replacements, &[at, &[i]].concat())?));
+    }
+    let mut list = old;
+    for (i, sub) in &new {
+        list[*i] = sub;
+    }
+    build(&list)
 }
 
 /// The non-empty entries of a pak with their indices, last first.
@@ -154,5 +229,51 @@ mod tests {
         }
         assert!(is_pak(&data));
         assert_eq!(walk(&data, ""), Err(TooManyMembers));
+    }
+
+    #[test]
+    fn built_paks_align_entries_and_read_back() {
+        let built = build(&[b"abc", b"", b"defgh"]).unwrap();
+        assert_eq!(built.len(), 48 + 16 + 5);
+        assert_eq!(&built[..8], &[48, 0, 0, 0, 3, 0, 0, 0]);
+        assert_eq!(&built[16..32], &[0; 16]);
+        assert_eq!(&built[32..40], &[64, 0, 0, 0, 5, 0, 0, 0]);
+        assert!(is_pak(&built));
+        assert_eq!(entries(&built), [&b"abc"[..], b"", b"defgh"]);
+    }
+
+    #[test]
+    fn leaves_are_replaced_through_nested_paks() {
+        let inner = build(&[b"abcd", b"efgh"]).unwrap();
+        let outer = build(&[&inner, b"", b"xtx\0tail"]).unwrap();
+        let replace = |pairs: &[(&[usize], &[u8])]| {
+            let map = pairs
+                .iter()
+                .map(|(path, data)| (path.to_vec(), data.to_vec()))
+                .collect();
+            replace_leaves(&outer, &map)
+        };
+        let new = replace(&[(&[0, 1], b"longer leaf"), (&[2], b"xtx\0")]).unwrap();
+        let leaves = walk(&new, "").unwrap();
+        let leaves: Vec<_> = leaves.iter().map(|(n, d)| (n.as_str(), *d)).collect();
+        assert_eq!(
+            leaves,
+            [
+                ("000_000", &b"abcd"[..]),
+                ("000_001", b"longer leaf"),
+                ("002", b"xtx\0"),
+            ]
+        );
+        assert_eq!(replace(&[]).unwrap(), outer);
+        assert_eq!(replace(&[(&[], b"whole")]).unwrap(), b"whole");
+        assert_eq!(replace(&[(&[1], b"x")]), Err(BuildError::NoEntry(vec![1])));
+        assert_eq!(
+            replace(&[(&[2, 0], b"x")]),
+            Err(BuildError::NoEntry(vec![2, 0]))
+        );
+        assert_eq!(
+            replace(&[(&[0, 5], b"x")]),
+            Err(BuildError::NoEntry(vec![0, 5]))
+        );
     }
 }

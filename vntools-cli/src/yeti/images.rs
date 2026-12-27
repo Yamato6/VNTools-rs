@@ -611,6 +611,187 @@ pub fn audio(src: &Path, out_root: &Path, wav: bool, workers: Option<usize>) -> 
     }
 }
 
+/// The folder of `_images.json`: `folder` itself or, for the folder of a
+/// whole extraction, its `<pack>` subfolder.
+fn find_images_folder(folder: &Path, pack: &Path) -> Result<PathBuf, String> {
+    if folder.join(IMAGES_FILE).exists() {
+        return Ok(folder.to_owned());
+    }
+    let sub = folder.join(stem(pack));
+    if sub.join(IMAGES_FILE).exists() {
+        return Ok(sub);
+    }
+    Err(format!(
+        "{IMAGES_FILE} not found in {}: extract the images first with `vntools yeti images`",
+        folder.display()
+    ))
+}
+
+/// A PNG as RGBA, 8 bits per channel, as Pillow's `convert('RGBA')` gives
+/// it: grey spread to RGB, a missing alpha opaque, `tRNS` applied.
+fn read_png_rgba(path: &Path) -> Result<Rgba, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut decoder = png::Decoder::new(BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut pixels = vec![0; reader.output_buffer_size().ok_or("PNG too large")?];
+    let info = reader.next_frame(&mut pixels).map_err(|e| e.to_string())?;
+    pixels.truncate(info.buffer_size());
+    let channels = info.color_type.samples();
+    let pixels = match channels {
+        4 => pixels,
+        _ => pixels
+            .chunks_exact(channels)
+            .flat_map(|p| match p {
+                [g] => [*g, *g, *g, 255],
+                [g, a] => [*g, *g, *g, *a],
+                [r, g, b] => [*r, *g, *b, 255],
+                _ => unreachable!("PNG samples are 1 to 4"),
+            })
+            .collect(),
+    };
+    Ok(Rgba {
+        width: info.width,
+        height: info.height,
+        pixels,
+    })
+}
+
+/// The leaf at a path of pak entry indices (`[3, 1]` for `00012_003_001`).
+fn leaf_at<'a>(mut data: &'a [u8], path: &[usize]) -> Result<&'a [u8], String> {
+    for &i in path {
+        data = pak::is_pak(data)
+            .then(|| pak::entries(data).get(i).copied())
+            .flatten()
+            .filter(|sub| !sub.is_empty())
+            .ok_or_else(|| format!("no pak entry {i}"))?;
+    }
+    Ok(data)
+}
+
+/// The textures of one member re-encoded from the PNG `changed`: `(file,
+/// new texture)` for each PNG whose pixels differ, keyed by leaf path.
+fn changed_leaves(
+    data: &[u8],
+    folder: &Path,
+    changed: &[&str],
+    replaced: &mut Vec<String>,
+    errors: &mut Vec<String>,
+) -> BTreeMap<Vec<usize>, Vec<u8>> {
+    let mut leaves = BTreeMap::new();
+    for &file in changed {
+        let result = (|| {
+            let stem = file.strip_suffix(".png").unwrap_or(file);
+            let path = stem
+                .split('_')
+                .skip(1)
+                .map(|n| {
+                    n.parse::<usize>()
+                        .map_err(|_| "not a texture name".to_owned())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let leaf = leaf_at(data, &path)?;
+            let picture = read_png_rgba(&folder.join(file))?;
+            let old = xtx::decode(leaf).map_err(|e| e.to_string())?;
+            if picture == old {
+                return Ok(None); // saved again without changes
+            }
+            let new = xtx::encode(&picture, leaf).map_err(|e| e.to_string())?;
+            Ok::<_, String>(Some((path, new)))
+        })();
+        match result {
+            Ok(Some((path, new))) => {
+                leaves.insert(path, new);
+                replaced.push(file.to_owned());
+            }
+            Ok(None) => {}
+            Err(e) => errors.push(format!("{file}: {e}")),
+        }
+    }
+    leaves
+}
+
+/// `vntools yeti images-pack`: a copy of a `.cpk` pack with the textures
+/// whose PNG changed since `images` wrote them (by the SHA-1 kept in
+/// `_images.json`). Each texture keeps its format and size; members
+/// touched are stored without CRILAYLA, and LZSS again if they had it.
+/// Nothing is written if any PNG fails.
+pub fn images_pack(original: &Path, folder: &Path, output: &Path) -> Result<(), String> {
+    let folder = find_images_folder(folder, original)?;
+    let info = read_images_info(&folder);
+    let mut cpk = open(original)?;
+    let entries = cpk.entries().to_vec();
+    let by_id: HashMap<u64, &Entry> = entries.iter().filter_map(|e| Some((e.id?, e))).collect();
+    let (mut replace, mut replaced, mut errors) = (BTreeMap::new(), Vec::new(), Vec::new());
+    for (key, record) in &info {
+        let Some(&entry) = key.parse::<u64>().ok().and_then(|id| by_id.get(&id)) else {
+            continue;
+        };
+        let changed: Vec<&str> = record
+            .files
+            .iter()
+            .filter(|(file, sha)| {
+                sha.as_ref().is_some_and(|sha| {
+                    fs::read(folder.join(file)).is_ok_and(|png| hex_digest(&png) != *sha)
+                })
+            })
+            .map(|(file, _)| file.as_str())
+            .collect();
+        if changed.is_empty() {
+            continue;
+        }
+        let (data, _) = match read_member(&mut cpk, entry) {
+            Ok(read) => read,
+            Err(e) => {
+                errors.push(format!("{}: {e}", entry.path));
+                continue;
+            }
+        };
+        let leaves = changed_leaves(&data, &folder, &changed, &mut replaced, &mut errors);
+        if leaves.is_empty() {
+            continue;
+        }
+        let new = pak::replace_leaves(&data, &leaves)
+            .map_err(|e| e.to_string())
+            .and_then(|new| {
+                if record.lzss {
+                    lzss::encode(&new).map_err(|e| e.to_string())
+                } else {
+                    Ok(new)
+                }
+            });
+        match new {
+            Ok(new) => {
+                replace.insert(entry.id.unwrap_or_default(), new);
+            }
+            Err(e) => errors.push(format!("{}: {e}", entry.path)),
+        }
+    }
+    if !errors.is_empty() {
+        for error in &errors {
+            println!(" ! {error}");
+        }
+        return Err("the pack was not written: fix the errors and try again".into());
+    }
+    let temporary = super::write_temporary(output, |out| {
+        cpk.write_itoc(out, &replace)
+            .map_err(|e| format!("{}: {e}", original.display()))
+    })?;
+    // The original is closed first, so it may be the output.
+    drop(cpk);
+    super::finish_temporary(&temporary, output)?;
+    for file in &replaced {
+        println!("  replaced: {file}");
+    }
+    println!(
+        "pack written: {} ({} replaced, {} members in total)",
+        output.display(),
+        replaced.len(),
+        entries.len()
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

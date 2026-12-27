@@ -117,7 +117,7 @@ when a step is done.
 ### Yeti/Regista engine — CROSS†CHANNEL -Final Complete- (`criware`, `yeti-regista`, ported from VNTools)
 - [x] CRIWARE `.cpk` packs (@UTF tables, ITOC, CRILAYLA) and Yeti LZSS: list, extract, pack; unchanged packs rebuild byte for byte; extraction and repacked packs match the Python tool
 - [x] Pak containers and XTX textures (Xbox 360 tiling; ARGB8888, ARGB4444, DXT5): to PNG, pixel-equal to the Python tool; HCA audio
-- [ ] Repack edited pictures in their original texture format
+- [x] Repack edited pictures in their original texture format (DXT5 byte-equal to the Python tool)
 - [ ] `sn.bin` scripts: parse, disassemble, rebuild with relocated jumps
 - [ ] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files
 - [ ] Fuzz targets, crate READMEs and FORMATS.md, parity with the Python tool's commands

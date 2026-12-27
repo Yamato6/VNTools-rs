@@ -74,6 +74,15 @@ textures and 50 other leaves. Entries may overlap, so the walk stops
 after 65 536 members (leaves and nested paks) instead of naming the same
 bytes an exponential number of times.
 
+**Rebuilding.** A pak whose leaves change is laid out again: the table,
+then each non-empty entry in table order at the next multiple of 16, the
+gaps and the last two words of each entry zero, empty entries all zeros.
+Paks on the way to a changed leaf are rebuilt the same way; the others
+keep their bytes. Every pak of the shipped packs is laid out like this
+(rebuilt with its own leaves it gives its bytes back). A pak whose first
+entry is empty would not read back, since its first offset would be 0
+(none in the game; the Python tool lays paks out the same way).
+
 ## XTX textures 🔶
 
 The Xbox 360 textures, kept as they were. Header of 0x20 bytes:
@@ -122,8 +131,11 @@ y  = ((my + ty) << 3)
 ```
 
 Units landing outside the surface are dropped and places no unit
-reaches stay zero (for DXT5 the surface is `AW/4` blocks wide, which is
-not always a multiple of 32).
+reaches stay zero. The mapping is a permutation when the surface is a
+multiple of 32 units wide and, for 16-byte units, high; for DXT5 the
+surface is `AW/4` by `AH/4` blocks, which the formula does not round up.
+Every texture of the game keeps all its units (each encodes back to its
+own bytes).
 
 **BC3 decoding.** The pixels match Pillow's `bcn` decoder, which the
 Python tool uses: colours from RGB565 with the top bits repeated
@@ -135,3 +147,27 @@ when `a0 > a1`, else 4 middle levels `/ 5` and then 0 and 255.
 The decoder refuses textures with pixels missing, a DXT5 size not a
 multiple of 4, or a real size of zero or larger than the aligned one
 (none in the game; Pillow would pad with zeros there).
+
+**Encoding.** An edited picture is written back in its texture's format
+and size: it is pasted over the decoded aligned texture (so the padding
+keeps its pixels), tiled again and put between the original header and
+whatever followed the pixels. ARGB4444 rounds each channel to
+`(c·15 + 127) / 255`. DXT5 keeps the bytes of every 4×4 block whose
+pixels did not change and encodes the others as Pillow's BC3 encoder
+does, which the Python tool uses, so both give the same bytes:
+
+- alpha: the block's lowest alpha `a0` then the highest `a1` (so the
+  6-level mode, with exact 0 and 255); pixels of alpha 0 take index 6,
+  of 255 index 7, the rest `d = (a − a0) / (a1 − a0) · 10` in `f32`
+  (0 when `a0 = a1`): index 2 below 3, 3 below 5, 4 below 7, else 5.
+- colour: each pixel's RGB565 (`r>>3, g>>2, b>>3`); the highest value as
+  `c0` and the lowest as `c1` (equal ends give a 3-colour block to a
+  decoder that follows the BC1 rule). Both are expanded as when decoding;
+  for each channel whose ends differ the pixel adds
+  `|p − c1| / |c0 − c1|` in `f32`; the sum is scaled by the integer
+  `6 / channels` (6, 3 or 2): index 1 (`c1`) below 1, 3 below 3, 2 below
+  5, else 0 (`c0`). A block whose ends are equal in every channel has
+  every index 0.
+
+An unchanged picture therefore encodes to its texture's own bytes in all
+three formats.

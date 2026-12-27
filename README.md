@@ -80,6 +80,7 @@ vntools yeti list    "<game>/data/sys.cpk"
 vntools yeti extract "<game>/data/bg.cpk" --output extracted/bg --ids 0-40
 vntools yeti pack    "<game>/data/sys.cpk" extracted/sys --output sys.cpk
 vntools yeti images  "<game>/data" --output png
+vntools yeti images-pack "<game>/data/sys.cpk" png --output sys.cpk
 vntools yeti audio   "<game>/data" --output audio
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames

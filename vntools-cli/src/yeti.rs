@@ -61,6 +61,21 @@ pub enum Command {
         #[arg(long, default_value_t = images::DEFAULT_PNG_LEVEL, value_parser = clap::value_parser!(u8).range(0..=9))]
         png_level: u8,
     },
+    /// Write a copy of a .cpk pack with the textures whose PNG were edited
+    /// since `images` wrote them (told by the SHA-1 in _images.json). Each
+    /// texture keeps its format and size: ARGB4444 rounds to 4 bits per
+    /// channel, DXT5 re-encodes only the 4×4 blocks that changed.
+    ImagesPack {
+        /// The original .cpk pack.
+        original: PathBuf,
+        /// The pack's folder written by `images` (<output>/<pack>), or the
+        /// output folder of the whole extraction.
+        folder: PathBuf,
+        /// The .cpk pack to write (may be the original; replaced only once
+        /// it is complete).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
     /// Convert the textures of <id>.bin files written by `extract` (one
     /// file or a folder) to PNG, named as `images` names them.
     BinPng {
@@ -140,6 +155,11 @@ pub fn run(command: Command) -> Result<(), String> {
                 ids,
             },
         ),
+        Command::ImagesPack {
+            original,
+            folder,
+            output,
+        } => images::images_pack(&original, &folder, &output),
         Command::BinPng { source, output } => {
             images::bin_png(&source, &output, images::DEFAULT_PNG_LEVEL)
         }

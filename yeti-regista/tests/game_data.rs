@@ -107,9 +107,10 @@ fn every_member_unpacks() {
 }
 
 /// Every texture of the texture packs decodes (the Python VNTools gives
-/// the same pixels: checked with `vntools yeti images` on the whole game).
+/// the same pixels: checked with `vntools yeti images` on the whole game)
+/// and encodes back to its own bytes; every pak rebuilds to its bytes.
 #[test]
-fn every_texture_decodes() {
+fn every_texture_decodes_and_encodes_back() {
     // (pack, textures, other leaves)
     let expected = [
         ("bg.cpk", 8860, 0),
@@ -120,10 +121,25 @@ fn every_texture_decodes() {
     for (name, textures, others) in expected {
         let Some(path) = data_file(name) else { return };
         let mut cpk = Cpk::open(&path).unwrap();
-        let (mut found, mut rest) = (0, 0);
+        let (mut found, mut rest, mut relaid) = (0, 0, 0);
         for entry in cpk.entries().to_vec() {
             let (data, _) = unpack_member(cpk.read(&entry).unwrap(), entry.compressed());
-            for (leaf, blob) in leaves(&data, &entry.path).unwrap() {
+            let parts = leaves(&data, &entry.path).unwrap();
+            if pak::is_pak(&data) {
+                // Every leaf put back as it is: the paks are laid out as
+                // `pak::build` lays them out.
+                let same: BTreeMap<Vec<usize>, Vec<u8>> = parts
+                    .iter()
+                    .map(|(leaf, blob)| {
+                        let path = leaf.split('_').skip(1).map(|n| n.parse().unwrap());
+                        (path.collect(), blob.to_vec())
+                    })
+                    .collect();
+                if pak::replace_leaves(&data, &same).unwrap() != data {
+                    relaid += 1;
+                }
+            }
+            for (leaf, blob) in parts {
                 if !is_xtx(blob) {
                     rest += 1;
                     continue;
@@ -134,11 +150,17 @@ fn every_texture_decodes() {
                     (picture.width, picture.height),
                     (header.width, header.height)
                 );
+                // An unchanged picture encodes to the same bytes.
+                assert!(
+                    xtx::encode(&picture, blob).unwrap() == blob,
+                    "{name} {leaf}"
+                );
                 *formats.entry(format!("{:?}", header.format)).or_insert(0) += 1;
                 found += 1;
             }
         }
         assert_eq!((found, rest), (textures, others), "{name}");
+        assert_eq!(relaid, 0, "{name}: paks laid out otherwise");
     }
     let formats: Vec<_> = formats.iter().map(|(f, n)| (f.as_str(), *n)).collect();
     assert_eq!(
@@ -150,7 +172,8 @@ fn every_texture_decodes() {
     };
     let font = std::fs::read(path).unwrap();
     assert_eq!(Header::read(&font).unwrap().format, Format::Argb4444);
-    xtx::decode(&font).unwrap();
+    let picture = xtx::decode(&font).unwrap();
+    assert!(xtx::encode(&picture, &font).unwrap() == font);
 }
 
 #[test]
