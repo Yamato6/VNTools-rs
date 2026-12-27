@@ -2,8 +2,9 @@
 
 CROSS†CHANNEL (FlyingShine, 2003) keeps its data in `.pd` packs.
 
-Legend: 🔶 read from the shipped packs and from prior work (VNTools, the
-Python tools), not yet checked in the executable.
+Legend: ✅ confirmed in the executable, 🔶 read from the shipped packs and
+from prior work (VNTools, the Python tools), not yet checked in the
+executable.
 
 Build: `cc.exe`, 720 896 bytes, dated 2003-09-15,
 SHA-256 `12cdcfc78e2d37254f98d18cb3a25ede3942eacfc86ac8ead6c69100a05a59ba`.
@@ -21,7 +22,12 @@ SHA-256 `12cdcfc78e2d37254f98d18cb3a25ede3942eacfc86ac8ead6c69100a05a59ba`.
 | `global.dat`, `omake.dat`, `system.dat` | | | files the game writes |
 
 Every member is a whole file in a standard format: nothing needs
-decoding past the pack.
+decoding past the pack. The three `.avi` files are not AVI: they are
+MPEG-1 program streams (320×240 video, Layer II sound at 44.1 kHz), read
+by the [`mpeg1`](../mpeg1/README.md) crate (`vntools mpeg`).
+
+The function names below are applied to a Ghidra project by
+`re/ghidra/FsNameFunctions.java`.
 
 ## Packs (`.pd`) 🔶
 
@@ -78,3 +84,104 @@ the order of an earlier full one in the same folder. `vntools fs pack`
 takes the mode from `--mode`, then from this file, then `PackPlus`; files
 named in `order` keep their place and any other file follows, sorted by
 its `/`-separated path. `_pdinfo.json` is never packed.
+
+## Scripts (`.dsf`, `.def`) ✅
+
+Scripts are Shift-JIS text, one statement per line. The interpreter is a
+global object at `0x4fec50`.
+
+### Loading and lines
+
+`Script_Load` (`0x414b30`) reads the whole member into a fixed buffer of
+`0x40000` bytes (object `+0xc`) without checking its size, and undoes the
+`PackPlus` transform itself: **a script may not exceed 262 144 bytes**.
+`Script_Step` (`0x417b30`) reads one line from the position at `+0x4000c`:
+a line ends at CR LF or at a lone LF, and a line longer than 1 027 bytes
+stops the script. Empty lines and lines that start with `/` (comments) or
+`:` (labels) are skipped; any other line goes to `Script_Dispatch`.
+
+`Script_Step` also records, per script name, the furthest byte position
+read (the already-read mark used by skipping): a rebuilt script with lines
+of other lengths moves those marks.
+
+`.def` files are read by `Script_ReadDefinitions` (`0x414cb0`) with the
+same line rules; it only acts on `SYSTEMSET %d %d %d %d %d %d %d` and
+`NUM $%s %d` (variable definitions).
+
+### Dispatch
+
+`Script_Dispatch` (`0x417a60`) asks `GetStringTypeExA` (`CT_CTYPE3`) about
+the first character. If it is full-width (`C3_FULLWIDTH`) the line is text
+(handler 0). Otherwise the line is compared, as a prefix of the name's
+length, with the 58 names of the table at `0x49f20c`, in order; the first
+match `n` (counted from 1) selects handler `n`. A line that matches no
+name is text too (handler 59, the same function as handler 0). The
+handlers are pushed in this order by `Script_Init` (`0x417d40`); the
+handlers that parse arguments were checked against their `sscanf`
+formats.
+
+| # | Name | Handler | Arguments (`sscanf` format) |
+|--:|------|---------|-----------------------------|
+| 0 | (full-width text) | `Cmd_Text` `0x415490` | the whole line |
+| 1 | `>` | `Cmd_TextGt` `0x415500` | the rest of the line is text, shown in another window style |
+| 2 | `CSQ` | `0x415530` | `CSQ %d %d %d %d %d %d %d` |
+| 3–7 | `TH`, `TL`, `TP`, `TC`, `TN` | `0x4155a0`, `0x4155e0`, `0x415620`, `0x415660`, `0x415680` | none |
+| 8 | `TWS` | `0x4156a0` | `TWS %d` |
+| 9 | `TWP` | `0x4156f0` | `TWP %d` |
+| 10 | `TS ` | `0x415730` | `TS %d` |
+| 11 | `FSZ ` | `0x415790` | `FSZ %d` |
+| 12 | `FCO ` | `0x4157e0` | `FCO %d %d %d` |
+| 13 | `SCL ` | `0x415840` | `SCL %s` |
+| 14 | `SCM` | `0x4158a0` | |
+| 15 | `BC` | `0x414e30` | `BC %d %d %d` |
+| 16 | `GL` | `0x414e90` | `GL %d %s` |
+| 17 | `GI` | `0x414f80` | `GI %d %d` |
+| 18 | `GO` | `0x414ff0` | `GO %d %d` |
+| 19 | `GP` | `0x4150f0` | `GP %d %d %d %d` |
+| 20 | `GD` | `0x4150b0` | |
+| 21 | `GS` | `0x415060` | `GS %d %d` |
+| 22 | `CIN` | `0x4152b0` | `CIN %d %d %d %d %d` |
+| 23 | `CR` | `0x415270` | `CR %d` |
+| 24 | `CSI` | `0x415320` | |
+| 25 | `CSO` | `0x415340` | |
+| 26 | `CSC` | `0x415360` | `CSC %d %d %d` |
+| 27 | `SEF` | `0x415420` | `SEF %d %d` |
+| 28 | `CP` | `0x4153d0` | `CP %d %d` |
+| 29 | `AL` | `0x415220` | `AL %d` |
+| 30 | `WVP ` | `0x4158c0` | `WVP %d %s %d %d %d` |
+| 31 | `WVS ` | `0x415990` | `WVS %d %d %d` |
+| 32 | `MVP` | `0x4159f0` | `MVP %s %d` |
+| 33 | `MVS` | `0x416ed0` | |
+| 34 | `SWITCH` | `0x4165d0` | `SWITCH %s %d`, then case lines `%d %s` |
+| 35–44 | `0` … `9` | `Cmd_Nop` `0x4165c0` | `SWITCH` case lines, skipped when reached |
+| 45 | `IF` | `0x4162b0` | `IF %s %s %s %s` |
+| 46 | `ELSE` | `Cmd_Nop` | |
+| 47 | `$` | `0x415f90` | `$%s %s %d` or `$%s %s $%s` |
+| 48 | `RD` | `Cmd_Nop` | |
+| 49 | `JMP` | `0x415df0` | `JMP %s` |
+| 50 | `JF` | `0x415cd0` | `JF %s` |
+| 51 | `:` | `Cmd_Nop` | (labels never reach dispatch) |
+| 52 | `CALL` | `0x415ae0` | `CALL %s` |
+| 53 | `RET` | `0x415c50` | |
+| 54 | `WT ` | `0x416840` | `WT %d %d` |
+| 55 | `WOPEN ` | `0x416990` | `WOPEN %d %s %d %d %d %d` |
+| 56 | `WCLOSE ` | `0x416a50` | `WCLOSE %d` |
+| 57 | `DST` | `0x416a90` | |
+| 58 | `GEF` | `0x415190` | `GEF %d %d %d` |
+| 59 | (no match) | `Cmd_Text` | the whole line |
+
+Names with a trailing space are listed with it: `TS 0` is a command but
+`TS0` would be text.
+
+### Text
+
+`Cmd_Text` and `Cmd_TextGt` pass the line to `Msg_AddText` (`0x40e420`).
+It walks the text **two bytes at a time**: it cuts the line at the first
+`/` found at an even byte offset (the rest is a note for the writers,
+such as `/*`, `/#` or `/（★★★淡々と）`, never shown), draws every glyph
+with `TextOutA` on two bytes, and wraps after a fixed number of two-byte
+cells, with line-start and line-end rules for punctuation. The engine
+therefore expects every character to take two bytes: a run of single-byte
+characters (ASCII, half-width kana) of odd length shifts every following
+character by one byte. Speaker names are part of the line
+(`太一「……」`).
