@@ -121,3 +121,89 @@ reports the damage. How the engine deals with them has not been checked.
 The pictures `vntools fvp encode` writes are compressed with miniz_oxide
 at its best level, so their bytes differ from the shipped ones (made with
 zlib), but they decode to the same pixels.
+
+## Script (`.hcb`) 🔶
+
+The whole game is one script, `Hoshimemo_HD.hcb` (9 102 486 bytes): the
+bytecode of a stack machine, then the `sysdesc`, its system description.
+
+| Offset | Size | Field |
+|--------|------|-------|
+| 0 | 4 | offset of the sysdesc, which is the end of the code |
+| 4 | | instructions, up to the sysdesc |
+| | | sysdesc |
+
+All values are little-endian. An instruction is one opcode byte and its
+operand. A byte above `0x27` is not an opcode; the Python tool keeps it
+as a raw byte, and so does `hcb::Hcb`, but the shipped script has none.
+
+| Opcode | Name (Python tool) | Operand | Count |
+|--------|--------------------|---------|------:|
+| `00` | nop | | 0 |
+| `01` | initstack | i8 arguments, i8 locals | 4 983 |
+| `02` | call | u32 address of a function | 267 182 |
+| `03` | syscall | i16 index in the syscall table | 4 978 |
+| `04`, `05` | ret, ret2 | | 6 002, 199 |
+| `06`, `07` | jmp, jmpcond | u32 address | 6 332, 9 371 |
+| `08`, `09` | pushtrue, pushfalse | | 730 575, 4 446 |
+| `0A`, `0B`, `0C` | pushint | i32, i16, i8 | 23 118, 40 218, 95 472 |
+| `0D` | pushfloat | f32 | 51 |
+| `0E` | pushstring | u8 length, then that many bytes ending in NUL | 115 344 |
+| `0F`, `15` | pushglobal, popglobal | i16 global index | 11 795, 8 053 |
+| `10`, `16` | pushstack, copystack | i8 | 48 293, 5 075 |
+| `11`, `17` | unk_11, unk_17 | i16 (962–1 457) | 1 441, 158 |
+| `12`, `18` | unk_12, unk_18 | i8 | 14, 30 |
+| `13`, `14` | pushtop, pushtemp | | 0, 1 275 |
+| `19`–`1E` | neg, add, sub, mul, div, mod | | |
+| `1F`–`27` | test, logand, logor, eq, neq, gt, le, lt, ge | | |
+
+Every function starts with `initstack`. `08` is pushed 730 575 times,
+mostly as the two arguments before the message calls, so it is more likely
+an empty value than `true`; the names stay those of the Python tool until
+the executable is read. Strings are Shift-JIS; their length byte counts
+the final NUL, so a string holds at most 254 bytes of text.
+
+The sysdesc:
+
+| Size | Field | 星空のメモリア HD |
+|------|-------|-------------------|
+| 4 | entry point: address of the first function to run | `0x368FB` |
+| 2 | globals kept in saves | 1 613 |
+| 2 | other globals | 1 456 |
+| 2 | screen mode | 14 |
+| 1 + n | window title, length with its NUL | `Hoshizora no Memoria -Wish upon a shooting star- HD Edition ` |
+| 2 | syscall count | 148 |
+| | per syscall: u8 arguments, u8 name length with its NUL, name | `AudioLoad` (2) … `WindowMode` (1) |
+| 2 | second syscall table, same layout | 0 entries |
+
+The two global counts add up to 3 069, one more than the highest global
+index the code uses (3 068); which of the two is kept in saves is the
+usual reading, not checked. The second table is read like the first; it
+is empty here.
+
+### Addresses in the code
+
+`call`, `jmp` and `jmpcond` hold absolute file offsets; all 282 885 of
+them land on the start of an instruction, and every `call` on an
+`initstack`. The second argument of the `ThreadStart` syscall is also a
+function address, pushed by the `pushint` (32-bit) just before it: 103 of
+them. The entry point in the sysdesc is one more.
+
+When a text changes length, `Hcb::to_bytes` moves the code after it and
+rewrites those addresses, and refuses to write if any of them does not
+point to an instruction. It does not touch other integers. The Python
+tool also rewrites every 32-bit `pushint` whose value equals the address
+of a function: there are 134 such values, but only the 103 before
+`ThreadStart` are addresses. The other 31 are numbers that match an
+address by chance, mostly the 7-digit voice and message numbers pushed
+before the message calls (`pushint 106660` before `call FUNCTION_2`), and
+the Python rebuild changes them when a text before them grows. With the
+same texts lengthened, the two rebuilds differ only in those 31 values.
+
+`vntools fvp disasm` writes the listing of the Python tool's
+`hcb-decode` with the sysdesc at the top and syscall names in place of
+their numbers. The instructions, numbers and texts are the same, line
+for line. Unlike the Python tool, it does not add a `label_` line before
+functions that are called before they are defined (402 of them), and the
+entry point it shows is the sysdesc's (the Python footer shows the end
+of the code under that name).

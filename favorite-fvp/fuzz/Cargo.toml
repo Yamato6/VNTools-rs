@@ -27,3 +27,10 @@ path = "fuzz_targets/nvsg.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "hcb"
+path = "fuzz_targets/hcb.rs"
+test = false
+doc = false
+bench = false

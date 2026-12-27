@@ -97,9 +97,10 @@ when a step is done.
 ### Favorite FVP engine — 星空のメモリア HD (`favorite-fvp`, ported from VNTools)
 - [x] `.bin` packs: list, extract, pack with `_bininfo.json`; all 12 shipped packs rebuild byte for byte; extraction matches the Python tool
 - [x] NVSG pictures: to PNG and back with `decode_log.txt`, pixel-equal to the Python tool; format 4 (masks) that it lacks; two damaged backgrounds decoded with a warning
-- [ ] `.hcb` script: listing, text export as PO, rebuild with relocation, character table, import of the Python `.txt` files
+- [x] `.hcb` script: parse, sysdesc, `disasm` listing (same lines as the Python tool), rebuild byte for byte and with relocation (only the `ThreadStart` function pointers, not the 31 numbers the Python tool moves by chance)
+- [ ] `.hcb` text: export as PO, check, apply with the rebuild, character table, import of the Python `.txt` files
 - [ ] Font patch from the character table
-- [x] Fuzz targets: pack, nvsg (5 min each clean); crate README and FORMATS.md (packs, pictures)
+- [x] Fuzz targets: pack, nvsg, hcb (5 min each clean); crate README and FORMATS.md (packs, pictures, script)
 
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)

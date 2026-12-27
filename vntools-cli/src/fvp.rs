@@ -5,6 +5,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
+use favorite_fvp::hcb::{self, Hcb, Operand, Sysdesc};
 use favorite_fvp::nvsg::{self, Format, Header, Picture};
 use favorite_fvp::{Entry, Kind, NewMember, Pack, PackWriter};
 use serde_json::{Map, Value, json};
@@ -89,6 +90,14 @@ pub enum Command {
         #[arg(long)]
         format: Option<u16>,
     },
+    /// Write the instructions of an .hcb script as text, with its sysdesc.
+    Disasm {
+        /// Path to the .hcb script.
+        script: PathBuf,
+        /// The listing to write.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -148,6 +157,7 @@ pub fn run(command: Command) -> Result<(), String> {
                 Ok(())
             }
         }
+        Command::Disasm { script, output } => disasm(&script, &output),
     }
 }
 
@@ -653,4 +663,148 @@ mod picture_tests {
         assert_eq!(convert_channels(&[255, 0, 0], 3, 1), [76]);
         assert_eq!(convert_channels(&[7], 1, 3), [7, 7, 7]);
     }
+}
+
+fn read_script(path: &Path) -> Result<Hcb, String> {
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Hcb::parse(&data).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A string operand as the Python VNTools lists it: the whole payload
+/// without its final NULs, `\\`, `"`, `\n` and `\r` escaped.
+fn quoted(payload: &[u8]) -> String {
+    let end = payload.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let text = encoding_rs::SHIFT_JIS
+        .decode_without_bom_handling(&payload[..end])
+        .0;
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The listing of the Python VNTools' `hcb-decode` (functions numbered in
+/// order, `label_xxxxxxxx` for other jump targets, `[STR_nnnn]` after each
+/// string), with syscall names and the sysdesc at the top.
+fn listing(hcb: &Hcb) -> String {
+    use std::collections::{BTreeSet, HashMap};
+    use std::fmt::Write as _;
+
+    let sysdesc = Sysdesc::parse(&hcb.sysdesc).ok();
+    let functions: HashMap<u32, usize> = hcb
+        .instrs
+        .iter()
+        .filter(|i| i.opcode == hcb::OP_INITSTACK)
+        .enumerate()
+        .map(|(n, i)| (i.addr, n))
+        .collect();
+    let labels: BTreeSet<u32> = hcb
+        .instrs
+        .iter()
+        .filter_map(|i| i.jump_target())
+        .filter(|t| !functions.contains_key(t) && hcb.index_at(*t).is_some())
+        .collect();
+    let target = |t: u32| match functions.get(&t) {
+        Some(n) => format!("FUNCTION_{n}"),
+        None if labels.contains(&t) => format!("label_{t:08x}"),
+        None => format!("0x{t:08X}"),
+    };
+
+    let mut out = String::new();
+    match &sysdesc {
+        Some(s) => {
+            let _ = writeln!(out, "# TITLE: {}", s.title);
+            let _ = writeln!(
+                out,
+                "# ENTRY_POINT: {} (0x{:08X})",
+                target(s.entry_point),
+                s.entry_point
+            );
+            let _ = writeln!(
+                out,
+                "# GLOBALS: {} + {}, GAME_MODE: {}",
+                s.non_volatile_globals, s.volatile_globals, s.game_mode
+            );
+            for (n, call) in s.syscalls.iter().enumerate() {
+                let _ = writeln!(out, "# SYSCALL {n}: {} ({} args)", call.name, call.args);
+            }
+            for (n, call) in s.custom_syscalls.iter().enumerate() {
+                let _ = writeln!(
+                    out,
+                    "# CUSTOM SYSCALL {n}: {} ({} args)",
+                    call.name, call.args
+                );
+            }
+        }
+        None => out.push_str("# sysdesc not readable\n"),
+    }
+    out.push('\n');
+
+    let mut strings = 0usize;
+    for instr in &hcb.instrs {
+        if let Some(n) = functions.get(&instr.addr) {
+            if *n > 0 {
+                out.push('\n');
+            }
+            let _ = writeln!(out, "# ===== FUNCTION {n} =====");
+        }
+        if labels.contains(&instr.addr) {
+            let _ = writeln!(out, "label_{:08x}:", instr.addr);
+        }
+        let Some(name) = instr.name() else {
+            let _ = writeln!(out, "  ; raw byte 0x{:02X}", instr.opcode);
+            continue;
+        };
+        let _ = match &instr.operand {
+            Operand::None | Operand::Raw => writeln!(out, "  {name}"),
+            Operand::X32(v) if instr.opcode == hcb::OP_PUSHFLOAT => {
+                writeln!(out, "  {name} {:?}", f32::from_bits(*v) as f64)
+            }
+            Operand::X32(v) => writeln!(out, "  {name} {}", target(*v)),
+            Operand::I16(v) if instr.opcode == hcb::OP_SYSCALL => {
+                let call = sysdesc
+                    .as_ref()
+                    .and_then(|s| s.syscalls.get(*v as u16 as usize));
+                match call {
+                    Some(c) => writeln!(out, "  {name} {}", c.name),
+                    None => writeln!(out, "  {name} {v}"),
+                }
+            }
+            Operand::I32(v) => writeln!(out, "  {name} {v}"),
+            Operand::I16(v) => writeln!(out, "  {name} {v}"),
+            Operand::I8(v) => writeln!(out, "  {name} {v}"),
+            Operand::I8I8(a, b) => writeln!(out, "  {name} {a}, {b}"),
+            Operand::String(s) => {
+                strings += 1;
+                writeln!(out, "  {name} {}  ; [STR_{:04}]", quoted(s), strings - 1)
+            }
+        };
+    }
+    out
+}
+
+fn disasm(path: &Path, output: &Path) -> Result<(), String> {
+    let hcb = read_script(path)?;
+    let text = listing(&hcb);
+    fs::write(output, text).map_err(|e| format!("{}: {e}", output.display()))?;
+    let count = |op: u8| hcb.instrs.iter().filter(|i| i.opcode == op).count();
+    println!(
+        "{} -> {}: {} instructions, {} functions, {} strings, {} raw bytes",
+        path.display(),
+        output.display(),
+        hcb.instrs.len(),
+        count(hcb::OP_INITSTACK),
+        count(hcb::OP_PUSHSTRING),
+        hcb.instrs.iter().filter(|i| i.name().is_none()).count()
+    );
+    Ok(())
 }

@@ -2,7 +2,8 @@
 
 Reader and writer for the **`.bin` packs of Favorite's FVP engine**
 (Favorite View Point System), used by **星空のメモリア -Wish upon a
-Shooting Star-** and other Favorite games, and for its **NVSG pictures**.
+Shooting Star-** and other Favorite games, for its **NVSG pictures** and
+its **`.hcb` script**.
 Ported from the FVP Tools of
 the Python [VNTools](https://github.com/Yamato6/VNTools).
 
@@ -11,6 +12,7 @@ the Python [VNTools](https://github.com/Yamato6/VNTools).
 | `.bin` packs (music, pictures, sound effects, voices) | ✅ read, list, extract, write; the shipped packs rebuild byte for byte |
 | Music and voices (Ogg Vorbis), sound effects (RIFF WAVE) | ✅ standard files, extracted as is |
 | NVSG pictures (formats 0–4: BGR, BGRA, frames, grey, mask) | ✅ to PNG and back, with the Python tool's `decode_log.txt`; every picture of the install decodes (two damaged backgrounds with `decode_lenient`) |
+| `.hcb` script (bytecode and sysdesc) | ✅ parse, list (`disasm`), write; rebuilds byte for byte, and relocates jumps, calls, `ThreadStart` pointers and the entry point when texts change length |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -21,9 +23,11 @@ the game folder (the one with `HoshiMemo_HD.exe`) to add
 `tests/game_data.rs`: every member of the twelve packs is recognised and
 read, and every pack is rebuilt and compared with the original byte for
 byte; every NVSG picture (3 494, packed and loose) decodes, and the first
-of each format in each place encodes back to the same pixels.
+of each format in each place encodes back to the same pixels. The script
+parses and rebuilds byte for byte, and gives the original back after some
+texts are lengthened and restored.
 
-`fuzz/` has `pack` and `nvsg` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+`fuzz/` has `pack`, `nvsg` and `hcb` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain):
 
 ```sh
@@ -46,6 +50,7 @@ vntools fvp decode  extracted/bg --output png/bg          # every picture, + dec
 vntools fvp encode  png/bg --output extracted/bg          # headers from png/bg/decode_log.txt
 vntools fvp decode  "<game>/graph/gaiji_heart" --output heart.png
 vntools fvp encode  heart.png --output gaiji_heart --format 4
+vntools fvp disasm  "<game>/Hoshimemo_HD.hcb" --output hoshimemo.txt
 ```
 
 `extract` writes each member as `NNNN_<name>`, where `NNNN` is its place

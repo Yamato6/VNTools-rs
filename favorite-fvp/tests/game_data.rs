@@ -191,3 +191,88 @@ fn every_picture_decodes_and_encodes_back() {
     let expected = [(0, 1345), (1, 1480), (2, 608), (3, 49), (4, 12)];
     assert_eq!(formats.into_iter().collect::<Vec<_>>(), expected);
 }
+
+#[test]
+fn script_parses_rebuilds_and_relocates() {
+    use favorite_fvp::hcb::{OP_INITSTACK, OP_PUSHINT32, OP_PUSHSTRING};
+    use favorite_fvp::{Hcb, Operand, Sysdesc};
+
+    let Some(path) = game_file("Hoshimemo_HD.hcb") else {
+        eprintln!("FVP_GAME_DIR not set, skipping");
+        return;
+    };
+    let data = std::fs::read(path).unwrap();
+    let hcb = Hcb::parse(&data).unwrap();
+    let count = |op: u8| hcb.instrs.iter().filter(|i| i.opcode == op).count();
+    assert_eq!(hcb.instrs.len(), 1_411_432);
+    assert_eq!(count(OP_PUSHSTRING), 115_344);
+    assert_eq!(count(OP_INITSTACK), 4_983);
+    assert!(hcb.instrs.iter().all(|i| i.name().is_some()), "raw bytes");
+    assert_eq!(hcb.code_end(), 0x8adc73);
+    let s = Sysdesc::parse(&hcb.sysdesc).unwrap();
+    assert_eq!(s.entry_point, 0x368fb);
+    assert_eq!(
+        (s.non_volatile_globals, s.volatile_globals, s.game_mode),
+        (1613, 1456, 14)
+    );
+    assert_eq!(s.syscalls.len(), 148);
+    assert!(s.custom_syscalls.is_empty() && s.trailing == 0);
+    let pointers = hcb.function_pointers().unwrap();
+    assert_eq!(pointers.len(), 103);
+
+    // Every jump lands on an instruction, every pointer on a function.
+    let starts = |a: u32| hcb.index_at(a);
+    for i in &hcb.instrs {
+        if let Some(t) = i.jump_target() {
+            assert!(starts(t).is_some(), "jump at {:#x}", i.addr);
+        }
+    }
+    for &p in &pointers {
+        let Operand::I32(t) = hcb.instrs[p].operand else {
+            panic!()
+        };
+        assert_eq!(hcb.instrs[starts(t as u32).unwrap()].opcode, OP_INITSTACK);
+    }
+
+    let (bytes, reloc) = hcb.to_bytes().unwrap();
+    assert!(!reloc.moved);
+    assert!(
+        bytes == data,
+        "unchanged script did not rebuild byte for byte"
+    );
+
+    // Grow every 500th string, rebuild, then shrink them back: the second
+    // rebuild must give the original file.
+    let mut grown = hcb.clone();
+    let strings: Vec<usize> = (0..grown.instrs.len())
+        .filter(|&i| grown.instrs[i].opcode == OP_PUSHSTRING)
+        .step_by(500)
+        .collect();
+    for &i in &strings {
+        if let Operand::String(s) = &mut grown.instrs[i].operand
+            && s.len() < 250
+        {
+            s.splice(0..0, *b"ABC");
+        }
+    }
+    let (moved, reloc) = grown.to_bytes().unwrap();
+    assert!(reloc.moved && reloc.entry_point);
+    assert_eq!((reloc.jumps, reloc.function_pointers), (282_885, 103));
+    let mut back = Hcb::parse(&moved).unwrap();
+    assert_eq!(back.instrs.len(), hcb.instrs.len());
+    // Integers that equal a function's address by chance are not touched.
+    for (a, b) in hcb.instrs.iter().zip(&back.instrs) {
+        if a.opcode == OP_PUSHINT32 && !pointers.contains(&hcb.index_at(a.addr).unwrap()) {
+            assert_eq!(a.operand, b.operand, "pushint at {:#x}", a.addr);
+        }
+    }
+    for &i in &strings {
+        back.instrs[i].operand = hcb.instrs[i].operand.clone();
+    }
+    let (restored, reloc) = back.to_bytes().unwrap();
+    assert!(reloc.moved);
+    assert!(
+        restored == data,
+        "grow and shrink did not give the original"
+    );
+}
