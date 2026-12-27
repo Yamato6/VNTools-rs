@@ -55,6 +55,7 @@ vntools fvp encode  png/bg --output extracted/bg          # headers from png/bg/
 vntools fvp decode  "<game>/graph/gaiji_heart" --output heart.png
 vntools fvp encode  heart.png --output gaiji_heart --format 4
 vntools fvp disasm  "<game>/Hoshimemo_HD.hcb" --output hoshimemo.txt
+vntools fvp disasm  Hoshimemo_HD.hcb --output translated.txt --charmap charmap.txt
 vntools fvp text export     "<game>/Hoshimemo_HD.hcb" --output po --lang es
 vntools fvp text import-txt "<game>/Hoshimemo_HD.hcb" strings.txt --output po --lang es
 vntools fvp text check      "<game>/Hoshimemo_HD.hcb" po --charmap charmap.txt

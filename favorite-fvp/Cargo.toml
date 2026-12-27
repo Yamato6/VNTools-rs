@@ -1,6 +1,6 @@
 [package]
 name = "favorite-fvp"
-description = "Reader and writer for the .bin packs of Favorite's FVP engine (Favorite View Point System)"
+description = "Reader and writer for the .bin packs, NVSG pictures and .hcb scripts of Favorite's FVP engine (Favorite View Point System)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

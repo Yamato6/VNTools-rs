@@ -40,7 +40,8 @@ enum Engine {
     /// FlyingShine's FS engine (CROSS†CHANNEL): .pd packs.
     #[command(subcommand)]
     Fs(flyingshine::Command),
-    /// Favorite's FVP engine (星空のメモリア): .bin packs.
+    /// Favorite's FVP engine (星空のメモリア): .bin packs, NVSG pictures,
+    /// the .hcb script and its text, and the font patch.
     #[command(subcommand)]
     Fvp(fvp::Command),
     /// Overflow's first engine (Large PonPon): .DAT packs.

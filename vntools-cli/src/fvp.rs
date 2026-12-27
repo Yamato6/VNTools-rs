@@ -99,6 +99,10 @@ pub enum Command {
         /// The listing to write.
         #[arg(short, long)]
         output: PathBuf,
+        /// Character map of a patched font (`á=ｱ` per line): strings show
+        /// the originals of its replacements.
+        #[arg(long)]
+        charmap: Option<PathBuf>,
     },
     /// Write a copy of a TrueType or OpenType font that draws each
     /// replacement of a character map with its original's glyph (for the
@@ -263,7 +267,11 @@ pub fn run(command: Command) -> Result<(), String> {
                 Ok(())
             }
         }
-        Command::Disasm { script, output } => disasm(&script, &output),
+        Command::Disasm {
+            script,
+            output,
+            charmap,
+        } => disasm(&script, &output, charmap.as_deref()),
         Command::FontPatch {
             font,
             charmap,
@@ -812,11 +820,15 @@ fn read_script(path: &Path) -> Result<Hcb, String> {
 
 /// A string operand as the Python VNTools lists it: the whole payload
 /// without its final NULs, `\\`, `"`, `\n` and `\r` escaped.
-fn quoted(payload: &[u8]) -> String {
+fn quoted(payload: &[u8], charmap: Option<&CharMap>) -> String {
     let end = payload.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
     let text = encoding_rs::SHIFT_JIS
         .decode_without_bom_handling(&payload[..end])
         .0;
+    let text = match charmap {
+        Some(map) => map.reverse(&text),
+        None => text.into_owned(),
+    };
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {
@@ -835,7 +847,7 @@ fn quoted(payload: &[u8]) -> String {
 /// The listing of the Python VNTools' `hcb-decode` (functions numbered in
 /// order, `label_xxxxxxxx` for other jump targets, `[STR_nnnn]` after each
 /// string), with syscall names and the sysdesc at the top.
-fn listing(hcb: &Hcb) -> String {
+fn listing(hcb: &Hcb, charmap: Option<&CharMap>) -> String {
     use std::collections::{BTreeSet, HashMap};
     use std::fmt::Write as _;
 
@@ -925,16 +937,22 @@ fn listing(hcb: &Hcb) -> String {
             Operand::I8I8(a, b) => writeln!(out, "  {name} {a}, {b}"),
             Operand::String(s) => {
                 strings += 1;
-                writeln!(out, "  {name} {}  ; [STR_{:04}]", quoted(s), strings - 1)
+                writeln!(
+                    out,
+                    "  {name} {}  ; [STR_{:04}]",
+                    quoted(s, charmap),
+                    strings - 1
+                )
             }
         };
     }
     out
 }
 
-fn disasm(path: &Path, output: &Path) -> Result<(), String> {
+fn disasm(path: &Path, output: &Path, charmap: Option<&Path>) -> Result<(), String> {
     let hcb = read_script(path)?;
-    let text = listing(&hcb);
+    let charmap = read_charmap(charmap)?;
+    let text = listing(&hcb, charmap.as_ref());
     fs::write(output, text).map_err(|e| format!("{}: {e}", output.display()))?;
     let count = |op: u8| hcb.instrs.iter().filter(|i| i.opcode == op).count();
     println!(

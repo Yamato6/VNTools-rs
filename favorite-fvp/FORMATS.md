@@ -24,6 +24,7 @@ SHA-256 `81a156e0a76b140b7f1aa4d97e363882a3c1bd5699d297c9e21c807104a687bb`.
 | `graph_bs\` | 608 files + `graph_bs.bin` | NVSG pictures, loose and packed (same names) |
 | `Hoshimemo_HD.hcb` | | the whole script: bytecode, text and system settings |
 | `movie\01.wmv` | | opening movie |
+| `fontfix\mplus-1c-regular.ttf` | | the text font, M+ 1c, with `FontReg.exe` to install it |
 
 Members have no extension: the kind is in the first bytes (`OggS`,
 `RIFF`, `hzc1` for NVSG pictures). `vntools fvp extract` adds `.ogg` and
@@ -206,7 +207,9 @@ their numbers. The instructions, numbers and texts are the same, line
 for line. Unlike the Python tool, it does not add a `label_` line before
 functions that are called before they are defined (402 of them), and the
 entry point it shows is the sysdesc's (the Python footer shows the end
-of the code under that name).
+of the code under that name). With `--charmap`, strings show the
+originals of the map's replacements, as the Python tool's `--charmap
+--reverse` (same string lines on a script rebuilt through a map).
 
 ### Text
 

@@ -100,7 +100,9 @@ when a step is done.
 - [x] `.hcb` script: parse, sysdesc, `disasm` listing (same lines as the Python tool), rebuild byte for byte and with relocation (only the `ThreadStart` function pointers, not the 31 numbers the Python tool moves by chance)
 - [x] `.hcb` text: export as PO (`<script>:<string number>`), check, apply relocating or fixed size, character map, import of the Python `.txt` files; same bytes as the Python rebuild (fixed) or but for its 31 chance numbers (relocating)
 - [x] Font patch from the character map (own sfnt code: cmap formats 4 and 12, family rename); same mappings and names as fontTools
-- [x] Fuzz targets: pack, nvsg, hcb, text, font (5 min each clean); crate README and FORMATS.md (packs, pictures, script)
+- [x] Fuzz targets: pack, nvsg, hcb, text, font (5 min each clean); crate README and FORMATS.md (packs, pictures, script, text, font)
+- [x] Parity with the Python tool's commands (`hcb-strings`, `hcb-split` and `hcb-merge` replaced by PO export and `text import-txt`; `disasm --charmap` for `hcb-decode --reverse`)
+- [ ] See a translated scene with the patched font in the running game
 
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
@@ -109,6 +111,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS engine done, FVP in progress
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS and FVP engines done
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
