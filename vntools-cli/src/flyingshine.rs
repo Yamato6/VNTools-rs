@@ -6,6 +6,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
+use flyingshine_fs::script::MAX_SCRIPT;
 use flyingshine_fs::text::{self, Translation};
 use flyingshine_fs::{Arg, Entry, Mode, NewMember, Pack, PackWriter, Script, Statement};
 use serde_json::{Value, json};
@@ -92,6 +93,26 @@ pub enum TextCommand {
         pack: PathBuf,
         /// Folder with the translated PO files.
         translation: PathBuf,
+        /// Replace characters Shift-JIS lacks by their plain form (á → a,
+        /// ñ → n, ¿ and ¡ dropped, typographic quotes as ASCII).
+        #[arg(long)]
+        fold: bool,
+    },
+    /// Write a copy of script.pd with the translations applied. Lines
+    /// whose translation has a problem keep the original (see `check`).
+    Apply {
+        /// Path to script.pd.
+        pack: PathBuf,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// The script.pd to write (may be the input; replaced only once it
+        /// is complete).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Replace characters Shift-JIS lacks by their plain form (á → a,
+        /// ñ → n, ¿ and ¡ dropped, typographic quotes as ASCII).
+        #[arg(long)]
+        fold: bool,
     },
 }
 
@@ -115,7 +136,17 @@ pub fn run(command: Command) -> Result<(), String> {
             lang,
             force,
         }) => text_export(&pack, &output, &lang, force),
-        Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
+        Command::Text(TextCommand::Check {
+            pack,
+            translation,
+            fold,
+        }) => text_check(&pack, &translation, fold),
+        Command::Text(TextCommand::Apply {
+            pack,
+            translation,
+            output,
+            fold,
+        }) => text_apply(&pack, &translation, &output, fold),
     }
 }
 
@@ -193,6 +224,37 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>) -> Result<(), Strin
         output.display()
     );
     Ok(())
+}
+
+/// Writes a pack whose member `i` is `data(i)`. It is written next to
+/// `output` and renamed at the end, so a failure never leaves a
+/// half-written pack in place of a good one.
+fn write_pack(
+    output: &Path,
+    mode: Mode,
+    members: Vec<NewMember>,
+    mut data: impl FnMut(usize) -> Result<Vec<u8>, String>,
+) -> Result<(), String> {
+    let mut temporary = output.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    let names: Vec<String> = members.iter().map(|m| m.name.clone()).collect();
+    let result = (|| {
+        let out = File::create(&temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
+        let mut writer =
+            PackWriter::new(BufWriter::new(out), mode, members).map_err(|e| e.to_string())?;
+        for (i, name) in names.iter().enumerate() {
+            writer
+                .write_member(&data(i)?)
+                .map_err(|e| format!("{name}: {e}"))?;
+        }
+        writer.finish().map_err(|e| e.to_string())?;
+        fs::rename(&temporary, output).map_err(|e| format!("{}: {e}", output.display()))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
 }
 
 /// JSON with one-space indents, as Python's `json.dumps(indent=1)`.
@@ -289,28 +351,10 @@ fn pack(folder: &Path, output: &Path, mode: Option<Mode>) -> Result<(), String> 
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    // Write next to the target and rename at the end, so a failure never
-    // leaves a half-written pack in place of a good one.
-    let mut temporary = output.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = PathBuf::from(temporary);
-    let result = (|| {
-        let out = File::create(&temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
-        let mut writer =
-            PackWriter::new(BufWriter::new(out), mode, members).map_err(|e| e.to_string())?;
-        for (name, path) in &files {
-            let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            writer
-                .write_member(&data)
-                .map_err(|e| format!("{name}: {e}"))?;
-        }
-        writer.finish().map_err(|e| e.to_string())?;
-        fs::rename(&temporary, output).map_err(|e| format!("{}: {e}", output.display()))
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result?;
+    write_pack(output, mode, members, |i| {
+        let path = &files[i].1;
+        fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+    })?;
     println!(
         "packed {} members ({mode}, from {source}) into {}",
         files.len(),
@@ -444,20 +488,29 @@ fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<()
     crate::write_catalogs(output, catalogs, force)
 }
 
-fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
-    let scripts = read_scripts(pack)?;
+/// Loads the translation and applies it to every script of script.pd,
+/// reporting issues and progress. Returns the scripts with the
+/// translations written in, by member name, and whether there were issues.
+fn translate(
+    scripts: &[(Entry, Script)],
+    dir: &Path,
+    fold: bool,
+) -> Result<(BTreeMap<String, Script>, usize), String> {
     let (translation, mut issues) =
         Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     issues.extend(translation.unknown_scripts(scripts.iter().map(|(e, _)| e.name.as_str())));
 
-    let (mut total, mut translated) = (0, 0);
+    let (mut total, mut translated, mut folded) = (0, 0, 0);
     let mut rows = Vec::new();
-    for (entry, script) in &scripts {
-        let (_, progress, found) = translation.apply(&entry.name, script);
+    let mut out = BTreeMap::new();
+    for (entry, script) in scripts {
+        let (rebuilt, progress, found) = translation.apply(&entry.name, script, fold);
         total += progress.total;
         translated += progress.translated;
+        folded += progress.folded;
         if progress.translated > 0 {
             rows.push((text::script_key(&entry.name), progress));
+            out.insert(entry.name.clone(), rebuilt);
         }
         issues.extend(found);
     }
@@ -477,9 +530,73 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
         percent(translated, total),
         rows.len()
     );
-    if issues.is_empty() {
+    if fold {
+        println!("folded {folded} texts (characters Shift-JIS lacks replaced)");
+    }
+    Ok((out, issues.len()))
+}
+
+fn text_check(pack: &Path, dir: &Path, fold: bool) -> Result<(), String> {
+    let scripts = read_scripts(pack)?;
+    let (_, issues) = translate(&scripts, dir, fold)?;
+    if issues == 0 {
         Ok(())
     } else {
-        Err(format!("{} problems found", issues.len()))
+        Err(format!("{issues} problems found"))
     }
+}
+
+fn text_apply(path: &Path, dir: &Path, output: &Path, fold: bool) -> Result<(), String> {
+    // Everything is read before anything is written, so the output may be
+    // the input.
+    let mut pack = open(path)?;
+    let mode = pack.mode();
+    let entries = pack.entries().to_vec();
+    let mut members = Vec::with_capacity(entries.len());
+    let mut scripts = Vec::new();
+    for entry in &entries {
+        let data = pack.read(entry).map_err(|e| e.to_string())?;
+        if entry.name.to_lowercase().ends_with(".dsf") {
+            scripts.push((entry.clone(), Script::parse(&data)));
+        }
+        members.push(data);
+    }
+    drop(pack);
+
+    let (translated, issues) = translate(&scripts, dir, fold)?;
+    for (i, entry) in entries.iter().enumerate() {
+        if let Some(script) = translated.get(&entry.name) {
+            let data = script.to_bytes();
+            if data.len() > MAX_SCRIPT {
+                return Err(format!(
+                    "{}: rebuilt script is {} bytes, the engine holds at most {MAX_SCRIPT}; nothing written",
+                    entry.name,
+                    data.len()
+                ));
+            }
+            members[i] = data;
+        }
+    }
+    let new_members = entries
+        .iter()
+        .zip(&members)
+        .map(|(entry, data)| NewMember {
+            name: entry.name.clone(),
+            size: data.len() as u64,
+        })
+        .collect();
+    write_pack(output, mode, new_members, |i| {
+        Ok(std::mem::take(&mut members[i]))
+    })?;
+    println!(
+        "wrote {} ({} translated scripts){}",
+        output.display(),
+        translated.len(),
+        if issues > 0 {
+            format!("; {issues} problems, their lines keep the original")
+        } else {
+            String::new()
+        }
+    );
+    Ok(())
 }

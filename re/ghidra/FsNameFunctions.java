@@ -22,6 +22,7 @@ import ghidra.program.model.symbol.SourceType;
 public class FsNameFunctions extends GhidraScript {
 
     private static final Object[][] FUNCTIONS = {
+        {0x408b70L, "Pack_OpenMember"},
         {0x40e420L, "Msg_AddText"},
         {0x414b30L, "Script_Load"},
         {0x414cb0L, "Script_ReadDefinitions"},

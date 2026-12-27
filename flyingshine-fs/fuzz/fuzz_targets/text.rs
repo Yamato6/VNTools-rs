@@ -29,6 +29,8 @@ fuzz_target!(|data: &[u8]| {
     }
     let mut translation = Translation::new();
     translation.add_catalog("f.po", &catalog);
-    let (out, _, _) = translation.apply("f.dsf", &script);
-    assert_eq!(out.lines.len(), script.lines.len());
+    for fold in [false, true] {
+        let (out, _, _) = translation.apply("f.dsf", &script, fold);
+        assert_eq!(out.lines.len(), script.lines.len());
+    }
 });

@@ -10,7 +10,7 @@ packs are ported from the CrossChannel MultiTool of the Python
 | `.pd` packs (`bgm`, `cg`, `script`, `se`, `voice`), `PackOnly` and `PackPlus` | ✅ read, list, extract, write; the shipped packs rebuild byte for byte |
 | Pictures (`.png`), music, effects and voices (`.ogg`) | ✅ standard files, extracted as is |
 | Scripts (`.dsf`, `.def`) | ✅ Shift-JIS text; every line classified as the engine does (text, command and arguments, label, comment), written back byte for byte |
-| Text for translation | ✅ PO export and check; a translation is encoded the way the engine draws text (two-byte cells) |
+| Text for translation | ✅ PO export, check and apply (rebuilds `script.pd`); a translation is encoded the way the engine draws text (two-byte cells) |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -44,7 +44,8 @@ vntools fs pack    extracted/cg --output cg.pd             # mode and order from
 vntools fs pack    mod/script --output script.pd --mode PackPlus
 vntools fs disasm  "<game>/script.pd" --output listing   # one <name>.txt per script
 vntools fs text export "<game>/script.pd" --output po --lang en
-vntools fs text check  "<game>/script.pd" po
+vntools fs text check  "<game>/script.pd" po --fold
+vntools fs text apply  "<game>/script.pd" po --output script.pd --fold
 ```
 
 `disasm` writes each script as a numbered listing (one line per script
@@ -56,7 +57,13 @@ reads.
 keyed `<script>:<line>` with the line numbers of `disasm`. `text check`
 reports stale translations (the original changed), characters Shift-JIS
 lacks (it has no accented Latin letters), line breaks, and lines or
-scripts too long for the engine, then prints the progress.
+scripts too long for the engine, then prints the progress. `text apply`
+writes a new `script.pd` with the translations in; lines whose
+translation has a problem keep the original. `--fold` (both commands)
+writes the characters Shift-JIS lacks in their plain form (`á` → `a`,
+`ñ` → `n`, no `¿ ¡`). The game reads its scripts from `script.pd` only, so
+the new pack replaces the original (keep a copy); the already-read marks
+in `global.dat` do not match a translated script.
 
 `pack` writes to `<output>.tmp` and renames it at the end, so a failed
 run never replaces a good pack with a broken one.

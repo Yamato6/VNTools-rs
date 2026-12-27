@@ -91,7 +91,8 @@ when a step is done.
 - [x] `.dsf` scripts: lines with their endings, classified as the engine's dispatcher does (58 commands, `sscanf` arguments, `IF` tails), `vntools fs disasm`, census; all 315 scripts write back byte for byte
 - [x] Text for translation: PO export (one message per text line, notes kept) and `text check` (Shift-JIS, line breaks, line and script size); translating every text into itself rebuilds every script byte for byte
 - [x] Fuzz targets: pack, script, text (5 min each clean)
-- [ ] Apply a translation: rebuild script.pd
+- [x] Apply a translation: `text apply` rebuilds script.pd (no translation: byte for byte); `--fold` for characters Shift-JIS lacks
+- [ ] See a translated scene in the running game (narrow ASCII, D22)
 
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)

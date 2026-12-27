@@ -118,4 +118,6 @@ per cell, so a translation's single-byte runs of odd length get a space
 after them and ASCII is drawn two letters to a cell, instead of being
 turned into full-width letters (half as much text per row). Messages are
 keyed by line number (`<script>:<line>`), the engine's natural position
-under D6.
+under D6. Characters Shift-JIS lacks (accented letters, `¿`, `¡`) are an
+error unless the user asks for folding (`--fold`), which writes their
+plain form.

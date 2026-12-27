@@ -24,6 +24,10 @@
 //! * in a text line, a first character that would make the engine read the
 //!   line as a command or skip it (`GO`, `TP`, `IF`, `$`, a digit, `>`,
 //!   `:`…) becomes its full-width form.
+//!
+//! Shift-JIS has no accented Latin letters, `¿` or `¡`. They are an error
+//! unless the translation is folded ([`fold`]): then each character
+//! Shift-JIS lacks is replaced by its plain form where there is one.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -168,6 +172,69 @@ pub fn export(name: &str, script: &Script, language: &str) -> Catalog {
         });
     }
     catalog
+}
+
+/// The plain form of a character Shift-JIS lacks: Latin letters without
+/// their accents, inverted marks dropped, typographic quotes and dashes as
+/// ASCII. `None` if there is none.
+fn plain(c: char) -> Option<&'static str> {
+    Some(match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
+        'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' | 'Ā' | 'Ă' | 'Ą' => "A",
+        'ç' | 'ć' | 'č' => "c",
+        'Ç' | 'Ć' | 'Č' => "C",
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ę' | 'ě' => "e",
+        'È' | 'É' | 'Ê' | 'Ë' | 'Ē' | 'Ę' | 'Ě' => "E",
+        'ì' | 'í' | 'î' | 'ï' | 'ī' => "i",
+        'Ì' | 'Í' | 'Î' | 'Ï' | 'Ī' => "I",
+        'ñ' | 'ń' | 'ň' => "n",
+        'Ñ' | 'Ń' | 'Ň' => "N",
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => "o",
+        'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' | 'Ō' | 'Ő' => "O",
+        'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => "u",
+        'Ù' | 'Ú' | 'Û' | 'Ü' | 'Ū' | 'Ů' | 'Ű' => "U",
+        'ý' | 'ÿ' => "y",
+        'Ý' | 'Ÿ' => "Y",
+        'š' | 'ś' => "s",
+        'Š' | 'Ś' => "S",
+        'ž' | 'ź' | 'ż' => "z",
+        'Ž' | 'Ź' | 'Ż' => "Z",
+        'ł' => "l",
+        'Ł' => "L",
+        'ř' => "r",
+        'Ř' => "R",
+        'ď' => "d",
+        'Ď' => "D",
+        'ť' => "t",
+        'Ť' => "T",
+        'æ' => "ae",
+        'Æ' => "AE",
+        'œ' => "oe",
+        'Œ' => "OE",
+        'ß' => "ss",
+        '¿' | '¡' => "",
+        '«' | '»' | '“' | '”' | '„' => "\"",
+        '‘' | '’' | '‚' => "'",
+        '–' | '—' => "-",
+        _ => return None,
+    })
+}
+
+/// A translation with every character Shift-JIS lacks replaced by its
+/// plain form, where there is one (`¿Señor?` → `Senor?`); characters with
+/// no plain form are left for [`encode_text`] to report.
+pub fn fold(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.chars().all(|c| encode_char(c).is_some()) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match (encode_char(c), plain(c)) {
+            (None, Some(p)) => out.push_str(p),
+            _ => out.push(c),
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 /// Why a translation cannot be written into a script.
@@ -346,6 +413,8 @@ pub struct Progress {
     pub total: usize,
     /// Texts with a translation that was applied.
     pub translated: usize,
+    /// Of those, texts changed by folding (see [`fold`]).
+    pub folded: usize,
 }
 
 /// Translations for a game, keyed by script and line.
@@ -428,13 +497,14 @@ impl Translation {
     /// translated line keeps its line ending and its note; stale or
     /// unwritable translations are skipped and reported, and so is a
     /// rebuilt script too large for the engine (the script is still
-    /// returned: the caller decides).
-    pub fn apply(&self, name: &str, script: &Script) -> (Script, Progress, Vec<Issue>) {
+    /// returned: the caller decides). With `fold`, translations are folded
+    /// first ([`fold`]).
+    pub fn apply(&self, name: &str, script: &Script, fold: bool) -> (Script, Progress, Vec<Issue>) {
         let key = script_key(name);
         let found = entries(script);
         let mut progress = Progress {
             total: found.len(),
-            translated: 0,
+            ..Progress::default()
         };
         let mut out = script.clone();
         let mut issues = Vec::new();
@@ -463,7 +533,13 @@ impl Translation {
                 Kind::Text => Vec::new(),
                 Kind::TextGt => b">".to_vec(),
             };
-            match encode_text(&t.text, entry.kind) {
+            let text = if fold {
+                self::fold(&t.text)
+            } else {
+                std::borrow::Cow::Borrowed(t.text.as_str())
+            };
+            let folded = text != t.text;
+            match encode_text(&text, entry.kind) {
                 Ok(bytes) => body.extend_from_slice(&bytes),
                 Err(error) => {
                     issues.push(Issue::Encoding {
@@ -485,6 +561,7 @@ impl Translation {
             }
             out.lines[line - 1].body = body;
             progress.translated += 1;
+            progress.folded += usize::from(folded);
         }
         // Line offsets follow the new lengths.
         let mut offset = 0;
@@ -593,6 +670,28 @@ mod tests {
     }
 
     #[test]
+    fn folding() {
+        assert_eq!(fold("¿Señor? «Sí», dijo—ÁÉ"), "Senor? \"Si\", dijo-AE");
+        // What Shift-JIS has is kept: `…`, `×`, Japanese.
+        assert_eq!(fold("…×太一"), "…×太一");
+        // No plain form: left for encode_text to report.
+        assert_eq!(fold("ŋ"), "ŋ");
+
+        let data = sjis("太一「よし」\r\n");
+        let script = Script::parse(&data);
+        let mut catalog = export("x.dsf", &script, "es");
+        catalog.messages[0].string = "Taichi「¡Sí!」".into();
+        let mut translation = Translation::new();
+        translation.add_catalog("x.po", &catalog);
+        let (_, progress, issues) = translation.apply("x.dsf", &script, false);
+        assert_eq!((progress.translated, issues.len()), (0, 1));
+        let (out, progress, issues) = translation.apply("x.dsf", &script, true);
+        assert_eq!((progress.translated, progress.folded), (1, 1));
+        assert!(issues.is_empty());
+        assert_eq!(out.to_bytes(), sjis("Taichi「Si! 」\r\n"));
+    }
+
+    #[test]
     fn apply_rebuilds_lines() {
         let data = sjis("TP\r\n太一「よし」/*\r\n>かくはん\r\n見里「はい」\n");
         let script = Script::parse(&data);
@@ -603,12 +702,13 @@ mod tests {
         catalog.messages[2].string = "Misato「Yes」".into();
         let mut translation = Translation::new();
         assert!(translation.add_catalog("x.po", &catalog).is_empty());
-        let (out, progress, issues) = translation.apply("X.dsf", &script);
+        let (out, progress, issues) = translation.apply("X.dsf", &script, false);
         assert_eq!(
             progress,
             Progress {
                 total: 3,
-                translated: 2
+                translated: 2,
+                folded: 0
             }
         );
         assert!(matches!(issues[..], [Issue::Stale { line: 4, .. }]));

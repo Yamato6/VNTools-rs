@@ -22,7 +22,13 @@ SHA-256 `12cdcfc78e2d37254f98d18cb3a25ede3942eacfc86ac8ead6c69100a05a59ba`.
 | `global.dat`, `omake.dat`, `system.dat` | | | files the game writes |
 
 Every member is a whole file in a standard format: nothing needs
-decoding past the pack. The three `.avi` files are not AVI: they are
+decoding past the pack.
+
+`Pack_OpenMember` (`0x408b70`) opens a file by name: a `.dsf` or `.def`
+is looked up in `script.pd` first (names compared without case), and only
+a name the pack lacks is opened as a loose file, `script\<name>`. A loose
+file therefore cannot replace a script of the pack: a changed script is
+put into a rebuilt `script.pd`. The three `.avi` files are not AVI: they are
 MPEG-1 program streams (320×240 video, Layer II sound at 44.1 kHz), read
 by the [`mpeg1`](../mpeg1/README.md) crate (`vntools mpeg`).
 
@@ -246,5 +252,14 @@ Shift-JIS with:
 * the note put back after the text, at an even offset.
 
 Shift-JIS has no accented Latin letters (`á`, `ñ`, `ü`), `¿` or `¡`; a
-translation that uses them is reported and not written. Translating every
+translation that uses them is reported and not written, unless it is
+folded (`--fold`): each such character becomes its plain form (`á` → `a`,
+`ñ` → `n`, `¿` and `¡` dropped, `«»“”` → `"`, `–—` → `-`).
+
+`vntools fs text apply` writes a new `script.pd` with the translated
+scripts in place of the originals (same mode and member order); with no
+translation it rebuilds the original byte for byte. The engine's
+already-read marks in `global.dat` are byte positions per script, so a
+translated script moves them: start the translated game with its
+original `global.dat` set aside. Translating every
 text into itself rebuilds all 311 scripts byte for byte.

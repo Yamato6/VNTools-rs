@@ -197,7 +197,7 @@ fn identity_translation_rebuilds_every_script() {
         }
         let mut translation = Translation::new();
         assert!(translation.add_catalog("t.po", &catalog).is_empty());
-        let (out, progress, issues) = translation.apply(&member.name, &script);
+        let (out, progress, issues) = translation.apply(&member.name, &script, false);
         assert!(issues.is_empty(), "{}: {issues:?}", member.name);
         assert_eq!(progress.translated, found.len());
         assert!(out.to_bytes() == data, "{}", member.name);
