@@ -110,7 +110,9 @@ when a step is done.
 - [x] `.wsc` scripts: decrypt, parse, disassemble, rebuild with relocated jumps; every script rebuilds byte for byte; listing identical to the Python tool
 - [x] Text for translation: PO export, check, apply (relocating or fixed size), character map, import of the Python `.txt` files; applied `Rio.arc` byte for byte the Python tool's
 - [x] Movies (`ccop_a.dat`, `ccop_b.dat`, `ED.dat`): plain MPEG-1, read by `mpeg1`; every frame and sample matches FFmpeg (IDCT rounding aside)
-- [ ] Fuzz targets, crate README and FORMATS.md
+- [x] Fuzz targets: arc, wipf, wsc, text (5 min each clean); crate README and FORMATS.md (packs, pictures, WIPF, LZSS, scripts, text)
+- [x] Parity with the Python tool's commands (`wsc-strings` and `wsc-rebuild` replaced by `disasm`, PO export and `text import-txt`)
+- [ ] See a translated scene in the running game
 
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
@@ -119,6 +121,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS and FVP engines done, AdvHD in progress
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP and AdvHD engines done
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
