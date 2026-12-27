@@ -12,6 +12,7 @@ use willplus_advhd::{Arc, ArcWriter, Entry, NewMember};
 use crate::safe_file_name;
 
 mod images;
+mod scripts;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -93,6 +94,16 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// List the .wsc scripts of Rio.arc (or one extracted .wsc file) as
+    /// <output>/<NAME>.txt: one instruction per line with its arguments,
+    /// strings decoded, labels where jumps land.
+    Disasm {
+        /// Rio.arc or a .wsc file.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -130,6 +141,7 @@ pub fn run(command: Command) -> Result<(), String> {
             allow_resize,
         } => images::images_pack(&original, &images, &output, allow_resize),
         Command::Audio { source, output } => images::audio(&source, &output),
+        Command::Disasm { source, output } => scripts::disasm(&source, &output),
     }
 }
 

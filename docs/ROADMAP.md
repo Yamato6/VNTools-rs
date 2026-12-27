@@ -107,7 +107,7 @@ when a step is done.
 ### WillPlus AdvHD engine — CROSS†CHANNEL, WillPlus edition (`willplus-advhd`, ported from VNTools)
 - [x] `.arc` packs: list, extract, pack; the shipped packs rebuild byte for byte; extraction matches the Python tool
 - [x] WIPF pictures (LZSS): to PNG with masks as transparency, and back (`images`, `images-pack`), audio; pixel-equal to the Python tool, same re-encoded bytes
-- [ ] `.wsc` scripts: decrypt, parse, disassemble, rebuild with relocated jumps
+- [x] `.wsc` scripts: decrypt, parse, disassemble, rebuild with relocated jumps; every script rebuilds byte for byte; listing identical to the Python tool
 - [ ] Text for translation: PO export, check, apply (relocating or fixed size), character map, import of the Python `.txt` files
 - [ ] Fuzz targets, crate README and FORMATS.md
 

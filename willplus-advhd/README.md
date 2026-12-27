@@ -2,7 +2,7 @@
 
 Reader and writer for the **`.arc` packs of WillPlus' AdvHD engine**, used
 by the **WillPlus edition of CROSS†CHANNEL** (2012) and other WillPlus
-games, and for its **WIPF pictures**. Ported from the AdvHD Tools of the Python
+games, for its **WIPF pictures** and its **`.wsc` scripts**. Ported from the AdvHD Tools of the Python
 [VNTools](https://github.com/Yamato6/VNTools).
 
 | Format | Status |
@@ -11,7 +11,8 @@ games, and for its **WIPF pictures**. Ported from the AdvHD Tools of the Python
 | Music, sound effects and voices (Ogg Vorbis), `PNG` pictures | ✅ standard files, extracted as is |
 | WIPF pictures (`WIP`, `MSK`, `MOS`), LZSS | ✅ read and write; every picture of the install decodes and re-encodes; same packed bytes as the Python tool |
 | Pictures as PNG (masks as transparency) and back | ✅ `images` and `images-pack`, pixel-equal to the Python tool, same `_images.json` |
-| `.wsc` scripts and their text | ⏳ planned |
+| `.wsc` scripts | ✅ decrypt, parse, disassemble (same listing as the Python tool), rebuild with relocated jumps; every script rebuilds byte for byte |
+| Script text for translation | ⏳ planned |
 
 Format details: [FORMATS.md](FORMATS.md).
 
@@ -22,9 +23,12 @@ to the game folder (the one with `CROSSCHANNEL.exe`) to add
 `tests/game_data.rs`: every pack of the install has the expected types
 and member counts, its names sorted and its data in table order, and is
 rebuilt and compared with the original byte for byte; every WIPF picture
-(835, 1 812 frames) decodes, encodes and decodes back to the same frames.
+(835, 1 812 frames) decodes, encodes and decodes back to the same frames;
+every script (324) parses to its end, rebuilds byte for byte, and with
+every text made longer still parses to the same instructions with every
+jump on an instruction.
 
-`fuzz/` has `arc` and `wipf` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+`fuzz/` has `arc`, `wipf` and `wsc` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain):
 
 ```sh
@@ -45,6 +49,7 @@ vntools advhd pack    extracted/Rio --output Rio.arc
 vntools advhd images  "<game>" --output png --resume
 vntools advhd images-pack "<game>/Chip_T.arc" png --output Chip_T.arc
 vntools advhd audio   "<game>" --output sound
+vntools advhd disasm  "<game>/Rio.arc" --output listing
 ```
 
 `extract` writes each member unchanged as `NAME.ext` (the type in lower
@@ -83,3 +88,10 @@ each frame's place and palette. Pictures must keep their size unless
 files are the Python tool's, so either tool repacks the other's folder,
 and both give the same WIPF bytes. `audio` copies the Ogg files of
 `Bgm.arc`, `Se.arc` and `Voice.arc`.
+
+`disasm` takes `Rio.arc` or one extracted `.wsc` file and writes
+`<output>/<NAME>.txt` for each script: one instruction per line, its
+address, its name (`msg`, `msgname`, `choice`, `title`, `if`, `jmp`, or
+`op_XX`) and its arguments, strings decoded and quoted, `label_XXXXX:`
+where jumps land, and the tail after `end`. The text is the same as the
+Python tool's `wsc-strings --listing`.

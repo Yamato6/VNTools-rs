@@ -109,3 +109,45 @@ places that started with the same two bytes), so pictures re-encoded by
 either tool are identical. It is not the encoder the game's pictures were
 made with: re-encoded, the install's pictures take 97.6 MB instead of
 93.1 MB.
+
+## Scripts (`.wsc`) 🔶
+
+`Rio.arc` holds the 324 scripts. Each byte is rotated left by two bits;
+rotating right gives the script. A script is a run of instructions, one
+opcode byte and its arguments, ending with `0xFF` and a tail (8 bytes in
+every shipped script). All integers little-endian; strings are Shift-JIS,
+ending with a NUL.
+
+Each opcode has one fixed layout, so a script can be read to its end
+without knowing what the opcodes do. The table (`wsc::layout`) was found
+by reading every script of the install: each one is read to its end and
+every jump lands on the start of an instruction.
+
+| Letter | Field |
+|:------:|-------|
+| `B`, `H`, `I` | integer of 1, 2, 4 bytes |
+| `s` | string the player never sees (file names) |
+| `m`, `n`, `t` | message, speaker's name, scene title |
+| `J` | u32 absolute target (from the start of the script) |
+| `K` | u32 size of the block that follows the instruction |
+| `C` | choice menu: u16 `n`, then `n` × (u16 id, text, 11 bytes) |
+
+| Opcode | Layout | Meaning |
+|-------:|--------|---------|
+| `01` | `BHHKB` | if: skips the block when the condition fails |
+| `02` | `C` | choice menu |
+| `06` | `JB` | jump |
+| `41` | `HBBm` | message |
+| `42` | `HBBBnm` | message with the speaker's name |
+| `E0` | `t` | scene title |
+| `FF` | | end; the rest of the file is the tail |
+| the other 53 | see `wsc::layout` | not yet identified |
+
+In the install: 118 346 instructions, 63 227 texts (messages, names,
+titles, choices) in 295 scripts, 1 961 jumps and blocks.
+
+When a text changes size, every `J` target and `K` size is moved to where
+its instruction ends up (`Script::rebuild`). Unchanged, a script rebuilds
+byte for byte; with every text one byte longer, 80 of the 1 961 move. The
+listing of `vntools advhd disasm` is the same text as the Python tool's
+`wsc-strings --listing`.

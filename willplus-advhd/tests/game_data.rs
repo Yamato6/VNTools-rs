@@ -166,3 +166,71 @@ fn every_wipf_picture_decodes_and_encodes_back() {
         "sizes: original {original}, re-encoded {ours}"
     );
 }
+
+#[test]
+fn every_script_parses_and_rebuilds_byte_for_byte() {
+    use std::collections::{BTreeMap, HashSet};
+    use willplus_advhd::wsc::{self, Script};
+
+    let Some(path) = game_file("Rio.arc") else {
+        return;
+    };
+    let mut arc = Arc::open(&path).unwrap();
+    let entries = arc.entries().to_vec();
+    let (mut scripts, mut instrs, mut texts, mut relocated) = (0, 0, 0, 0);
+    for entry in entries.iter().filter(|e| e.ext == "WSC") {
+        let raw = arc.read(entry).unwrap();
+        let script = Script::from_encrypted(&raw).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+        scripts += 1;
+        instrs += script.instrs().len();
+
+        // Unchanged: the same bytes, encrypted back to the member.
+        let (same, moved) = script.rebuild(&BTreeMap::new()).unwrap();
+        assert_eq!(moved, 0, "{}", entry.name);
+        assert_eq!(wsc::encrypt(&same), raw, "{}", entry.name);
+
+        // Every text one byte longer: still parses, the same instructions
+        // and texts, and every jump lands where its instruction went.
+        let grown: BTreeMap<usize, Vec<u8>> = script
+            .texts()
+            .map(|f| {
+                let mut bytes = script.bytes(f).to_vec();
+                bytes.push(b'+');
+                (f.pos, bytes)
+            })
+            .collect();
+        texts += grown.len();
+        let (out, moved) = script.rebuild(&grown).unwrap();
+        relocated += moved;
+        let again = Script::parse(out).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+        assert_eq!(
+            again.instrs().len(),
+            script.instrs().len(),
+            "{}",
+            entry.name
+        );
+        let starts: HashSet<u64> = again.instrs().iter().map(|i| i.addr as u64).collect();
+        for (old, new) in script.instrs().iter().zip(again.instrs()) {
+            assert_eq!(old.op, new.op, "{}", entry.name);
+            for (f, g) in old.fields.iter().zip(&new.fields) {
+                assert_eq!(f.kind, g.kind);
+                if f.kind.is_text() {
+                    assert_eq!([script.bytes(f), b"+"].concat(), again.bytes(g));
+                } else if f.kind.is_address() {
+                    let target = new.target(g);
+                    assert!(
+                        starts.contains(&target) || target == again.data().len() as u64,
+                        "{}: jump at {:#x} to {target:#x}",
+                        entry.name,
+                        new.addr
+                    );
+                } else if !f.kind.is_string() {
+                    assert_eq!(f.value, g.value);
+                }
+            }
+        }
+        assert_eq!(again.tail(), script.tail());
+    }
+    println!("{scripts} scripts, {instrs} instructions, {texts} texts, {relocated} relocated");
+    assert_eq!(scripts, 324);
+}

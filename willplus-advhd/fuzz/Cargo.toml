@@ -27,3 +27,10 @@ path = "fuzz_targets/wipf.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "wsc"
+path = "fuzz_targets/wsc.rs"
+test = false
+doc = false
+bench = false
