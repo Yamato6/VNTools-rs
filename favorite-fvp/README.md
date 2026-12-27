@@ -13,6 +13,7 @@ the Python [VNTools](https://github.com/Yamato6/VNTools).
 | Music and voices (Ogg Vorbis), sound effects (RIFF WAVE) | ✅ standard files, extracted as is |
 | NVSG pictures (formats 0–4: BGR, BGRA, frames, grey, mask) | ✅ to PNG and back, with the Python tool's `decode_log.txt`; every picture of the install decodes (two damaged backgrounds with `decode_lenient`) |
 | `.hcb` script (bytecode and sysdesc) | ✅ parse, list (`disasm`), write; rebuilds byte for byte, and relocates jumps, calls, `ThreadStart` pointers and the entry point when texts change length |
+| Font patch for a character map | ✅ TrueType/OpenType `cmap` (formats 4 and 12) and family rename, as the Python tool's `font-patch`; same mappings and names as fontTools |
 | `.hcb` text | ✅ export to PO, check, apply (relocating or fixed size), character map for a patched font, import of the Python tool's text files; same output as the Python rebuild |
 
 Format details: [FORMATS.md](FORMATS.md).
@@ -28,9 +29,9 @@ of each format in each place encodes back to the same pixels. The script
 parses and rebuilds byte for byte, and gives the original back after some
 texts are lengthened and restored; its text exports, applies unchanged to
 the same file, and a translation through a character map exports back
-with its accents.
+with its accents. The game's font is patched for a character map.
 
-`fuzz/` has `pack`, `nvsg`, `hcb` and `text` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+`fuzz/` has `pack`, `nvsg`, `hcb`, `text` and `font` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
 (needs a nightly toolchain):
 
 ```sh
@@ -58,6 +59,7 @@ vntools fvp text export     "<game>/Hoshimemo_HD.hcb" --output po --lang es
 vntools fvp text import-txt "<game>/Hoshimemo_HD.hcb" strings.txt --output po --lang es
 vntools fvp text check      "<game>/Hoshimemo_HD.hcb" po --charmap charmap.txt
 vntools fvp text apply      "<game>/Hoshimemo_HD.hcb" po --charmap charmap.txt --output Hoshimemo_HD.hcb
+vntools fvp font-patch      "<game>/fontfix/mplus-1c-regular.ttf" --charmap charmap.txt --output mplus-1c-es.ttf --name "M+ 1c ES"
 ```
 
 `extract` writes each member as `NNNN_<name>`, where `NNNN` is its place

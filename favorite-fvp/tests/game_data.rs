@@ -352,3 +352,22 @@ fn script_text_exports_and_applies() {
         "Di patata, Josｲ, ya estｱ!"
     );
 }
+
+#[test]
+fn font_patch_on_the_shipped_font() {
+    use favorite_fvp::font;
+    use favorite_fvp::text::CharMap;
+
+    let Some(path) = game_file("fontfix/mplus-1c-regular.ttf") else {
+        eprintln!("FVP_GAME_DIR not set, skipping");
+        return;
+    };
+    let data = std::fs::read(path).unwrap();
+    let map = CharMap::parse("á=ｱ\né=ｲ\nñ=ｳ\n¿=ｴ\n¡=ｵ\n").unwrap();
+    let (out, changes) = font::patch(&data, &map, Some("M+ 1c ES")).unwrap();
+    assert_eq!(changes.len(), 5);
+    // Patching again maps the same glyphs: the replacements were added to
+    // the subtables the lookup reads.
+    let (_, again) = font::patch(&out, &map, None).unwrap();
+    assert_eq!(again, changes);
+}

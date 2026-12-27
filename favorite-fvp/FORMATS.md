@@ -258,3 +258,31 @@ the same text file and character map, the Python rebuild and `text apply`
 give the same file in fixed mode, and in relocating mode differ only in
 the 31 numbers described above (tested with 921 strings lengthened,
 shortened, cut, given accents and given a character Shift-JIS lacks).
+
+## Font
+
+The script names its font in a string, `syscall TextFontName` with
+`"M+ 1c"`; the HD install has that font as
+`fontfix/mplus-1c-regular.ttf`, with `FontReg.exe` to install it. It is a
+plain TrueType font: a `cmap` with Unicode subtables of format 4 (BMP,
+8 531 characters, shared by the records `0/3` and `3/1`) and 12 (8 559,
+shared by `0/4` and `3/10`), variation sequences (format 14) and a
+Macintosh table (format 6).
+
+`vntools fvp font-patch` does what the Python tool's `font-patch` does
+with fontTools: each replacement of a character map (one character each
+side) is mapped in the Unicode format 4 and 12 subtables to the glyph of
+its original, and with `--name` the family is renamed in the `name`
+table (ids 1, 3, 4, 16 and 18: the old family replaced, or the whole name;
+id 6: the family without spaces, `+` as `Plus`, then `-Regular`), so the
+patched font can be installed next to the original. The script's
+`"M+ 1c"` string then needs the new name as its translation. Every other
+table is copied as it is; the table checksums and `head`'s checksum
+adjustment are recomputed.
+
+Compared with fontTools on the shipped font, eleven pairs and a new
+name: every cmap subtable maps the same codes to the same glyphs, the
+name records are the same, and every other table is byte for byte the
+original. The format 4 subtable is written differently (one segment per
+run of consecutive codes, by deltas or by a glyph array, whichever is
+smaller), 136 bytes larger than fontTools'.

@@ -100,6 +100,25 @@ pub enum Command {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Write a copy of a TrueType or OpenType font that draws each
+    /// replacement of a character map with its original's glyph (for the
+    /// text written with `text apply --charmap`).
+    FontPatch {
+        /// The font to start from (the game's is M+ 1c,
+        /// `fontfix/mplus-1c-regular.ttf`).
+        font: PathBuf,
+        /// Character map (`á=ｱ` per line, one character each side).
+        #[arg(long)]
+        charmap: PathBuf,
+        /// The font to write.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// New family name, so the font does not clash with the installed
+        /// one (the script names its font in a string, which then needs the
+        /// same translation).
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Export an .hcb script's text for translation, check or apply a
     /// translation, or import the text files of the Python VNTools.
     #[command(subcommand)]
@@ -245,6 +264,12 @@ pub fn run(command: Command) -> Result<(), String> {
             }
         }
         Command::Disasm { script, output } => disasm(&script, &output),
+        Command::FontPatch {
+            font,
+            charmap,
+            output,
+            name,
+        } => font_patch(&font, &charmap, &output, name.as_deref()),
         Command::Text(TextCommand::Export {
             script,
             output,
@@ -1069,5 +1094,29 @@ fn text_apply(
             String::new()
         }
     );
+    Ok(())
+}
+
+fn font_patch(
+    font: &Path,
+    charmap: &Path,
+    output: &Path,
+    name: Option<&str>,
+) -> Result<(), String> {
+    let data = fs::read(font).map_err(|e| format!("{}: {e}", font.display()))?;
+    let map = read_charmap(Some(charmap))?.unwrap_or_default();
+    let (patched, changes) = favorite_fvp::font::patch(&data, &map, name)
+        .map_err(|e| format!("{}: {e}", font.display()))?;
+    fs::write(output, patched).map_err(|e| format!("{}: {e}", output.display()))?;
+    for c in &changes {
+        println!(
+            "  {} (U+{:04X}) -> {} [glyph {}]",
+            c.replacement, c.replacement as u32, c.original, c.glyph
+        );
+    }
+    println!("wrote {} ({} characters)", output.display(), changes.len());
+    if let Some(name) = name {
+        println!("  family: {name}");
+    }
     Ok(())
 }

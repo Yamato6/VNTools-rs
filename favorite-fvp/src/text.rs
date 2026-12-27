@@ -127,6 +127,9 @@ pub struct CharMap {
     pairs: Vec<(String, String)>,
     /// The same pairs the other way round, for exported text.
     reverse: Vec<(String, String)>,
+    /// The pairs in file order (a repeated original keeps its first place
+    /// and its last replacement).
+    in_order: Vec<(String, String)>,
 }
 
 impl CharMap {
@@ -177,11 +180,17 @@ impl CharMap {
         Ok(CharMap {
             pairs: by_length(&pairs),
             reverse: by_length(&reverse),
+            in_order: pairs,
         })
     }
 
     pub fn is_empty(&self) -> bool {
         self.pairs.is_empty()
+    }
+
+    /// `(original, replacement)` pairs in file order.
+    pub fn pairs_in_order(&self) -> &[(String, String)] {
+        &self.in_order
     }
 
     fn replace(pairs: &[(String, String)], text: &str, used: &mut Vec<String>) -> String {

@@ -4,6 +4,7 @@
 //!
 //! Format notes live in `FORMATS.md` next to this crate.
 
+pub mod font;
 pub mod hcb;
 pub mod nvsg;
 pub mod pack;
