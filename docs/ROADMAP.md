@@ -94,6 +94,13 @@ when a step is done.
 - [x] Apply a translation: `text apply` rebuilds script.pd (no translation: byte for byte); `--fold` for characters Shift-JIS lacks
 - [ ] See a translated scene in the running game (narrow ASCII, D22)
 
+### Favorite FVP engine — 星空のメモリア HD (`favorite-fvp`, ported from VNTools)
+- [x] `.bin` packs: list, extract, pack with `_bininfo.json`; all 12 shipped packs rebuild byte for byte; extraction matches the Python tool
+- [ ] NVSG pictures (to PNG and back, `decode_log.txt`), including format 4 that the Python tool lacks
+- [ ] `.hcb` script: listing, text export as PO, rebuild with relocation, character table, import of the Python `.txt` files
+- [ ] Font patch from the character table
+- [x] Fuzz target: pack (5 min clean); crate README and FORMATS.md (packs)
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet
@@ -101,6 +108,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS engine done
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS engine done, FVP in progress
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)

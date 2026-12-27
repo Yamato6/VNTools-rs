@@ -13,6 +13,7 @@ name = "vntools"
 path = "src/main.rs"
 
 [dependencies]
+favorite-fvp.workspace = true
 flyingshine-fs.workspace = true
 indeo.workspace = true
 mpeg1.workspace = true

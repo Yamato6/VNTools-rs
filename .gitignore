@@ -36,3 +36,8 @@
 # Local reverse-engineering tools and editor settings.
 /ghidra_*/
 /.vscode/
+
+# FVP engine data
+*.bin
+*.hcb
+*.HCB

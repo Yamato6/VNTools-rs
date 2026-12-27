@@ -1,0 +1,52 @@
+# favorite-fvp
+
+Reader and writer for the **`.bin` packs of Favorite's FVP engine**
+(Favorite View Point System), used by **星空のメモリア -Wish upon a
+Shooting Star-** and other Favorite games. Ported from the FVP Tools of
+the Python [VNTools](https://github.com/Yamato6/VNTools).
+
+| Format | Status |
+|---|---|
+| `.bin` packs (music, pictures, sound effects, voices) | ✅ read, list, extract, write; the shipped packs rebuild byte for byte |
+| Music and voices (Ogg Vorbis), sound effects (RIFF WAVE) | ✅ standard files, extracted as is |
+
+Format details: [FORMATS.md](FORMATS.md).
+
+## Tests and fuzzing
+
+`cargo test -p favorite-fvp` runs the unit tests. Set `FVP_GAME_DIR` to
+the game folder (the one with `HoshiMemo_HD.exe`) to add
+`tests/game_data.rs`: every member of the twelve packs is recognised and
+read, and every pack is rebuilt and compared with the original byte for
+byte.
+
+`fuzz/` has a `pack` target for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+(needs a nightly toolchain):
+
+```sh
+cd favorite-fvp/fuzz
+cargo +nightly fuzz run pack
+```
+
+On Windows the targets are built with AddressSanitizer and need
+`clang_rt.asan_dynamic-x86_64.dll` on `PATH`; it ships with Visual Studio
+in `VC\Tools\MSVC\<version>\bin\Hostx64\x64`.
+
+## Command line
+
+```sh
+vntools fvp list    "<game>/se.bin" --filter 01
+vntools fvp extract "<game>/bgm.bin" --output extracted/bgm
+vntools fvp extract "<game>/graph_bg.bin" --output extracted/bg --no-ext
+vntools fvp pack    extracted/bg --output graph_bg.bin
+```
+
+`extract` writes each member as `NNNN_<name>`, where `NNNN` is its place
+in the table, adds `.ogg` or `.wav` to sound (not with `--no-ext`), and
+records every file's member name in `_bininfo.json`. `pack` packs the
+folder's files in the order of their `NNNN_` prefix, under the names in
+`_bininfo.json` (or the file name without the prefix). The files and
+`_bininfo.json` are those of the Python tool, so a folder extracted by
+either tool repacks with the other. `pack` writes to `<output>.tmp` and
+renames it at the end, so a failed run never replaces a good pack with a
+broken one.

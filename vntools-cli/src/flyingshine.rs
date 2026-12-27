@@ -12,7 +12,7 @@ use flyingshine_fs::{Arg, Entry, Mode, NewMember, Pack, PackWriter, Script, Stat
 use serde_json::{Value, json};
 
 use crate::adv2::percent;
-use crate::{safe_file_name, safe_member_path};
+use crate::{safe_file_name, safe_member_path, to_json};
 
 /// Written next to extracted members: the pack's mode and member order,
 /// read back by `pack`. Same file and layout as the Python VNTools, so
@@ -255,22 +255,6 @@ fn write_pack(
         let _ = fs::remove_file(&temporary);
     }
     result
-}
-
-/// JSON with one-space indents, as Python's `json.dumps(indent=1)`.
-fn to_json(value: &Value) -> String {
-    // serde_json indents by two spaces; strings never hold a raw line break,
-    // so halving each line's leading spaces is exact.
-    let pretty = serde_json::to_string_pretty(value).expect("JSON values always serialize");
-    let lines: Vec<String> = pretty
-        .lines()
-        .map(|line| {
-            let body = line.trim_start_matches(' ');
-            let indent = (line.len() - body.len()) / 2;
-            format!("{}{body}", " ".repeat(indent))
-        })
-        .collect();
-    lines.join("\n")
 }
 
 /// The mode and order of `_pdinfo.json`, if the file is there and valid.

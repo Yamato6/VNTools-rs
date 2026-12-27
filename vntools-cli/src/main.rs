@@ -12,6 +12,7 @@ mod adv2;
 mod adv3;
 mod avi;
 mod flyingshine;
+mod fvp;
 mod lpp;
 mod mainsystem;
 mod mpeg;
@@ -39,6 +40,9 @@ enum Engine {
     /// FlyingShine's FS engine (CROSS†CHANNEL): .pd packs.
     #[command(subcommand)]
     Fs(flyingshine::Command),
+    /// Favorite's FVP engine (星空のメモリア): .bin packs.
+    #[command(subcommand)]
+    Fvp(fvp::Command),
     /// Overflow's first engine (Large PonPon): .DAT packs.
     #[command(subcommand)]
     Lpp(lpp::Command),
@@ -60,6 +64,7 @@ fn main() -> ExitCode {
         Engine::Adv3(command) => adv3::run(command),
         Engine::Avi(command) => avi::run(command),
         Engine::Fs(command) => flyingshine::run(command),
+        Engine::Fvp(command) => fvp::run(command),
         Engine::Lpp(command) => lpp::run(command),
         Engine::Mainsystem(command) => mainsystem::run(command),
         Engine::Mpeg(command) => mpeg::run(command),
@@ -111,6 +116,22 @@ pub(crate) fn write_catalogs(
         output.display()
     );
     Ok(())
+}
+
+/// JSON with one-space indents, as Python's `json.dumps(indent=1)`.
+pub(crate) fn to_json(value: &serde_json::Value) -> String {
+    // serde_json indents by two spaces; strings never hold a raw line break,
+    // so halving each line's leading spaces is exact.
+    let pretty = serde_json::to_string_pretty(value).expect("JSON values always serialize");
+    let lines: Vec<String> = pretty
+        .lines()
+        .map(|line| {
+            let body = line.trim_start_matches(' ');
+            let indent = (line.len() - body.len()) / 2;
+            format!("{}{body}", " ".repeat(indent))
+        })
+        .collect();
+    lines.join("\n")
 }
 
 /// Returns `name` if it is a plain file name that is safe to create inside
