@@ -171,7 +171,7 @@ when a step is done.
 - [x] Inventory: `Scene.pck` (510 scenes, 330 896 strings; its key is found from the scenes), 3896 G00 pictures, 637 NWA sounds, 594 OVK archives with 37 882 voices, 40 OMV movies, `Gameexe.dat` and 3 `.dbs` tables, all read. The bytecode of every scene is walked to its end, with as many read flags as the scene declares
 - [x] `Scene.pck`, LZ and keys; `Gameexe.dat`; `.dbs` tables: `siglus detect`, `list` and `findkey`. The 510 scenes, the configuration, the tables as CSV and an edited pack are the same as the Python tool's, and an unedited pack is rewritten byte for byte
 - [x] G00 pictures, NWA, OVK, OMV: `siglus extract` and `pack` for the edited pictures and `Gameexe.txt` (D43, D44). Every picture and sound decodes to the Python tool's pixels and samples, and every picture is written and read back equal
-- [ ] Scripts, and text for translation as PO files
+- [x] Scenes and their text: `siglus disasm` and `siglus text export`, `import-txt`, `check`, `apply` (D45, D46). The 98 951 messages are the Python tool's lines, with the same voices, and a translation of 92 910 lines imported from its text files gives the same `Scene.pck` byte for byte
 - [ ] Parity with the Python tool's commands
 - [ ] Fuzz targets, crate README and FORMATS.md
 - [ ] See a translated scene in the running game

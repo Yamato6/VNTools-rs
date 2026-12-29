@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use visualarts_siglus::{Dbs, G00, ScenePck, Value, gameexe, nwa, omv, ovk};
+use visualarts_siglus::scene::Operation;
+use visualarts_siglus::text::{self, Game, TextKind};
+use visualarts_siglus::{Dbs, G00, Scene, ScenePck, Value, gameexe, nwa, omv, ovk};
 
 fn read(name: &str) -> Option<Vec<u8>> {
     let dir = std::env::var_os("SIGLUS_GAME_DIR").map(PathBuf::from)?;
@@ -37,6 +39,56 @@ fn scene_pack_reads_and_writes_back() {
         let from = if i == 7 { 8 } else { i };
         assert!(edited.scene(i).unwrap() == pack.scene(from).unwrap());
     }
+}
+
+#[test]
+fn scenes_disassemble_and_give_their_text() {
+    let Some(file) = read("Scene.pck") else {
+        return;
+    };
+    let pack = ScenePck::parse(file).unwrap();
+    let game = Game {
+        scenes: pack.names().iter().cloned().collect(),
+        ..Game::default()
+    };
+    let (mut messages, mut names, mut others) = (0, 0, 0);
+    for (i, name) in pack.names().iter().enumerate() {
+        let scene = Scene::parse(&pack.scene(i).unwrap());
+        let scene = scene.unwrap_or_else(|e| panic!("{name}: {e}"));
+        // Every flag is used, in order.
+        let flags = scene
+            .instructions()
+            .iter()
+            .filter_map(|i| match i.operation {
+                Operation::Text(flag) => Some(flag),
+                Operation::Command { read_flag, .. } => read_flag,
+                _ => None,
+            });
+        assert!(flags.eq(0..scene.read_flag_count() as i32), "{name}");
+
+        let entries = text::entries(&scene, &game);
+        let mut longer = BTreeMap::new();
+        for entry in &entries {
+            match entry.kind {
+                TextKind::Message => messages += 1,
+                TextKind::Name => names += entry.numbers.len(),
+                TextKind::Other | TextKind::Compared => others += 1,
+            }
+            for &number in &entry.numbers {
+                longer.insert(number, format!("{} y más", entry.text));
+            }
+        }
+        let edited = scene.with_strings(&longer);
+        let edited = Scene::parse(edited.as_bytes()).unwrap();
+        assert_eq!(edited.instructions(), scene.instructions(), "{name}");
+        for number in 0..scene.string_count() {
+            let original = scene.string(number);
+            let expected = longer.get(&number).cloned().or(original);
+            assert_eq!(edited.string(number), expected, "{name} {number}");
+        }
+    }
+    // Those of the English patch, without the empty ones.
+    assert_eq!((messages, names, others), (93_886, 60_604, 2_771));
 }
 
 #[test]

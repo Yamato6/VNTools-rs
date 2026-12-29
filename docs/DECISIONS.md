@@ -277,3 +277,21 @@ editor drops them.
 it as `.jpg` and `pack` puts an edited one back, without the loss of a second
 compression or a new dependency; the Python tool converts it to PNG. This game
 has none, so it is only tested with made-up files.
+
+**D45. A dropped result is not a read flag.** Nothing in the bytecode of the
+SiglusEngine says which commands have a read flag after them: it is told by the
+next number and its line. The Python tool takes `03 00 00 00 00`, the
+instruction that drops a command's result, for flag 3 when that is the next
+one, and finds 79 instructions `00` that do not exist in 71 scenes. Here it is
+never a flag. Every scene then uses the flags that it declares, in order, and
+any instruction that is not known is an error.
+
+**D46. SiglusEngine text leaves out empty strings.** The English patch joins
+messages that took several strings and empties the rest: 33 541 of them, which
+the Python tool lists and a PO file has no use for. `import-txt` warns of a
+translation written in one. Names are one message per scene, as in D32 (58 310
+fewer). Strings that the scene compares with a value, such as the days of the
+week, are exported with a comment that says so, since translating only some of
+them changes what the scene does. There are no checks of length or codes: the
+strings have any length, and what the engine does with a wrong code is not
+known.
