@@ -144,7 +144,7 @@ when a step is done.
 - [x] Movies (the 6 `.mpg` of `movie.int`): plain MPEG-1, read by `mpeg1`; every frame and sample matches FFmpeg (IDCT rounding aside). The 7 `.wmv` are plain Windows Media, left as they are
 - [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same; `text --reverse` is `text export --charmap`)
 - [x] Patch packs: `repack --patch` and `text apply --patch` write only what changed; the program loads every `update??.int` before its own packs, the highest number first
-- [ ] Fuzz targets, crate README and FORMATS.md
+- [x] Fuzz targets: int, hg3, cst, text, key (5 min each clean); crate README and FORMATS.md (packs, encryption, patch packs, pictures, scripts, how the game reads a line)
 - [ ] See a translated scene in the running game
 
 ### Movies
@@ -154,6 +154,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP, AdvHD, Yeti and NeXAS engines done
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP, AdvHD, Yeti, NeXAS and CatSystem2 engines done
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)

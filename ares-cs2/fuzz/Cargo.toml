@@ -1,0 +1,50 @@
+[package]
+name = "ares-cs2-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ares-cs2 = { path = ".." }
+
+# Not part of the main workspace: it needs a nightly toolchain.
+[workspace]
+
+[[bin]]
+name = "int"
+path = "fuzz_targets/int.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hg3"
+path = "fuzz_targets/hg3.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cst"
+path = "fuzz_targets/cst.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "text"
+path = "fuzz_targets/text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "key"
+path = "fuzz_targets/key.rs"
+test = false
+doc = false
+bench = false

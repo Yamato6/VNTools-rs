@@ -26,8 +26,9 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | [`willplus-advhd`](willplus-advhd/) | WillPlus AdvHD engine | CROSS†CHANNEL (2012, WillPlus edition) | `.arc` packs (read and write; ported from VNTools' AdvHD Tools), WIPF pictures (to PNG with masks as transparency, and back), sound, `.wsc` scripts (disassemble, rebuild), text as PO (export, check, apply, character map, `.txt` import); movies through `mpeg1` |
 | [`yeti-regista`](yeti-regista/) | Yeti/Regista engine | CROSS†CHANNEL -Final Complete- (2014, PC) | CRIWARE `.cpk` packs through `criware` (list, extract, repack edited members; ported from VNTools' Yeti Tools), Yeti LZSS (decompress and compress), pak containers, XTX textures to PNG and back (Xbox 360 tiling; ARGB8888, ARGB4444, DXT5), HCA sound, `sn.bin` scripts (disassemble, rebuild), text as PO (export, check, apply, character map, `.txt` import) |
 | [`giga-nexas`](giga-nexas/) | GIGA NeXAS engine | マジこい！ (2009, Minato Soft) | `.pac` packs (read and write; repack edited members, whole or as a patch pack; ported from VNTools' NeXAS Tools), `.fil` masks to PNG and back, `.spm` sprites (to PNG and JSON), `.dat` tables (to CSV), `.bin` scripts (read, listing, rebuild), translations as PO |
+| [`ares-cs2`](ares-cs2/) | Ares CatSystem2 engine | グリザイアの果実 (Frontwing, 2024 Full HD edition) | `.int` packs, encrypted or not (read and write; repack edited members, whole or as a patch pack; ported from VNTools' CatSystem2 Tools), HG-3 pictures (to PNG and back), `.cst` scripts (read, listing, rebuild), text as PO (export, check, apply, character map, `.txt` import); movies through `mpeg1` |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
-| [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), [Summer Radish Vacation!!](https://yamato6.github.io/VNRevival-web/games/summer-radish/)'s (`summer_op.mpg`), CROSS†CHANNEL's (WillPlus edition) | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
+| [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), [Summer Radish Vacation!!](https://yamato6.github.io/VNRevival-web/games/summer-radish/)'s (`summer_op.mpg`), CROSS†CHANNEL's (WillPlus edition), グリザイアの果実's | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
 | [`criware`](criware/) | any (CRIWARE) | CROSS†CHANNEL -Final Complete- | `.cpk` packs (TOC and ITOC; write ITOC packs), `@UTF` tables (read and write), CRILAYLA, HCA detection |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write; character maps and the Python VNTools' text files |
 
@@ -91,6 +92,11 @@ vntools nexas pack   my-files --like "<game>/System.pac" --output System.pac
 vntools nexas disasm "<game>/Script.pac" --output listing
 vntools nexas text export "<game>/Script.pac" --output po --lang es
 vntools nexas text apply "<game>/Script.pac" po --output Script.pac
+vntools cs2 extract "<game>" --output extracted
+vntools cs2 repack  "<game>/image00.int" extracted --output image00.int
+vntools cs2 disasm  "<game>/scene.int" --output listing
+vntools cs2 text export "<game>/scene.int" --output po --lang es
+vntools cs2 text apply  "<game>/scene.int" po --patch --output update91.int
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 vntools mpeg info    "<game>/TITLE.DAT"
@@ -98,7 +104,7 @@ vntools mpeg frames  "<game>/TITLE.DAT" --output frames --every 30
 vntools mpeg audio   "<game>/TITLE.DAT" --output title.wav
 ```
 
-Each engine (`adv2`, `adv3`, `fs`, `lpp`, `mainsystem` or `ms`, `tcd3`, and `avi` and `mpeg` for movies) is a subcommand;
+Each engine (`adv2`, `adv3`, `advhd`, `cs2`, `fs`, `fvp`, `lpp`, `mainsystem` or `ms`, `nexas`, `tcd3`, `yeti`, and `avi` and `mpeg` for movies) is a subcommand;
 `vntools <engine> --help` lists what it can do.
 
 ## Using a crate from another project
