@@ -774,11 +774,10 @@ impl Pack for SiglusFolder {
                 if let Some((face, path)) = self.face_of(name) {
                     // As it is extracted, before the picture without a face.
                     match views::siglus_with_face(&g00, &path) {
-                        Ok(Some(picture)) => {
+                        Ok(picture) => {
                             let label = super::file_name(Path::new(&face));
                             frames.push(frame(format!("+ {label}"), picture));
                         }
-                        Ok(None) => {}
                         Err(e) => notes.push(format!("no face from {face}: {e}")),
                     }
                 }

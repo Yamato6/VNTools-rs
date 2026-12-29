@@ -338,6 +338,8 @@ faces. A preview draws up to 64 million pixels of sprites and cuts lines of over
 2000 characters, which PSB data has. The search for the faces of the
 SiglusEngine also knows those that dresses share (`BS_RK3x_face`), which the
 Python tool did not: `extract` saves some 900 more pictures in `_composed`.
+A face goes where its point is over that of the picture, not at the corner as
+in the Python tool, which left out 43 sprites and misplaced the face of one.
 
 **D53. The window plays sound with rodio, and decodes it apart.** Its threads
 decode a whole sound to 16-bit samples while it is heard, so that any part of

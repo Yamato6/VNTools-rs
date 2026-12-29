@@ -276,13 +276,12 @@ impl Converter<'_> {
         }
         if let Some(face) = face {
             match compose(&g00, face) {
-                Ok(Some(picture)) => {
+                Ok(picture) => {
                     let (folder, name) = base.rsplit_once('/').unwrap_or(("", base));
                     let file = format!("{folder}/{COMPOSED}/{name}.png");
                     write_atomic(&target(self.folder, &file)?, &encode(&picture, true))?;
                     self.record.composed = Some(file);
                 }
-                Ok(None) => {}
                 Err(e) => {
                     let face = face.file_name().unwrap_or_default().to_string_lossy();
                     self.warnings
@@ -317,21 +316,17 @@ pub fn face_of<T>(name: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
     })
 }
 
-/// The picture with the first face of another, if they have the same size.
-pub fn compose(base: &G00, face: &Path) -> Result<Option<Picture>, String> {
+/// The picture with the first face of another, where their points say.
+pub fn compose(base: &G00, face: &Path) -> Result<Picture, String> {
     let data = read_file(face)?;
     let error = |e: g00::G00Error| e.to_string();
-    if g00::size(&data).map_err(error)? != (base.width, base.height) {
-        return Ok(None);
-    }
     let face = G00::parse(&data).map_err(error)?;
-    let layer = match face.regions().iter().position(|r| !r.is_empty()) {
-        Some(first) => face.layer(first),
-        None => face.whole(),
-    };
+    if let Some(first) = face.regions().iter().position(|r| !r.is_empty()) {
+        return base.with_region_of(&face, first).map_err(error);
+    }
     let mut picture = base.whole().map_err(error)?;
-    picture.draw(&layer.map_err(error)?).map_err(error)?;
-    Ok(Some(picture))
+    picture.draw(&face.whole().map_err(error)?).map_err(error)?;
+    Ok(picture)
 }
 
 struct Job<'a> {

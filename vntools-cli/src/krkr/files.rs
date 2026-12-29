@@ -241,7 +241,9 @@ fn extract_pack(
     }
     if options.compose {
         let members: HashSet<&str> = entries.iter().map(|e| &e.name[..]).collect();
-        let tables = smallest_tables(members.iter().copied());
+        // Of some members, only the tables given by their whole names.
+        let is_wanted = |name: &&str| options.members.is_all() || options.members.lists(name);
+        let tables = smallest_tables(members.iter().copied().filter(is_wanted));
         let has_info = |table: &&str| is_sprite_table(table, &members);
         jobs.extend(tables.into_iter().filter(has_info).map(Job::Sprite));
     }
@@ -681,7 +683,7 @@ mod tests {
 
         let files = folder.join("out");
         let options = |filter: Option<&str>, resume| ExtractOptions {
-            compose: filter.is_none(),
+            compose: true,
             members: Members::containing(filter),
             resume,
             convert: true,
@@ -713,6 +715,23 @@ mod tests {
         assert_eq!(decode_png_rgba(&sprite).unwrap(), (3, 1, pixels.to_vec()));
         assert_eq!(read_records(&data).unwrap()["dir/b.tlg"].picture, Some(24));
         assert!(made_by_extract(&data).is_err());
+
+        // A table given by its name brings its sprites, but not one that a
+        // text finds.
+        let chosen = folder.join("chosen");
+        extract(&game, &chosen, &options(Some("s_1.txt"), false)).unwrap();
+        assert_eq!(names(&chosen), ["data/_files.json", "data/s_1.txt"]);
+        let listed = |compose| ExtractOptions {
+            compose,
+            members: Members::listing(&["s_1.txt", "c.txt"]),
+            ..options(None, false)
+        };
+        extract(&game.join("data.xp3"), &chosen, &listed(false)).unwrap();
+        let expected = ["data/_files.json", "data/c.txt", "data/s_1.txt"];
+        assert_eq!(names(&chosen), expected);
+        extract(&game.join("data.xp3"), &chosen, &listed(true)).unwrap();
+        assert_eq!(names(&chosen)[0], "data/_composed/s_1/A_diff_1_face_1.png");
+        assert_eq!(names(&chosen)[1..], expected);
 
         let output = folder.join("patch2.xp3");
         patch(&files, &output).unwrap();

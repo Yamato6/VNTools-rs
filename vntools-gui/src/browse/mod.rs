@@ -360,7 +360,9 @@ mod tests {
         let is_base = |m: &Member| {
             let name = m.name.to_lowercase();
             let is_sprite = name.starts_with("bs_") && name.ends_with("_04b.g00");
-            is_sprite || name.starts_with("cg_mr11_base")
+            // The faces of these are in a file of another size.
+            let is_moved = name == "bu_rk30_01b.g00" || name.ends_with("_sr20_50b.g00");
+            is_sprite || is_moved || name.starts_with("cg_mr11_base")
         };
         let Some(views) = views_of("SIGLUS_GAME_DIR", is_base) else {
             return;

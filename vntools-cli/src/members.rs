@@ -65,6 +65,14 @@ impl Members {
         }
     }
 
+    #[cfg(test)]
+    pub fn listing(names: &[&str]) -> Self {
+        Members {
+            filter: None,
+            names: Some(names.iter().map(|&name| name.to_owned()).collect()),
+        }
+    }
+
     pub fn is_all(&self) -> bool {
         self.filter.is_none() && self.names.is_none()
     }

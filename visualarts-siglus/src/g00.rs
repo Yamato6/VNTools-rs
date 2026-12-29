@@ -402,21 +402,50 @@ impl G00 {
     /// A region in its place in the whole picture.
     pub fn layer(&self, index: usize) -> Result<Picture, G00Error> {
         let mut canvas = Picture::blank(self.width, self.height);
-        self.draw_region(&mut canvas, index)?;
+        self.draw_region(&mut canvas, index, (0, 0))?;
         Ok(canvas)
     }
 
-    fn draw_region(&self, canvas: &mut Picture, index: usize) -> Result<(), G00Error> {
+    /// The point that the game places: that of the first region with
+    /// something to draw. A picture without regions has it at its corner.
+    pub fn origin(&self) -> (i32, i32) {
+        let region = self.regions().iter().find(|r| !r.is_empty());
+        region.map_or((0, 0), |r| r.origin)
+    }
+
+    /// The whole picture with a region of another over it, such as the face
+    /// of a character, both with their points in the same place. What goes out
+    /// of this picture is cut.
+    pub fn with_region_of(&self, other: &G00, index: usize) -> Result<Picture, G00Error> {
+        let mut picture = self.whole()?;
+        let region = other.regions().get(index);
+        let (from_x, from_y) = region.ok_or(G00Error::NoRegion(index))?.origin;
+        let (x, y) = self.origin();
+        let shift = (
+            i64::from(x) - i64::from(from_x),
+            i64::from(y) - i64::from(from_y),
+        );
+        other.draw_region(&mut picture, index, shift)?;
+        Ok(picture)
+    }
+
+    /// Draws a region in its place, moved by some columns and rows.
+    fn draw_region(
+        &self,
+        canvas: &mut Picture,
+        index: usize,
+        shift: (i64, i64),
+    ) -> Result<(), G00Error> {
         let picture = self.region(index)?;
         let region = &self.regions()[index];
-        let (width, height) = (self.width as usize, self.height as usize);
+        let (width, height) = (canvas.width as usize, canvas.height as usize);
         let row_size = picture.width as usize * 4;
         for (row, y) in picture
             .pixels
             .chunks_exact(row_size)
-            .zip(i64::from(region.y1)..)
+            .zip(i64::from(region.y1) + shift.1..)
         {
-            for (pixel, x) in row.chunks_exact(4).zip(i64::from(region.x1)..) {
+            for (pixel, x) in row.chunks_exact(4).zip(i64::from(region.x1) + shift.0..) {
                 let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
                     continue;
                 };
@@ -448,7 +477,7 @@ impl G00 {
             Contents::Regions { regions, .. } => {
                 for (i, region) in regions.iter().enumerate() {
                     if !region.is_empty() {
-                        self.draw_region(&mut picture, i)?;
+                        self.draw_region(&mut picture, i, (0, 0))?;
                     }
                 }
             }
@@ -830,6 +859,30 @@ mod tests {
         assert_eq!(g00.replace_region(0, &picture(2, 1, &[RED, GREEN])), Ok(1));
         assert_eq!(g00.region(0).unwrap(), picture(2, 1, &[NONE, GREEN]));
         assert_eq!(G00::parse(&g00.to_bytes().unwrap()).unwrap(), g00);
+    }
+
+    #[test]
+    fn a_region_of_another_goes_where_the_points_say() {
+        let base = regions(3, 1, &[([0, 0, 2, 0], Some((0, &[swap(&RED); 3])))]);
+        let base = G00::parse(&base).unwrap();
+        assert_eq!(base.origin(), (3, 4));
+        // The face is in a smaller picture, with its point more to the left.
+        let mut face = regions(2, 1, &[([0, 0, 1, 0], Some((0, &[swap(&BLUE); 2])))]);
+        let with_point = |face: &mut Vec<u8>, x: i32| {
+            face[25..29].copy_from_slice(&x.to_le_bytes());
+            G00::parse(face).unwrap()
+        };
+        let moved = with_point(&mut face, 2);
+        let expected = picture(3, 1, &[RED, BLUE, BLUE]);
+        assert_eq!(base.with_region_of(&moved, 0).unwrap(), expected);
+        // What goes out is cut, however far it is.
+        let moved = with_point(&mut face, 1);
+        let expected = picture(3, 1, &[RED, RED, BLUE]);
+        assert_eq!(base.with_region_of(&moved, 0).unwrap(), expected);
+        let moved = with_point(&mut face, i32::MIN);
+        let expected = picture(3, 1, &[RED; 3]);
+        assert_eq!(base.with_region_of(&moved, 0).unwrap(), expected);
+        assert_eq!(base.with_region_of(&moved, 1), Err(G00Error::NoRegion(1)));
     }
 
     #[test]

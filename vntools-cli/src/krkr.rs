@@ -50,8 +50,9 @@ pub enum Command {
         /// sprites.
         #[arg(long)]
         raw: bool,
-        /// Do not compose the layered sprites. They are only composed when every
-        /// member is extracted.
+        /// Do not compose the layered sprites. Of some members, they are only
+        /// composed for the tables of layers that are in the list of
+        /// `--members`.
         #[arg(long)]
         no_composed: bool,
         /// Threads to use (half the cores by default).
@@ -185,7 +186,7 @@ pub fn run(command: Command) -> Result<(), String> {
             let options = ExtractOptions {
                 resume,
                 convert: !raw,
-                compose: !raw && !no_composed && members.is_all(),
+                compose: !raw && !no_composed,
                 members,
                 workers,
             };

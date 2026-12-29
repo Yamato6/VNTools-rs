@@ -239,12 +239,13 @@ is over another, and in 534 some are.
 **Kind 3.** 🔶 A JPEG under its key.
 
 **Faces.** `CG_XX_BASE___000` and the sprite `BS_AZ11_01B` have no face: it is
-in `CG_XX_FACE` and `BS_AZ11_face`, with a region for each expression, as large
-as the picture. Most dresses share the faces of their group, with an `x` for the
+in `CG_XX_FACE` and `BS_AZ11_face`, with a region for each expression. Most dresses share the faces of their group, with an `x` for the
 last digit (`BS_RK30_01B` has `BS_RK3x_face`), and some poses have their own
 (`BS_MG10_04B` has `BS_MG1x_face_04`). 1 812 pictures have a file with faces by
-their name. That of 43 sprites (42 are `BU_RK3…`) has another size, and where
-it goes is not known.
+their name. The face goes where its point is over that of the picture: this
+moves the faces of 44 sprites (42 `BU_RK3…`, which have a smaller file, and the
+two `…_SR20_50B`), and in the rest both points are the same. A `CG_XX_BASE` of
+kind 0 has no point, and that of its faces is 0, 0.
 
 ## `.nwa` sound
 

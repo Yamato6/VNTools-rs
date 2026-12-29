@@ -191,6 +191,7 @@ when a step is done.
   - [x] Extract and repack, with the options of each engine; extract only what is selected
   - [x] Text for translation: export, check, apply, with a report; `.txt` import; listings of the scripts
   - [x] Listen to sound: Ogg Vorbis, WAV, NWA, HCA, ADP4 and ADPS, with their drawing; MIDI music is only told
-  - [ ] Watch movies; covers for the recent games
+  - [ ] Covers for the recent games
   - [ ] Icon, packages for each system, manual
+  - [ ] Later: watch movies (MPEG-1 and Indeo 5 have decoders here; WMV, MP4 and Theora do not)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)

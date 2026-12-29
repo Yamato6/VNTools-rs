@@ -57,6 +57,7 @@ vntools krkr text apply  "<game>" po --output patch4.xp3
 `extract` writes to `<output>/<pack>/`: pictures as `NAME.png`, PSB data also
 as `NAME.psb.json` and the rest as it is. The layered sprites are composed in
 `_composed`, every dress with the first face; `--no-composed` leaves them out.
+With `--members`, those of the tables of layers in the list are composed.
 `--resume` goes on with an extraction that was interrupted, and `--raw`
 converts nothing.
 
