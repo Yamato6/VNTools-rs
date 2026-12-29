@@ -163,7 +163,7 @@ when a step is done.
 - [x] `.xp3` packs: list, extract, pack (`--like`); all 13 rebuild byte for byte
 - [x] TLG pictures, composed sprites, PSB to JSON; edited files as a patch pack (same pixels and JSON as the Python tool; TLG6 only tested with made-up pictures)
 - [x] Text for translation: PO export (`--reference`), check, apply as a patch, import of the Python `.txt` files (D41, D42). The same translations applied by both tools give the same rows in every table, with and without the English patch
-- [ ] Parity with the Python tool's commands
+- [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same). The whole game (45 194 files and 142 composed sprites) extracted by both gives the same files and pixels, and each tool takes the other's extraction
 - [ ] Fuzz targets; crate README and FORMATS.md
 - [ ] See a translated scene in the running game
 

@@ -141,7 +141,7 @@ pub fn extract(source: &Path, output: &Path, options: &ExtractOptions) -> Result
     }
     match totals.errors {
         0 => Ok(()),
-        n => Err(format!("{n} members failed")),
+        n => Err(format!("{n} members or packs failed")),
     }
 }
 
@@ -192,7 +192,15 @@ fn extract_pack(
     options: &ExtractOptions,
     totals: &mut Totals,
 ) -> Result<bool, String> {
-    let mut entries = open(path)?.entries().to_vec();
+    let mut entries = match open(path) {
+        Ok(pack) => pack.entries().to_vec(),
+        // A damaged pack does not stop the others.
+        Err(e) => {
+            eprintln!("error: {e}");
+            totals.errors += 1;
+            return Ok(false);
+        }
+    };
     let all = entries.len();
     entries.retain(|entry| !entry.is_notice());
     let has_notice = entries.len() < all;
@@ -693,6 +701,12 @@ mod tests {
         fs::write(files.join("patch/c.txt"), "two").unwrap();
         assert!(patch(&files, &output).is_err());
         assert_eq!(read(&output), expected);
+
+        // A damaged pack does not stop the others.
+        fs::write(game.join("bgm.xp3"), "XP3").unwrap();
+        let rest = folder.join("rest");
+        assert!(extract(&game, &rest, &options(None, false)).is_err());
+        assert!(rest.join("data/c.txt").is_file() && rest.join("patch/c.txt").is_file());
 
         // A folder that was not extracted.
         let loose = folder.join("loose");
