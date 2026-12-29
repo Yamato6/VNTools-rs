@@ -147,6 +147,15 @@ when a step is done.
 - [x] Fuzz targets: int, hg3, cst, text, key (5 min each clean); crate README and FORMATS.md (packs, encryption, patch packs, pictures, scripts, how the game reads a line)
 - [ ] See a translated scene in the running game
 
+### BGI / Ethornell — 大図書館の羊飼い (`buriko-bgi`, ported from VNTools)
+- [x] Inventory: 64 `.arc` packs with 40 897 members (CompressedBG v1 and v2, raw BGI pictures, `bw` sound, scripts); script instructions walked to their exact end in all 232 scripts, which finds 482 text lines the Python tool misses
+- [ ] `.arc` packs, DSC compression and BSE encryption: list, extract, pack
+- [ ] Pictures (CompressedBG, raw BGI) to PNG and back, `bw` sound to Ogg and back; repack edited members; join music loops
+- [ ] Scripts: parse, list; text for translation: PO export, check, apply, character map, reference text, import of the Python `.txt` files
+- [ ] Movies and parity with the Python tool's commands
+- [ ] Fuzz targets, crate README and FORMATS.md
+- [ ] See a translated scene in the running game
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet
