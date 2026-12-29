@@ -1,18 +1,21 @@
 //! The preview of a member: its pictures, with the opacity seen over
-//! squares, or its text.
+//! squares, its sounds, or its text.
 
 use eframe::egui::{
     self, Color32, ColorImage, Rect, RichText, Sense, TextureHandle, TextureOptions, Ui, Vec2, vec2,
 };
 
-use crate::browse::{Frame, View};
+use crate::browse::{Frame, Track, View};
 use crate::list::Place;
+use crate::player::{Player, State};
 use crate::texts::Texts;
 use crate::theme::{self, Look};
 
 const MAX_ZOOM: f32 = 16.0;
 
-#[derive(Default)]
+/// What the arrows move a sound.
+const JUMP_SECONDS: isize = 5;
+
 pub struct Preview {
     /// What was asked for, and what it gave when it is here.
     place: Option<Place>,
@@ -25,6 +28,21 @@ pub struct Preview {
     zoom: Option<f32>,
     /// From the centre of the panel.
     offset: Vec2,
+    player: Player,
+    track: usize,
+    /// Sounds are heard as soon as they are chosen.
+    pub plays_alone: bool,
+}
+
+/// `1:02:03`, or `2:03` without hours.
+fn format_time(frames: usize, rate: u32) -> String {
+    let seconds = frames / rate.max(1) as usize;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
 }
 
 /// The picture as a texture that the graphics card takes: one that is too
@@ -47,6 +65,33 @@ fn texture_image(frame: &Frame, max_side: usize) -> ColorImage {
 }
 
 impl Preview {
+    pub fn new(volume: u8, plays_alone: bool) -> Self {
+        Preview {
+            place: None,
+            view: None,
+            is_waiting: false,
+            frame: 0,
+            texture: None,
+            zoom: None,
+            offset: Vec2::ZERO,
+            player: Player::new(volume),
+            track: 0,
+            plays_alone,
+        }
+    }
+
+    /// Out of 100.
+    pub fn volume(&self) -> u8 {
+        self.player.volume
+    }
+
+    /// Nothing is shown nor heard.
+    pub fn clear(&mut self) {
+        (self.place, self.view, self.texture) = (None, None, None);
+        (self.is_waiting, self.frame) = (false, 0);
+        self.player.clear();
+    }
+
     /// Waits for the view of another member. The picture that is shown stays
     /// until then.
     pub fn wait(&mut self, place: Place) {
@@ -61,6 +106,38 @@ impl Preview {
             self.frame = 0;
             self.texture = None;
             self.offset = Vec2::ZERO;
+            self.player.clear();
+            self.load(0, self.plays_alone);
+        }
+    }
+
+    /// Takes one of the sounds, if there are.
+    fn load(&mut self, index: usize, play: bool) {
+        self.track = index;
+        if let Some(Ok(view)) = &self.view
+            && let Some(track) = view.tracks.get(index)
+        {
+            self.player.load(track);
+            if play {
+                self.player.play();
+            }
+        }
+    }
+
+    /// Plays the sound, or stops it where it is.
+    pub fn toggle_sound(&mut self) {
+        self.player.toggle();
+    }
+
+    /// Whether some of the sound was heard, or it cannot be.
+    #[cfg(test)]
+    pub fn was_heard(&self) -> bool {
+        (self.player.state()).is_none_or(|state| !state.is_playing || state.position > 20_000)
+    }
+
+    pub fn stop(&mut self) {
+        if self.player.is_playing() {
+            self.player.toggle();
         }
     }
 
@@ -77,8 +154,30 @@ impl Preview {
         }
     }
 
-    /// Goes to the picture some places away, around the end.
+    fn tracks(&self) -> &[Track] {
+        match &self.view {
+            Some(Ok(view)) => &view.tracks,
+            _ => &[],
+        }
+    }
+
+    /// Goes to the picture or the sound some places away, around the end. A
+    /// sound alone moves some seconds.
     pub fn step(&mut self, steps: isize) {
+        let count = self.tracks().len();
+        if steps != 0 && count > 1 {
+            let index = (self.track as isize + steps).rem_euclid(count as isize);
+            let play = self.plays_alone || self.player.is_playing();
+            self.load(index as usize, play);
+        } else if steps != 0
+            && let Some(track) = self.tracks().first()
+            && let Some(state) = self.player.state()
+        {
+            let jump = steps * JUMP_SECONDS * track.head.rate as isize;
+            let end = state.frames.saturating_sub(1);
+            self.player
+                .seek(state.position.saturating_add_signed(jump).min(end));
+        }
         let count = self.frames().len();
         if count > 1 {
             self.frame = (self.frame as isize + steps).rem_euclid(count as isize) as usize;
@@ -101,6 +200,13 @@ impl Preview {
             facts.push(texts.reading.to_owned());
         } else if let Some(frame) = self.frames().get(self.frame) {
             facts.push(format!("{} × {}", frame.width, frame.height));
+        } else if let Some(track) = self.tracks().get(self.track) {
+            facts.push(format!("{} Hz", track.head.rate));
+            facts.push(match track.head.channels {
+                1 => texts.mono.to_owned(),
+                2 => texts.stereo.to_owned(),
+                count => format!("{count} {}", texts.channels),
+            });
         }
         ui.label(RichText::new(facts.join("  ·  ")).color(theme::MUTED));
         if let Some(Ok(view)) = &self.view {
@@ -148,12 +254,79 @@ impl Preview {
                 ui.add(egui::Label::new(RichText::new(e).color(theme::ERROR)).wrap());
             }
             Some(Ok(view)) if !view.frames.is_empty() => self.picture(ui),
+            Some(Ok(view)) if !view.tracks.is_empty() => self.sound(ui, texts),
             Some(Ok(view)) => match &view.text {
                 Some(text) => show_text(ui, text),
                 None => {
                     ui.label(RichText::new(texts.no_pictures).color(theme::MUTED));
                 }
             },
+        }
+    }
+
+    fn sound(&mut self, ui: &mut Ui, texts: &Texts) {
+        let Some(state) = self.player.state() else {
+            return;
+        };
+        let (rate, has_loop) = match self.tracks().get(self.track) {
+            Some(track) => (track.head.rate, track.head.loop_start.is_some()),
+            None => return,
+        };
+        if state.is_playing || !state.is_done {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        ui.horizontal_wrapped(|ui| {
+            let look = |is_on| if is_on { Look::Chosen } else { Look::Plain };
+            let play = if state.is_playing {
+                texts.pause
+            } else {
+                texts.play
+            };
+            if theme::button(ui, play, Look::Chosen, true).clicked() {
+                self.player.toggle();
+            }
+            let hint = if has_loop {
+                texts.loop_from_mark
+            } else {
+                texts.loop_whole
+            };
+            let is_looping = self.player.is_looping;
+            if theme::button(ui, texts.repeat, look(is_looping), true)
+                .on_hover_text(hint)
+                .clicked()
+            {
+                self.player.is_looping = !is_looping;
+            }
+            if theme::button(ui, texts.play_alone, look(self.plays_alone), true)
+                .on_hover_text(texts.play_alone_hint)
+                .clicked()
+            {
+                self.plays_alone = !self.plays_alone;
+            }
+        });
+        for error in [&self.player.error, &state.error].into_iter().flatten() {
+            ui.add(egui::Label::new(RichText::new(error).color(theme::ERROR)).wrap());
+        }
+        if let Some(to) = wave(ui, &state) {
+            self.player.seek(to);
+        }
+        ui.horizontal(|ui| {
+            ui.label(format_time(state.position, rate));
+            let whole = format!("/ {}", format_time(state.frames, rate));
+            ui.label(RichText::new(whole).color(theme::MUTED));
+            let right = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(right, |ui| {
+                let volume = egui::Slider::new(&mut self.player.volume, 0..=100);
+                ui.add(volume.show_value(false));
+                ui.label(RichText::new(texts.volume).color(theme::MUTED));
+            });
+        });
+        self.player.update();
+        if self.tracks().len() > 1
+            && let Some(index) = track_list(ui, self.tracks(), self.track)
+        {
+            self.load(index, true);
         }
     }
 
@@ -214,6 +387,71 @@ impl Preview {
     }
 }
 
+/// The drawing of a sound, which gives the moment that is pressed.
+fn wave(ui: &mut Ui, state: &State) -> Option<usize> {
+    let size = vec2(ui.available_width(), 110.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, 4, theme::BACKDROP);
+    let part = |frames: usize| frames as f32 / state.frames.max(1) as f32;
+    let now = rect.left() + rect.width() * part(state.position);
+    let width = rect.width() * state.part;
+    let half = rect.height() / 2.0 - 4.0;
+    for (i, &(low, high)) in state.peaks.iter().enumerate() {
+        let x = rect.left() + width * (i as f32 + 0.5);
+        let y = |sample: i16| rect.center().y - f32::from(sample) / 32768.0 * half;
+        let color = if x < now { theme::ACCENT } else { theme::MUTED };
+        // Silence is a thin line.
+        let ends = y(high) - 0.5..=y(low) + 0.5;
+        painter.vline(x, ends, (width.max(1.0), color));
+    }
+    painter.vline(now, rect.y_range(), (1.5, theme::TEXT));
+    let pressed = (response.clicked() || response.dragged())
+        .then(|| response.interact_pointer_pos())
+        .flatten()?;
+    let at = ((pressed.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+    let end = state.frames.saturating_sub(1);
+    Some(((at * state.frames as f32) as usize).min(end))
+}
+
+/// The sounds of an archive, which gives the one that is clicked.
+fn track_list(ui: &mut Ui, tracks: &[Track], current: usize) -> Option<usize> {
+    const ROW: f32 = 26.0;
+    let mut clicked = None;
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show_rows(ui, ROW, tracks.len(), |ui, rows| {
+            for i in rows {
+                let size = vec2(ui.available_width(), ROW);
+                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                let look = if i == current {
+                    Look::Chosen
+                } else {
+                    Look::Plain
+                };
+                let painter = ui.painter();
+                theme::item_back(painter, rect, look, &response);
+                let Track { label, head, .. } = &tracks[i];
+                let font = theme::font(theme::TEXT_SIZE);
+                let left = rect.left_center() + vec2(12.0, 0.0);
+                painter.text(
+                    left,
+                    egui::Align2::LEFT_CENTER,
+                    label,
+                    font.clone(),
+                    theme::TEXT,
+                );
+                let time = format_time(head.frames, head.rate);
+                let right = rect.right_center() - vec2(12.0, 0.0);
+                painter.text(right, egui::Align2::RIGHT_CENTER, time, font, theme::MUTED);
+                if response.clicked() {
+                    clicked = Some(i);
+                }
+            }
+        });
+    clicked
+}
+
 fn show_text(ui: &mut Ui, text: &str) {
     let lines: Vec<&str> = text.lines().collect();
     let font = egui::FontId::monospace(13.0);
@@ -272,7 +510,7 @@ mod tests {
 
     #[test]
     fn only_the_view_asked_for_is_shown() {
-        let mut preview = Preview::default();
+        let mut preview = Preview::new(0, false);
         preview.wait((0, 2));
         preview.set((0, 1), Err("late".to_owned()));
         assert!(preview.view.is_none() && !preview.is_ready());
@@ -287,5 +525,38 @@ mod tests {
         assert!(preview.is_ready());
         preview.wait((0, 3));
         assert!(!preview.is_ready() && preview.view.is_some());
+    }
+
+    #[test]
+    fn times_are_read_easily() {
+        assert_eq!(format_time(44_100 * 62 + 9, 44_100), "1:02");
+        assert_eq!(format_time(3723, 1), "1:02:03");
+    }
+
+    #[test]
+    fn arrows_move_sounds() {
+        let file = crate::browse::wav_file(1, 8, &[0; 80_000]);
+        let coded = crate::browse::Coded::Wav;
+        let track = Track::new(String::new(), coded, file).unwrap();
+        let view = |count: usize| View {
+            tracks: vec![track.clone(); count],
+            ..View::default()
+        };
+        let position = |preview: &Preview| preview.player.state().unwrap().position;
+        let mut preview = Preview::new(0, false);
+        preview.wait((0, 0));
+        preview.set((0, 0), Ok(view(1)));
+        // At 8000 Hz, of 10 seconds.
+        for (steps, wanted) in [(1, 40_000), (1, 79_999), (-1, 39_999), (-1, 0)] {
+            preview.step(steps);
+            assert_eq!(position(&preview), wanted);
+        }
+        preview.wait((0, 1));
+        preview.set((0, 1), Ok(view(3)));
+        preview.step(-1);
+        assert_eq!((preview.track, position(&preview)), (2, 0));
+        preview.wait((0, 2));
+        preview.set((0, 2), Ok(View::default()));
+        assert!(preview.player.state().is_none());
     }
 }

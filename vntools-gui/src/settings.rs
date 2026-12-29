@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use crate::texts::Language;
 
 const MAX_RECENT: usize = 12;
+const DEFAULT_VOLUME: u8 = 70;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recent {
@@ -17,18 +18,28 @@ pub struct Recent {
     pub engine: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub language: Language,
     /// The last one opened first.
     pub recent: Vec<Recent>,
     /// Where the files of the games go, each in a folder of its own.
     pub output: Option<PathBuf>,
+    /// Of the sounds, out of 100.
+    pub volume: u8,
+    /// They are heard as soon as they are chosen.
+    pub plays_alone: bool,
     /// The folder of PO files chosen for each source of text, until the
     /// program ends.
     pub translations: HashMap<PathBuf, PathBuf>,
     /// Where they are kept. Without it nothing is saved.
     file: Option<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings::parse("")
+    }
 }
 
 fn file() -> Option<PathBuf> {
@@ -81,6 +92,9 @@ impl Settings {
             language: language.unwrap_or_default(),
             recent: recent.take(MAX_RECENT).collect(),
             output: value["output"].as_str().map(PathBuf::from),
+            volume: (value["volume"].as_u64())
+                .map_or(DEFAULT_VOLUME, |volume| volume.min(100) as u8),
+            plays_alone: value["plays_alone"].as_bool().unwrap_or_default(),
             translations: HashMap::new(),
             file: None,
         }
@@ -95,6 +109,8 @@ impl Settings {
         let value = json!({
             "language": self.language.code(),
             "recent": recent.collect::<Vec<_>>(),
+            "volume": self.volume,
+            "plays_alone": self.plays_alone,
             "output": self.output.as_ref().and_then(|path| path.to_str()),
         });
         format!("{value:#}\n")
@@ -127,6 +143,8 @@ mod tests {
         let mut settings = Settings {
             language: Language::Spanish,
             output: Some(PathBuf::from("D:/out")),
+            volume: 0,
+            plays_alone: true,
             ..Settings::default()
         };
         for i in 0..MAX_RECENT + 3 {

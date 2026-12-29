@@ -38,8 +38,8 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 ## Window
 
 [`vntools-gui`](vntools-gui/) browses the packs of the engines ported from
-VNTools, shows their pictures and scripts before anything is extracted, and
-extracts and repacks them with the options of each engine, and exports, checks
+VNTools, shows their pictures and scripts and plays their sound before anything is
+extracted, and extracts and repacks them with the options of each engine, and exports, checks
 and applies translations:
 
 ```sh

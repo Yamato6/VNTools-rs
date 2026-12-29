@@ -202,10 +202,9 @@ in a length table (`0x45b9c8`) and a value table (`0x45b8c8`); then
 ## Audio (`.OGG`) ✅ (container)
 
 Members are plain Ogg Vorbis streams (`OggS` at offset 0 in all 8698),
-decoded by the Vorbis code linked into the executable. GARbro rewrites the
-page CRCs of TopCat's Ogg files; the files of this game need no repair to
-be found by the signature check, but whether every CRC is valid has not
-been tested.
+decoded by the Vorbis code linked into the executable. The second
+page (the comments) has a wrong CRC in all 8698, and every other page a right
+one: decoders that check it need it computed again.
 
 ## Scripts (`.TCT`) ✅ container and bytecode, 🔶 semantics
 

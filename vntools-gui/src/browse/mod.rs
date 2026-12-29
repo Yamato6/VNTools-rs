@@ -4,11 +4,15 @@
 mod engines;
 mod loose;
 mod older;
+mod sound;
 mod view;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+pub use sound::{Coded, tests::wav as wav_file};
+pub use sound::{Head, Track};
 pub use view::{Frame, View};
 
 /// Larger members are not read for a preview.
@@ -367,6 +371,75 @@ mod tests {
             assert!(view.frames[0].label.starts_with('+'), "{name}");
             assert_ne!(view.frames[0].rgba, view.frames[1].rgba, "{name}");
         }
+    }
+
+    /// Decodes some sounds of every pack: each has to have as many samples as
+    /// it says. Skipped without the variable of the game's folder.
+    fn listen(variable: &str) {
+        let Some(folder) = std::env::var_os(variable) else {
+            return;
+        };
+        let mut game = Game::open(Path::new(&folder)).unwrap();
+        let (mut decoded, mut heard, mut failures) = (0, 0, Vec::new());
+        for pack in 0..game.packs.len() {
+            let members = &game.packs[pack].members;
+            let sounds = (0..members.len()).filter(|&i| members[i].category == Category::Sound);
+            let sounds: Vec<usize> = sounds.collect();
+            for &member in sounds.iter().step_by((sounds.len() / 8).max(1)) {
+                let name = game.packs[pack].members[member].name.clone();
+                let view = game.view(pack, member).unwrap();
+                if view.tracks.is_empty() {
+                    // Only MIDI music has nothing to play.
+                    assert!(view.notes[0].starts_with("MIDI"), "{name}: {view:?}");
+                }
+                for track in view.tracks.iter().take(4) {
+                    let (mut count, mut is_heard) = (0, false);
+                    let result = track.decode(&mut |samples| {
+                        count += samples.len();
+                        is_heard |= samples.iter().any(|&v| v != 0);
+                        true
+                    });
+                    let frames = count / usize::from(track.head.channels);
+                    let is_whole = track.head.frames == 0 || track.head.frames == frames;
+                    if result.is_err() || !is_whole {
+                        failures.push(format!("{name}: {track:?} {frames} {result:?}"));
+                    }
+                    decoded += 1;
+                    // Some are silence.
+                    heard += usize::from(is_heard);
+                }
+            }
+        }
+        println!("{variable}: {heard} of {decoded} are heard, failures: {failures:#?}");
+        assert!(heard * 2 > decoded && failures.is_empty());
+    }
+
+    macro_rules! listens {
+        ($($name:ident $variable:literal;)*) => {
+            $(#[test]
+            fn $name() {
+                listen($variable);
+            })*
+        };
+    }
+
+    listens! {
+        sound_advhd "ADVHD_GAME_DIR";
+        sound_bgi "BGI_GAME_DIR";
+        sound_cs2 "CS2_GAME_DIR";
+        sound_fs "FS_GAME_DIR";
+        sound_fvp "FVP_GAME_DIR";
+        sound_krkr "KRKR_GAME_DIR";
+        sound_nexas "NEXAS_GAME_DIR";
+        sound_siglus "SIGLUS_GAME_DIR";
+        sound_yeti "YETI_GAME_DIR";
+        sound_adv2 "ADV2_GAME_DIR";
+        sound_adv3 "ADV3_GAME_DIR";
+        sound_lpp "LPP_GAME_DIR";
+        sound_mainsystem "MAINSYSTEM_GAME_DIR";
+        sound_pbox "PBOX_GAME_DIR";
+        sound_summer_radish "SUMMER_RADISH_GAME_DIR";
+        sound_tcd3 "TCD3_GAME_DIR";
     }
 
     macro_rules! walks {

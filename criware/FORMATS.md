@@ -143,3 +143,7 @@ its high bit, and fills the output from its last byte towards its first:
 
 Sound members (`bgm`, `se`, `vo`) start with `HCA\0`; encrypted HCA sets
 the high bit of those four bytes. They are copied out as they are.
+All those looked at (over 100 of the three packs) are version 2.0 at 48 000 Hz,
+without encryption (`ciph` 0). `vntools-gui` plays them; its decoder gives the
+same samples as FFmpeg with the opposite sign, and leaves out the encoder's
+delay and padding that the header tells.

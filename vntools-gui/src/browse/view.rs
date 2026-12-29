@@ -4,6 +4,7 @@ use std::io::Cursor;
 
 use encoding_rs::{SHIFT_JIS, UTF_16BE, UTF_16LE};
 
+use super::sound::{Coded, Track, detect};
 use super::{Category, extension};
 
 /// Characters of a text that are shown.
@@ -54,6 +55,7 @@ impl Frame {
 pub struct View {
     pub frames: Vec<Frame>,
     pub text: Option<String>,
+    pub tracks: Vec<Track>,
     /// Remarks on the member, one a line.
     pub notes: Vec<String>,
 }
@@ -98,14 +100,33 @@ impl View {
         }
     }
 
+    pub fn sound(coded: Coded, data: Vec<u8>) -> Result<Self, String> {
+        Ok(View {
+            tracks: vec![Track::new(String::new(), coded, data)?],
+            ..View::default()
+        })
+    }
+
+    pub fn note(note: &str) -> Self {
+        View {
+            notes: vec![note.to_owned()],
+            ..View::default()
+        }
+    }
+
     /// Of a file in a format that is not the engine's own.
     pub fn of_file(name: &str, data: Vec<u8>) -> Result<View, String> {
         if let Some(format) = picture_format(&data) {
             let frame = decode(&data, format)?;
             return Ok(View::pictures(vec![frame]));
         }
-        if matches!(Category::of_name(name), Category::Sound | Category::Movie) {
-            return Ok(View::default());
+        if let Some(coded) = detect(&data) {
+            return View::sound(coded, data);
+        }
+        match Category::of_name(name) {
+            Category::Sound => return Ok(View::note("a format of sound that is not known")),
+            Category::Movie => return Ok(View::default()),
+            _ => {}
         }
         if let Some(text) = text_of(name, &data) {
             return Ok(View::text(text));

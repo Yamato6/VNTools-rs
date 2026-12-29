@@ -33,6 +33,10 @@ enum Step {
     /// Starts it, with its result in this folder, or closes it.
     Answer(Option<PathBuf>),
     Report(Option<Tab>),
+    /// Plays the sound chosen, without volume.
+    Play,
+    /// Waits until some of it was played.
+    Listen,
     Shot(String),
 }
 
@@ -70,6 +74,9 @@ impl Tour {
             Some(Step::Home) => self.app.go_home(),
             Some(Step::Toggle(count)) => self.app.toggle_rows(count),
             Some(Step::Report(tab)) => self.app.show_report(tab),
+            Some(Step::Play) => self.app.play(),
+            Some(Step::Listen) if self.app.was_heard() => {}
+            Some(Step::Listen) => self.steps.push_front(Step::Listen),
             Some(Step::Prepare(action)) => self.app.prepare(action),
             Some(Step::Answer(output)) => {
                 let output_folder = output.as_deref().unwrap_or(Path::new(""));
@@ -145,6 +152,11 @@ fn interface_tour() {
             continue;
         };
         let name = variable.trim_end_matches("_GAME_DIR").to_lowercase();
+        let sounds = match variable {
+            "SIGLUS_GAME_DIR" => Some("koe"),
+            "YETI_GAME_DIR" => Some("bgm.cpk"),
+            _ => None,
+        };
         // One of the games shows a task that is done.
         let output = (variable == "ADVHD_GAME_DIR").then(|| folder.join("out"));
         steps.extend([
@@ -167,6 +179,11 @@ fn interface_tour() {
             Step::Show(Some(Category::Script), None),
             Step::Press(Key::ArrowDown, 3),
             Step::Shot(format!("{name}-script")),
+            Step::Show(Some(Category::Sound), sounds),
+            Step::Press(Key::ArrowDown, 2),
+            Step::Play,
+            Step::Listen,
+            Step::Shot(format!("{name}-sound")),
         ]);
     }
     steps.extend([
@@ -196,7 +213,9 @@ fn interface_tour() {
         }));
     }
     let start = move |creation: &eframe::CreationContext| {
-        let app = App::new(&creation.egui_ctx, Settings::default(), None);
+        let mut settings = Settings::default();
+        settings.volume = 0;
+        let app = App::new(&creation.egui_ctx, settings, None);
         let tour = Tour {
             app,
             steps,

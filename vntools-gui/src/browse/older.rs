@@ -9,6 +9,7 @@ use vntools_cli::pictures::{Engine, Picture};
 use vntools_cli::views;
 
 use super::engines::{at, text};
+use super::sound::Coded;
 use super::{Category, Frame, Member, Pack, View, extension, files_with, find_in};
 
 type Read = Box<dyn FnMut(usize) -> Result<Vec<u8>, String> + Send>;
@@ -16,15 +17,18 @@ type Listing = Box<dyn Fn(usize, &[u8]) -> Result<String, String> + Send>;
 
 struct Older {
     engine: Engine,
+    /// Of its sounds without a header.
+    rate: u32,
     members: Vec<(String, u64)>,
     read: Read,
     /// Of a script.
     listing: Listing,
 }
 
-/// `name` gives the name and the size of an entry.
+/// `rate` is that of its sounds, and `name` gives the name and the size of an
+/// entry.
 fn older<E: Clone + Send + 'static, F: Display>(
-    engine: Engine,
+    (engine, rate): (Engine, u32),
     entries: Vec<E>,
     name: impl Fn(&E) -> (String, u64),
     mut read: impl FnMut(&E) -> Result<Vec<u8>, F> + Send + 'static,
@@ -32,6 +36,7 @@ fn older<E: Clone + Send + 'static, F: Display>(
 ) -> Box<dyn Pack> {
     Box::new(Older {
         engine,
+        rate,
         members: entries.iter().map(name).collect(),
         read: Box::new(move |index| read(&at(&entries, index)?).map_err(text)),
         listing: Box::new(listing),
@@ -80,7 +85,10 @@ impl Pack for Older {
             "ini" if self.engine == Engine::MainSystem => {
                 Ok(View::text(views::profile_text(&data)?))
             }
-            "adp4" | "adps" | "p16s" | "midd" | "smfd" => Ok(View::default()),
+            "adp4" => View::sound(Coded::Adp4(self.rate), data),
+            "adps" => View::sound(Coded::Adps(self.rate), data),
+            "midd" | "smfd" => Ok(View::note("MIDI music, which is not played here")),
+            "p16s" => Ok(View::note("a format of sound that is not known")),
             _ => View::of_file(name, data),
         }
     }
@@ -140,7 +148,7 @@ pub fn open_adv2(path: &Path) -> Result<Box<dyn Pack>, String> {
     let mut pack = open_adv(path, false)?;
     let layout = pack.layout();
     Ok(older(
-        Engine::Adv2,
+        (Engine::Adv2, layout.sample_rate()),
         pack.entries().to_vec(),
         |entry| (entry.name.clone(), entry.size.into()),
         move |entry| pack.read(entry),
@@ -154,7 +162,7 @@ pub fn open_adv2(path: &Path) -> Result<Box<dyn Pack>, String> {
 pub fn open_adv3(path: &Path) -> Result<Box<dyn Pack>, String> {
     let mut pack = open_adv(path, true)?;
     Ok(older(
-        Engine::Adv3,
+        (Engine::Adv3, overflow_adv3::SAMPLE_RATE),
         pack.entries().to_vec(),
         |entry| (entry.name.clone(), entry.size.into()),
         move |entry| pack.read(entry),
@@ -168,7 +176,7 @@ pub fn open_adv3(path: &Path) -> Result<Box<dyn Pack>, String> {
 pub fn open_lpp(path: &Path) -> Result<Box<dyn Pack>, String> {
     let mut pack = overflow_lpp::Pack::open(path).map_err(text)?;
     Ok(older(
-        Engine::Lpp,
+        (Engine::Lpp, overflow_lpp::audio::SAMPLE_RATE),
         pack.entries().to_vec(),
         |entry| (entry.name.clone(), entry.size),
         move |entry| pack.read(entry),
@@ -184,7 +192,7 @@ pub fn open_mainsystem(path: &Path) -> Result<Box<dyn Pack>, String> {
     let entries = pack.entries().to_vec();
     let is_xml = (entries.iter()).any(|entry| extension(&entry.name) == "xml");
     Ok(older(
-        Engine::MainSystem,
+        (Engine::MainSystem, 0),
         entries,
         |entry| (entry.name.clone(), entry.size),
         move |entry| pack.read(entry),
@@ -213,7 +221,7 @@ pub fn open_tcd3(path: &Path) -> Result<Box<dyn Pack>, String> {
     let labels = pack.labels().cloned().unwrap_or_default();
     let listed = entries.clone();
     Ok(older(
-        Engine::Tcd3,
+        (Engine::Tcd3, 0),
         entries,
         |entry| (entry.name.clone(), entry.size),
         move |entry| pack.read(entry),

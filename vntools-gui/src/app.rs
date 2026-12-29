@@ -92,16 +92,16 @@ impl App {
         theme::apply(ctx);
         let wake = ctx.clone();
         let mut app = App {
-            settings,
             worker: Worker::start(move || wake.request_repaint()),
             game: None,
             list: List::default(),
-            preview: Preview::default(),
+            preview: Preview::new(settings.volume, settings.plays_alone),
             is_opening: false,
             error: None,
             follow: false,
             dialog: None,
             job: None,
+            settings,
         };
         if let Some(path) = path {
             app.open(path);
@@ -120,6 +120,7 @@ impl App {
     pub fn go_home(&mut self) {
         self.game = None;
         self.error = None;
+        self.preview.stop();
     }
 
     fn save_settings(&mut self) {
@@ -157,7 +158,7 @@ impl App {
                     // It was about the packs of the game before.
                     self.dialog = None;
                     self.list = List::default();
-                    self.preview = Preview::default();
+                    self.preview.clear();
                     self.update_list();
                 }
                 Event::Viewed(pack, member, view) => self.preview.set((pack, member), view),
@@ -227,6 +228,9 @@ impl App {
         }
         if self.game.is_none() || ctx.egui_wants_keyboard_input() {
             return;
+        }
+        if ctx.input(|i| i.key_pressed(Key::Enter)) {
+            self.preview.toggle_sound();
         }
         let (steps, frames, all, range, toggle) = ctx.input(|i| {
             let pressed = |key, by| if i.key_pressed(key) { by } else { 0 };
@@ -646,6 +650,15 @@ impl App {
         }
     }
 
+    /// Plays the sound of the preview.
+    pub fn play(&mut self) {
+        self.preview.toggle_sound();
+    }
+
+    pub fn was_heard(&self) -> bool {
+        self.preview.was_heard()
+    }
+
     /// Shows an example of a report.
     pub fn show_report(&mut self, tab: Option<crate::dialog::Tab>) {
         self.job = Some(Job::example());
@@ -759,6 +772,14 @@ impl eframe::App for App {
             });
             theme::panel(ui, |ui| self.preview.ui(ui, texts, member));
         });
+        let sound = (self.preview.volume(), self.preview.plays_alone);
+        // The volume is saved when its button is left.
+        if sound != (self.settings.volume, self.settings.plays_alone)
+            && !ctx.input(|i| i.pointer.any_down())
+        {
+            (self.settings.volume, self.settings.plays_alone) = sound;
+            self.save_settings();
+        }
         let central = egui::CentralPanel::default().frame(theme::margin(0, 0));
         central.show(ui, |ui| self.files(ui));
         self.dialog(&ctx);

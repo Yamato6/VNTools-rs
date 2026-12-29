@@ -26,6 +26,9 @@ visualarts-siglus.workspace = true
 willplus-advhd.workspace = true
 yeti-regista.workspace = true
 encoding_rs.workspace = true
+cridecoder = "0.3"
+lewton = "0.10"
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
 vntools-cli.workspace = true
 serde_json.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }

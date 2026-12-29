@@ -338,3 +338,14 @@ faces. A preview draws up to 64 million pixels of sprites and cuts lines of over
 2000 characters, which PSB data has. The search for the faces of the
 SiglusEngine also knows those that dresses share (`BS_RK3x_face`), which the
 Python tool did not: `extract` saves some 900 more pictures in `_composed`.
+
+**D53. The window plays sound with rodio, and decodes it apart.** Its threads
+decode a whole sound to 16-bit samples while it is heard, so that any part of
+it can be drawn and gone to, and long music starts at once. `rodio` only takes
+the samples to the sound card. Vorbis is read with `lewton`, as in VNRevival,
+and HCA with `cridecoder`; both are only in the window, not in the format
+crates. HCA was compared with FFmpeg: the same samples with the opposite sign,
+which is not heard, and without the encoder's delay. TOPCAT's Ogg files have
+one page with a wrong checksum, which is computed again before decoding.
+MIDI music is told, not played: it would need a synthesizer and its
+instruments.

@@ -23,11 +23,14 @@ pub struct Voice {
 }
 
 impl Voice {
+    /// Where the Ogg file is in the archive, which may be cut short.
+    pub fn place(&self) -> std::ops::Range<usize> {
+        self.offset..self.offset.saturating_add(self.size)
+    }
+
     /// The Ogg file, from the archive.
     pub fn data<'a>(&self, archive: &'a [u8]) -> Result<&'a [u8], OvkError> {
-        let end = self.offset.checked_add(self.size);
-        end.and_then(|end| archive.get(self.offset..end))
-            .ok_or(OvkError::CutShort)
+        archive.get(self.place()).ok_or(OvkError::CutShort)
     }
 
     /// The name that extracted voices have: `z0001_00023.ogg`.

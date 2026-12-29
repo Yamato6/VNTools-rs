@@ -11,6 +11,7 @@ mod dialog;
 mod job;
 mod list;
 mod operations;
+mod player;
 mod preview;
 mod settings;
 mod texts;

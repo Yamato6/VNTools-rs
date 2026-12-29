@@ -4,9 +4,11 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use vntools_cli::views;
 
+use super::sound::{Coded, Track};
 use super::view::decode_picture;
 use super::{Category, Engine, Frame, Member, Pack, View, extension, files_with, find_in};
 use super::{loose, older};
@@ -245,7 +247,7 @@ impl Pack for Advhd {
         Ok(View {
             frames,
             notes,
-            text: None,
+            ..View::default()
         })
     }
 }
@@ -271,6 +273,10 @@ pub fn bgi_view(name: &str, data: Vec<u8>) -> Result<View, String> {
             Ok(View::pictures(vec![frame]))
         }
         Kind::Script => Ok(View::text(Script::parse(&data).map_err(text)?.listing())),
+        Kind::Sound => {
+            let ogg = buriko_bgi::sound::ogg(&data).map_err(text)?;
+            View::sound(Coded::Vorbis, ogg.to_vec())
+        }
         _ => View::of_file(name, data),
     }
 }
@@ -439,7 +445,7 @@ impl Pack for Fvp {
         Ok(View {
             frames: frames.collect(),
             notes: damage.iter().map(ToString::to_string).collect(),
-            text: None,
+            ..View::default()
         })
     }
 }
@@ -499,7 +505,7 @@ impl Krkr {
         Ok(View {
             frames,
             notes,
-            text: None,
+            ..View::default()
         })
     }
 }
@@ -626,7 +632,7 @@ impl Nexas {
         Ok(View {
             frames,
             notes,
-            text: None,
+            ..View::default()
         })
     }
 }
@@ -781,7 +787,7 @@ impl Pack for SiglusFolder {
                     return Ok(View {
                         frames,
                         notes,
-                        text: None,
+                        ..View::default()
                     });
                 }
                 for (i, region) in g00.regions().iter().enumerate() {
@@ -792,15 +798,23 @@ impl Pack for SiglusFolder {
                 Ok(View {
                     frames,
                     notes,
-                    text: None,
+                    ..View::default()
                 })
             }
             Kind::Voices => {
                 let voices = ovk::read(&data).map_err(text)?;
-                let lines =
-                    (voices.iter()).map(|v| format!("{:>6}  {} samples\n", v.id, v.samples));
-                Ok(View::text(lines.collect()))
+                let mut view = View::default();
+                let data = Arc::new(data);
+                for voice in voices {
+                    let label = format!("{:05}", voice.id);
+                    match Track::part_of(label, Coded::Vorbis, data.clone(), voice.place()) {
+                        Ok(track) => view.tracks.push(track),
+                        Err(e) => view.notes.push(format!("voice {}: {e}", voice.id)),
+                    }
+                }
+                Ok(view)
             }
+            Kind::Sound if extension(name) == "nwa" => View::sound(Coded::Nwa, data),
             Kind::Table => Ok(View::text(Dbs::parse(&data).map_err(text)?.to_csv())),
             _ => View::of_file(name, data),
         }
@@ -879,7 +893,7 @@ impl Pack for Yeti {
         Ok(View {
             frames,
             notes,
-            text: None,
+            ..View::default()
         })
     }
 }

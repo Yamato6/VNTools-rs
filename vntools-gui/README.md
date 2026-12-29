@@ -27,12 +27,19 @@ read the most of them.
 | Overflow MainSystem | `.cmp` | pictures with their mouths and frames, both kinds of scripts, profiles |
 | OverflowADV2 | `.DAT`, also of build 201 (Pleasure Box) | every picture format with its frames, scripts |
 | OverflowADV3 | `.DAT` | `.evd`, `.img`, `.chd` and ADV2's pictures, scripts |
-| SiglusEngine | `Scene.pck` and the folders of loose files | G00 pictures with all their parts, complete with their face, scenes, tables, lists of voices |
+| SiglusEngine | `Scene.pck` and the folders of loose files | G00 pictures with all their parts, complete with their face, scenes, tables |
 | TOPCAT TCD3 | `.TCD` | SPD pictures, scripts |
 | Yeti / Regista | `.cpk` | XTX textures with all the parts of a member |
 
 Any PNG, BMP, JPEG or text is shown too, and the first bytes of what has no
 better view.
+
+Sounds are heard, with their drawing to go to any part of them, repeated if
+that is asked for (music that marks its loop goes back to the mark), and as
+soon as they are chosen with "Play when chosen". They start while they are
+still being decoded. Ogg Vorbis, also inside BGI's sounds and the `.ovk` voices
+of the SiglusEngine, WAV without compression, `.nwa`, HCA without encryption,
+`.adp4` and `.adps` can be; MIDI music cannot, as it needs a synthesizer.
 
 KiriKiri 2's sprites are seen on their tables of layers (`NAME_1.txt`): every
 dress with the first face, as `vntools krkr extract` composes them. Of the
@@ -87,7 +94,8 @@ do new packs (`(new)`), PO files (`(text)`) and listings (`(listing)`). Nothing 
 | Key | |
 |---|---|
 | ↑ ↓, Page Up, Page Down, Home, End | go through the files |
-| ← → | go through the pictures of a file |
+| ← → | go through the pictures or the voices of a file, or move 5 seconds in a sound |
+| Enter | play the sound, or pause it |
 | The box of a file, Ctrl and a click, Space | select it, or leave it out |
 | Shift and a click | select also every file up to it |
 | The box over the list, Ctrl+A | select every file shown, or none |
@@ -95,8 +103,10 @@ do new packs (`(new)`), PO files (`(text)`) and listings (`(listing)`). Nothing 
 
 ## Notes
 
-- The interface is in English, Spanish and Japanese. The language and the
-  games opened are kept in `VNTools/settings.json` of the user's configuration
+- To build it on Linux, ALSA's files are needed (`libasound2-dev` in Debian and
+  Ubuntu).
+- The interface is in English, Spanish and Japanese. The language, the volume
+  and the games opened are kept in `VNTools/settings.json` of the user's configuration
   folder.
 - Japanese names need a Japanese font: Noto Sans JP in a `fonts` folder beside
   the program, or one of the system's.
