@@ -10,7 +10,7 @@ use visualarts_siglus::{Scene, ScenePck, ovk};
 
 use super::{TextOutput, TextSource, find, open};
 use crate::adv2::percent;
-use crate::{files_in, read_charmap, read_text, text_file, write_atomic};
+use crate::{files_in, progress, read_charmap, read_text, text_file, write_atomic};
 
 struct Item {
     /// Place in the pack.
@@ -187,15 +187,15 @@ fn translate(
     let mut changed = BTreeMap::new();
     for (item, entries) in &texts.items {
         let applied = translation.apply(&item.name, &item.scene, entries, charmap.as_ref());
+        let progress = &applied.progress;
+        progress::script(&item.name, progress.translated, progress.total);
         total += applied.progress;
         issues.extend(applied.issues);
         if applied.scene != item.scene {
             changed.insert(item.place, applied.scene.as_bytes().to_vec());
         }
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
+    progress::problems(&issues);
     println!(
         "translated {} of {} texts ({}%) in {} scenes, {} with mapped characters",
         total.translated,

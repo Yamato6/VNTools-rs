@@ -14,6 +14,7 @@ use eframe::egui::{self, Event, Key, Modifiers, Ui};
 
 use crate::app::App;
 use crate::browse::Category;
+use crate::dialog::Tab;
 use crate::operations::Action;
 use crate::settings::Settings;
 use crate::texts::Language;
@@ -31,6 +32,7 @@ enum Step {
     Prepare(Action),
     /// Starts it, with its result in this folder, or closes it.
     Answer(Option<PathBuf>),
+    Report(Option<Tab>),
     Shot(String),
 }
 
@@ -67,6 +69,7 @@ impl Tour {
             Some(Step::Show(category, pack)) => self.app.show(category, pack),
             Some(Step::Home) => self.app.go_home(),
             Some(Step::Toggle(count)) => self.app.toggle_rows(count),
+            Some(Step::Report(tab)) => self.app.show_report(tab),
             Some(Step::Prepare(action)) => self.app.prepare(action),
             Some(Step::Answer(output)) => {
                 let output_folder = output.as_deref().unwrap_or(Path::new(""));
@@ -151,12 +154,20 @@ fn interface_tour() {
             Step::Prepare(Action::Repack),
             Step::Shot(format!("{name}-repack")),
             Step::Answer(None),
+            Step::Prepare(Action::Text),
+            Step::Shot(format!("{name}-text")),
+            Step::Answer(None),
             Step::Show(Some(Category::Script), None),
             Step::Press(Key::ArrowDown, 3),
             Step::Shot(format!("{name}-script")),
         ]);
     }
     steps.extend([
+        Step::Report(None),
+        Step::Shot("report-problems".to_owned()),
+        Step::Report(Some(Tab::Scripts)),
+        Step::Shot("report-scripts".to_owned()),
+        Step::Answer(None),
         Step::Language(Language::Spanish),
         Step::Show(None, None),
         Step::Shot("all-es".to_owned()),

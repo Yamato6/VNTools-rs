@@ -9,7 +9,7 @@ use ares_cs2::text::{self, Progress, Translation};
 use super::files::{New, check_patch, write_edited};
 use super::{KeyOption, Pack, TextOutput, TextSource, matches, open};
 use crate::adv2::percent;
-use crate::{read_charmap, read_file, read_text, text_file, write_atomic};
+use crate::{progress, read_charmap, read_file, read_text, text_file, write_atomic};
 
 /// The scripts of a pack, or a single one taken out of it.
 struct Source {
@@ -129,15 +129,15 @@ fn translate(
     let mut changed = HashMap::new();
     for (i, name, script) in scripts {
         let applied = translation.apply(name, script, charmap.as_ref());
+        let progress = &applied.progress;
+        progress::script(name, progress.translated, progress.total);
         total += applied.progress;
         issues.extend(applied.issues);
         if applied.script != *script {
             changed.insert(*i, New::Data(applied.script.to_bytes()));
         }
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
+    progress::problems(&issues);
     println!(
         "translated {} of {} texts ({}%) in {} scripts, {} with mapped characters",
         total.translated,

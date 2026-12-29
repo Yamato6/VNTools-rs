@@ -313,7 +313,8 @@ in both, and nothing is written twice.
 a library with a small program, and `vntools-gui --as-vntools <command>` is
 that program: one file to install, a fault in a command does not close the
 window, and stopping a task is ending its process. In that mode the commands
-also write lines of progress (`progress.rs`). The selection of the window goes
+also write lines of progress, and of the report on a translation: each problem
+and how much of each script is translated (`progress.rs`). The selection of the window goes
 in a file for `extract --members`, as names do not fit in a command line. The
 window refuses to write in the game's folder, and a test compares its options
 with those of the commands, so that a new one is not forgotten.

@@ -11,7 +11,7 @@ use buriko_bgi::{HEAD_SIZE, Kind, Script, dsc, is_packed, unpack, unpack_head};
 use super::files::{Member, Source, write_pack};
 use super::{Pack, TextOutput, TextSource, matches, open};
 use crate::adv2::percent;
-use crate::{read_charmap, read_file, read_text, text_file, write_atomic};
+use crate::{progress, read_charmap, read_file, read_text, text_file, write_atomic};
 
 struct Item {
     /// Place in the pack.
@@ -198,6 +198,8 @@ fn translate(
     let mut changed = HashMap::new();
     for item in scripts {
         let applied = translation.apply(&item.name, &item.script, charmap.as_ref());
+        let progress = &applied.progress;
+        progress::script(&item.name, progress.translated, progress.total);
         total += applied.progress;
         issues.extend(applied.issues);
         if applied.script != item.script {
@@ -210,9 +212,7 @@ fn translate(
             changed.insert(item.place, data);
         }
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
+    progress::problems(&issues);
     println!(
         "translated {} of {} texts ({}%) in {} scripts, {} with mapped characters",
         total.translated,

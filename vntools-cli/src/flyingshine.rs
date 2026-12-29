@@ -490,19 +490,20 @@ fn translate(
     let mut out = BTreeMap::new();
     for (entry, script) in scripts {
         let (rebuilt, progress, found) = translation.apply(&entry.name, script, fold);
+        let key = text::script_key(&entry.name);
+        progress::script(&key, progress.translated, progress.total);
         total += progress.total;
         translated += progress.translated;
         folded += progress.folded;
         if progress.translated > 0 {
-            rows.push((text::script_key(&entry.name), progress));
+            rows.push((key, progress));
             out.insert(entry.name.clone(), rebuilt);
         }
         issues.extend(found);
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
-    for (key, p) in &rows {
+    progress::problems(&issues);
+    // A program that runs the command has them from `progress::script`.
+    for (key, p) in rows.iter().filter(|_| !progress::is_on()) {
         println!(
             "{key:<12} {:>5} / {:<5} {:>3}%",
             p.translated,

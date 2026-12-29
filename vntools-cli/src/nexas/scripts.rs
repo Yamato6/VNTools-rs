@@ -13,7 +13,7 @@ use giga_nexas::{Entry, Pac};
 use super::files::{refuse_replacing, write_edited};
 use super::{TextOutput, TextSource, matches, open, read_file};
 use crate::adv2::percent;
-use crate::{read_charmap, read_text, safe_member_path, text_file, write_atomic};
+use crate::{progress, read_charmap, read_text, safe_member_path, text_file, write_atomic};
 
 /// A pack, or a single file taken out of one.
 struct Source {
@@ -201,15 +201,15 @@ fn translate(
     let mut changed = HashMap::new();
     for (i, name, document) in &texts.documents {
         let applied = translation.apply(name, document, &texts.known, charmap.as_ref());
+        let progress = &applied.progress;
+        progress::script(name, progress.translated, progress.total);
         total += applied.progress;
         issues.extend(applied.issues);
         if applied.document != *document {
             changed.insert(*i, applied.document.to_bytes());
         }
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
+    progress::problems(&issues);
     println!(
         "translated {} of {} texts ({}%) in {} scripts and tables, {} with mapped characters",
         total.translated,

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, Align2, Key, Panel, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 
 use crate::browse::{self, Category};
-use crate::dialog::{Dialog, Wish};
+use crate::dialog::{Dialog, Start, Wish};
 use crate::job::Job;
 use crate::list::{List, Order};
 use crate::operations::Action;
@@ -158,7 +158,7 @@ impl App {
     /// Prepares a task, or shows the one that is running.
     pub fn prepare(&mut self, action: Action) {
         if self.job.is_some() {
-            self.dialog = Some(Dialog::Job);
+            self.dialog = Some(Dialog::Job(None));
         } else if let Some(game) = &self.game {
             self.dialog = Dialog::prepare(action, game, &self.list, &self.settings);
         }
@@ -174,7 +174,14 @@ impl App {
         let texts = self.settings.language.texts();
         match dialog.show(ctx, texts, game, &self.list, self.job.as_ref()) {
             None => {}
-            Some(Wish::Start(calls, output, base)) => {
+            Some(Wish::Start(start)) => {
+                let Start {
+                    calls,
+                    output,
+                    base,
+                    translations,
+                } = start;
+                self.settings.translations = translations;
                 if self.settings.output != Some(base.clone()) {
                     self.settings.output = Some(base);
                     self.save_settings();
@@ -184,7 +191,7 @@ impl App {
                         let wake = ctx.clone();
                         let wake = move || wake.request_repaint();
                         self.job = Some(Job::start(program, calls, output, wake));
-                        self.dialog = Some(Dialog::Job);
+                        self.dialog = Some(Dialog::Job(None));
                     }
                     Err(e) => (self.error, self.dialog) = (Some(e), None),
                 }
@@ -362,7 +369,7 @@ impl App {
             theme::heading(ui, texts.packs);
             ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .max_height((ui.available_height() - 80.0).max(60.0))
+                .max_height((ui.available_height() - 120.0).max(60.0))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     let total = game.packs.iter().map(|pack| pack.members.len()).sum();
@@ -391,6 +398,7 @@ impl App {
             for (name, look, one) in [
                 (texts.extract, Look::Chosen, Action::Extract),
                 (texts.repack, Look::Plain, Action::Repack),
+                (texts.text, Look::Plain, Action::Text),
             ] {
                 if theme::wide_button(ui, name, look).clicked() {
                     action = Some(one);
@@ -616,6 +624,12 @@ impl App {
             }
             _ => (self.dialog, self.job) = (None, None),
         }
+    }
+
+    /// Shows an example of a report.
+    pub fn show_report(&mut self, tab: Option<crate::dialog::Tab>) {
+        self.job = Some(Job::example());
+        self.dialog = Some(Dialog::Job(tab));
     }
 
     pub fn set_language(&mut self, language: crate::texts::Language) {

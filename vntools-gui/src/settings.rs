@@ -1,6 +1,7 @@
 //! What the program remembers: the language and the games opened, in
 //! `settings.json` of the user's configuration folder.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -23,6 +24,9 @@ pub struct Settings {
     pub recent: Vec<Recent>,
     /// Where the files of the games go, each in a folder of its own.
     pub output: Option<PathBuf>,
+    /// The folder of PO files chosen for each source of text, until the
+    /// program ends.
+    pub translations: HashMap<PathBuf, PathBuf>,
     /// Where they are kept. Without it nothing is saved.
     file: Option<PathBuf>,
 }
@@ -77,6 +81,7 @@ impl Settings {
             language: language.unwrap_or_default(),
             recent: recent.take(MAX_RECENT).collect(),
             output: value["output"].as_str().map(PathBuf::from),
+            translations: HashMap::new(),
             file: None,
         }
     }

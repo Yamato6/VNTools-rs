@@ -11,6 +11,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
+use vntools_cli::progress::{self, Note};
+
 use crate::operations::Call;
 
 /// The first argument of the program when it has to be `vntools`.
@@ -22,7 +24,7 @@ const MAX_LINES: usize = 5000;
 enum Message {
     /// The number of a call that starts.
     Call(usize),
-    Progress(usize, usize),
+    Note(Note),
     Line(String),
     End(Outcome),
 }
@@ -35,6 +37,31 @@ pub enum Outcome {
     Stopped,
 }
 
+/// How much of a script is translated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Script {
+    pub name: String,
+    pub translated: usize,
+    pub total: usize,
+}
+
+/// Where a translation has a problem, and which.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub place: String,
+    pub text: String,
+}
+
+impl Problem {
+    fn new(text: &str) -> Self {
+        let (place, text) = text.split_once(": ").unwrap_or(("", text));
+        Problem {
+            place: place.to_owned(),
+            text: text.to_owned(),
+        }
+    }
+}
+
 pub struct Job {
     messages: Receiver<Message>,
     is_stopping: Arc<AtomicBool>,
@@ -44,6 +71,9 @@ pub struct Job {
     /// Of the call that is running: files done and total.
     pub progress: Option<(usize, usize)>,
     pub lines: Vec<String>,
+    /// The report on a translation.
+    pub scripts: Vec<Script>,
+    pub problems: Vec<Problem>,
     pub outcome: Option<Outcome>,
     /// The folder where the result is.
     pub output: PathBuf,
@@ -90,6 +120,8 @@ impl Job {
             calls: count,
             progress: None,
             lines: Vec::new(),
+            scripts: Vec::new(),
+            problems: Vec::new(),
             outcome: None,
             output,
         }
@@ -108,7 +140,17 @@ impl Job {
         while let Ok(message) = self.messages.try_recv() {
             match message {
                 Message::Call(call) => (self.call, self.progress) = (call, None),
-                Message::Progress(done, total) => self.progress = Some((done, total)),
+                Message::Note(Note::Progress(done, total)) => self.progress = Some((done, total)),
+                Message::Note(Note::Script {
+                    name,
+                    translated,
+                    total,
+                }) => self.scripts.push(Script {
+                    name,
+                    translated,
+                    total,
+                }),
+                Message::Note(Note::Problem(text)) => self.problems.push(Problem::new(&text)),
                 Message::Line(line) => self.lines.push(line),
                 Message::End(outcome) => self.outcome = Some(outcome),
             }
@@ -116,6 +158,25 @@ impl Job {
         if self.lines.len() > MAX_LINES {
             self.lines.drain(..self.lines.len() - MAX_LINES);
         }
+    }
+
+    /// One that ended with a report, to see how it looks.
+    #[cfg(test)]
+    pub fn example() -> Job {
+        let mut job = Job::start(PathBuf::new(), Vec::new(), PathBuf::new(), || {});
+        job.wait();
+        job.outcome = Some(Outcome::Failed);
+        job.lines = vec!["error: 40 problems found".to_owned()];
+        job.scripts = (0..60)
+            .map(|n| Script {
+                name: format!("００{n}_共通ルート.bin"),
+                translated: n % 7 * 10,
+                total: 60 + n,
+            })
+            .collect();
+        let text = "a.bin:12: original changed (translated \"一\", game has \"二\"); skipped";
+        job.problems = vec![Problem::new(text); 40];
+        job
     }
 
     #[cfg(test)]
@@ -128,7 +189,8 @@ impl Job {
 
     /// From 0 to 1, over all the calls.
     pub fn fraction(&self) -> f32 {
-        if self.outcome == Some(Outcome::Done) {
+        // With errors too, every call ended.
+        if matches!(self.outcome, Some(Outcome::Done | Outcome::Failed)) {
             return 1.0;
         }
         let part = match self.progress {
@@ -248,8 +310,8 @@ fn read(
         while from.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
             let text = String::from_utf8_lossy(&line);
             let text = text.trim_end();
-            let message = match vntools_cli::progress::parse(text) {
-                Some((done, total)) => Some(Message::Progress(done, total)),
+            let message = match progress::parse(text) {
+                Some(note) => Some(Message::Note(note)),
                 None if text.is_empty() => None,
                 None => Some(Message::Line(text.to_owned())),
             };
@@ -265,6 +327,14 @@ fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn problems_tell_their_place() {
+        let problem = Problem::new("a.wsc:3: codes: \"%n\"");
+        assert_eq!(problem.place, "a.wsc:3");
+        assert_eq!(problem.text, "codes: \"%n\"");
+        assert_eq!(Problem::new("odd").text, "odd");
+    }
 
     /// Skipped without the variables of the program and the game's folder.
     #[test]

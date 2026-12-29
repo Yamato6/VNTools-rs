@@ -163,8 +163,8 @@ pub enum TextCommand {
     ImportTxt {
         /// Path to the original .hcb script the text files were made from.
         script: PathBuf,
-        /// One or more text files (several: their lines in order, a later
-        /// line for the same address winning).
+        /// One or more text files, or folders with them (several: their lines
+        /// in order, a later line for the same address winning).
         #[arg(required = true)]
         txt: Vec<PathBuf>,
         /// Output folder (created if missing).
@@ -522,6 +522,22 @@ fn pack(folder: &Path, output: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_files_come_from_folders_too() {
+        let folder = std::env::temp_dir().join(format!("vntools-fvp-txt-{}", std::process::id()));
+        fs::create_dir_all(folder.join("empty")).unwrap();
+        for name in ["b.txt", "a.TXT", "c.po"] {
+            fs::write(folder.join(name), "").unwrap();
+        }
+        let one = folder.join("c.po");
+        let files = txt_files(&[one.clone(), folder.clone()]);
+        let none = txt_files(&[folder.join("empty")]);
+        fs::remove_dir_all(&folder).unwrap();
+        let all = [one, folder.join("a.TXT"), folder.join("b.txt")];
+        assert_eq!(files.unwrap(), all);
+        assert!(none.is_err());
+    }
 
     #[test]
     fn prefixes() {
@@ -1039,6 +1055,33 @@ fn text_export(
     crate::write_catalogs(output, vec![(file, catalog)], force)
 }
 
+/// The text files of `paths`, with those of the folders by name.
+fn txt_files(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    for path in paths {
+        if !path.is_dir() {
+            files.push(path.clone());
+            continue;
+        }
+        let error = |e: std::io::Error| format!("{}: {e}", path.display());
+        let items = fs::read_dir(path).map_err(error)?;
+        let items = items.map(|item| Ok(item.map_err(error)?.path()));
+        let mut found = items.collect::<Result<Vec<PathBuf>, String>>()?;
+        found.retain(|file| {
+            file.is_file()
+                && file
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+        });
+        if found.is_empty() {
+            return Err(format!("{}: no text files", path.display()));
+        }
+        found.sort();
+        files.extend(found);
+    }
+    Ok(files)
+}
+
 fn text_import_txt(
     path: &Path,
     txt: &[PathBuf],
@@ -1050,7 +1093,7 @@ fn text_import_txt(
     let hcb = read_script(path)?;
     let charmap = read_charmap(charmap)?;
     let mut texts = std::collections::BTreeMap::new();
-    for file in txt {
+    for file in &txt_files(txt)? {
         let (found, warnings) = text::read_txt(&read_text(file)?);
         for w in warnings {
             eprintln!("{}: {w}", file.display());
@@ -1092,9 +1135,8 @@ fn translate(
     issues.extend(translation.unknown_scripts([name.as_str()]));
     let (out, p, found) = translation.apply(&name, hcb, charmap.as_ref(), fixed);
     issues.extend(found);
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
+    progress::problems(&issues);
+    progress::script(&name, p.translated, p.total);
     println!(
         "translated {} of {} texts ({}%): {} grew, {} shrank, {} cut, {} padded, {} with mapped characters",
         p.translated,

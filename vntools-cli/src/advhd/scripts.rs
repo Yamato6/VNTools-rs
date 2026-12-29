@@ -11,7 +11,7 @@ use willplus_advhd::text::{self, Progress, Translation};
 use willplus_advhd::wsc;
 
 use crate::adv2::percent;
-use crate::{read_charmap, read_text, safe_file_name};
+use crate::{progress, read_charmap, read_text, safe_file_name};
 
 /// One script: its name in the pack (`CCA0001`), its file name
 /// (`CCA0001.wsc`) and the script.
@@ -192,7 +192,9 @@ fn translate(
     let mut out = Vec::with_capacity(scripts.len());
     for s in scripts {
         if !translation.has_script(&s.file) {
-            total.total += text::entries(&s.script).len();
+            let texts = text::entries(&s.script).len();
+            progress::script(&s.file, 0, texts);
+            total.total += texts;
             out.push(s.script.data().to_vec());
             continue;
         }
@@ -205,15 +207,15 @@ fn translate(
                     if fixed { "" } else { " (try --fixed)" }
                 )
             })?;
+        let progress = &applied.progress;
+        progress::script(&s.file, progress.translated, progress.total);
         total += applied.progress;
         relocated += applied.relocated;
         changed += usize::from(applied.data != s.script.data());
         issues.extend(applied.issues);
         out.push(applied.data);
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
+    progress::problems(&issues);
     println!(
         "translated {} of {} texts ({}%) in {changed} scripts: {} grew, {} shrank, {} cut, {} padded, {} with mapped characters; {relocated} jumps relocated",
         total.translated,

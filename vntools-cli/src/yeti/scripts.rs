@@ -9,7 +9,7 @@ use yeti_regista::script::{self, Script};
 use yeti_regista::text::{self, FIXED_ONLY, Progress, Translation, script_name};
 
 use crate::adv2::percent;
-use crate::{read_charmap, read_text};
+use crate::{progress, read_charmap, read_text};
 
 /// A decompressed `sn.bin`: every entry as stored (the tail table last)
 /// and the scripts parsed, by index.
@@ -163,7 +163,9 @@ fn translate(
     let mut out = sn.entries.clone();
     for (i, s) in &sn.scripts {
         if !translation.has_script(*i) {
-            total.total += text::entries(s).len();
+            let texts = text::entries(s).len();
+            progress::script(&script_name(*i), 0, texts);
+            total.total += texts;
             continue;
         }
         if !fixed && FIXED_ONLY.contains(i) {
@@ -181,15 +183,15 @@ fn translate(
                     if fixed { "" } else { " (try --fixed)" }
                 )
             })?;
+        let progress = &applied.progress;
+        progress::script(&script_name(*i), progress.translated, progress.total);
         total += applied.progress;
         relocated += applied.relocated;
         changed += usize::from(applied.data != s.data());
         issues.extend(applied.issues);
         out[*i] = applied.data;
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
+    progress::problems(&issues);
     println!(
         "translated {} of {} texts ({}%) in {changed} scripts: {} grew, {} shrank, {} cut, {} padded, {} with mapped characters; {relocated} jumps relocated",
         total.translated,

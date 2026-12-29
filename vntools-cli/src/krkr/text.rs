@@ -11,7 +11,7 @@ use kirikiri::text::{
 
 use super::{Contents, TextOutput, TextSource, load_order, open, path_name, write_pack};
 use crate::adv2::percent;
-use crate::{read_text, text_file, write_catalogs};
+use crate::{progress, read_text, text_file, write_catalogs};
 
 /// The script with the characters.
 const ENVINIT: &str = "envinit.tjs";
@@ -190,10 +190,9 @@ fn translate(game: &Source, dir: &Path) -> Result<(Applied, usize), String> {
         .apply(&game.databases, game.envinit.as_deref())
         .map_err(|e| e.to_string())?;
     issues.extend(applied.issues.iter().cloned());
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
+    progress::problems(&issues);
     let progress = applied.progress;
+    progress::script(SCENE_DB, progress.translated, progress.total);
     println!(
         "translated {} of {} texts ({}%), {} differ from the game",
         progress.translated,

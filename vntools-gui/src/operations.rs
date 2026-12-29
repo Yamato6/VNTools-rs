@@ -16,6 +16,8 @@ type Name = fn(&Texts) -> &'static str;
 pub enum Action {
     Extract,
     Repack,
+    /// Translations and the listings of the scripts.
+    Text,
 }
 
 /// What comes before the output in a call.
@@ -33,6 +35,22 @@ pub enum Input {
     Folder,
     /// The game folder, for the original files.
     Originals,
+    /// What has the text of the game: a pack, a file or the game folder.
+    Source,
+    /// The folder with the PO files.
+    Translation,
+    /// The folder with the text files of the Python VNTools.
+    TextFiles,
+}
+
+/// What an operation writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Writes {
+    /// It only tells what it finds.
+    Nothing,
+    Folder,
+    /// One file, with this extension.
+    File(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +62,8 @@ pub enum Control {
     Number(u32, u32, Option<u32>),
     Choice(&'static [&'static str]),
     Text,
+    /// The path of a file.
+    File,
     /// Checked at the start; its value is the original pack.
     Original,
 }
@@ -63,8 +83,7 @@ pub struct Operation {
     command: &'static [&'static str],
     pub inputs: &'static [Input],
     pub settings: &'static [Setting],
-    /// The extension of the file that it writes, or none for a folder.
-    pub writes: Option<&'static str>,
+    pub writes: Writes,
     /// Added to the name of the folder proposed for the files, so that those
     /// of operations that do not go together are kept apart.
     pub folder: &'static str,
@@ -107,6 +126,34 @@ const KEY: Setting = Setting {
     control: Control::Text,
 };
 
+const LANG: Setting = Setting {
+    flag: "--lang",
+    name: |t| t.lang,
+    control: Control::Text,
+};
+const CHARMAP: Setting = Setting {
+    flag: "--charmap",
+    name: |t| t.charmap,
+    control: Control::File,
+};
+const REFERENCE: Setting = Setting {
+    flag: "--reference",
+    name: |t| t.reference,
+    control: Control::File,
+};
+const WITH_REFERENCE: Setting = check("--reference", |t| t.with_reference);
+const WITHOUT: Setting = Setting {
+    flag: "--without",
+    name: |t| t.without,
+    control: Control::Text,
+};
+const FIXED: Setting = check("--fixed", |t| t.fixed);
+const FOLD: Setting = check("--fold", |t| t.fold);
+const REPLACE_PO: Setting = check("--force", |t| t.replace_po);
+const REPLACE_LOOSE: Setting = check("--force", |t| t.replace_loose);
+
+/// Of the PO files.
+pub const TEXT_FOLDER: &str = " (text)";
 /// Of the files as they are in the packs.
 pub const RAW_FOLDER: &str = " (raw)";
 
@@ -120,7 +167,7 @@ const EXTRACT: Operation = Operation {
     command: &[],
     inputs: &[Input::Game],
     settings: &[],
-    writes: None,
+    writes: Writes::Folder,
     folder: "",
     fits: ANY,
 };
@@ -138,6 +185,39 @@ const PACK: Operation = Operation {
     inputs: &[Input::Folder],
     folder: RAW_FOLDER,
     ..EXTRACT
+};
+
+const TEXT_EXPORT: Operation = Operation {
+    action: Action::Text,
+    name: |t| t.text_export,
+    inputs: &[Input::Source],
+    folder: TEXT_FOLDER,
+    ..EXTRACT
+};
+
+const TEXT_CHECK: Operation = Operation {
+    name: |t| t.text_check,
+    inputs: &[Input::Source, Input::Translation],
+    writes: Writes::Nothing,
+    ..TEXT_EXPORT
+};
+
+const TEXT_APPLY: Operation = Operation {
+    name: |t| t.text_apply,
+    inputs: &[Input::Source, Input::Translation],
+    ..TEXT_EXPORT
+};
+
+const TEXT_IMPORT: Operation = Operation {
+    name: |t| t.text_import,
+    inputs: &[Input::Source, Input::TextFiles],
+    ..TEXT_EXPORT
+};
+
+const LISTING: Operation = Operation {
+    name: |t| t.listing,
+    folder: " (listing)",
+    ..TEXT_EXPORT
 };
 
 const ALL: &[Operation] = &[
@@ -169,13 +249,13 @@ const ALL: &[Operation] = &[
         name: |t| t.repack_pictures,
         command: &["advhd", "images-pack"],
         settings: &[ALLOW_RESIZE],
-        writes: Some("arc"),
+        writes: Writes::File("arc"),
         ..REPACK
     },
     Operation {
         engine: "AdvHD",
         command: &["advhd", "pack"],
-        writes: Some("arc"),
+        writes: Writes::File("arc"),
         ..PACK
     },
     Operation {
@@ -188,14 +268,14 @@ const ALL: &[Operation] = &[
         engine: "BGI / Ethornell",
         command: &["bgi", "repack"],
         settings: &[ADD_NEW],
-        writes: Some("arc"),
+        writes: Writes::File("arc"),
         ..REPACK
     },
     Operation {
         engine: "BGI / Ethornell",
         command: &["bgi", "pack"],
         settings: &[LIKE],
-        writes: Some("arc"),
+        writes: Writes::File("arc"),
         ..PACK
     },
     Operation {
@@ -208,14 +288,14 @@ const ALL: &[Operation] = &[
         engine: "CatSystem2",
         command: &["cs2", "repack"],
         settings: &[PATCH, ADD_NEW, KEY],
-        writes: Some("int"),
+        writes: Writes::File("int"),
         ..REPACK
     },
     Operation {
         engine: "CatSystem2",
         command: &["cs2", "pack"],
         settings: &[LIKE, KEY],
-        writes: Some("int"),
+        writes: Writes::File("int"),
         ..PACK
     },
     Operation {
@@ -232,7 +312,7 @@ const ALL: &[Operation] = &[
             name: |t| t.mode,
             control: Control::Choice(&["PackOnly", "PackPlus"]),
         }],
-        writes: Some("pd"),
+        writes: Writes::File("pd"),
         folder: "",
         ..PACK
     },
@@ -261,7 +341,7 @@ const ALL: &[Operation] = &[
     Operation {
         engine: "FVP",
         command: &["fvp", "pack"],
-        writes: Some("bin"),
+        writes: Writes::File("bin"),
         folder: "",
         ..PACK
     },
@@ -276,14 +356,14 @@ const ALL: &[Operation] = &[
         name: |t| t.make_patch,
         command: &["krkr", "patch"],
         inputs: &[Input::Folder],
-        writes: Some("xp3"),
+        writes: Writes::File("xp3"),
         ..REPACK
     },
     Operation {
         engine: "KiriKiri 2",
         command: &["krkr", "pack"],
         settings: &[LIKE],
-        writes: Some("xp3"),
+        writes: Writes::File("xp3"),
         ..PACK
     },
     Operation {
@@ -302,7 +382,7 @@ const ALL: &[Operation] = &[
         engine: "NeXAS",
         command: &["nexas", "repack"],
         settings: &[PATCH, ADD_NEW, ALLOW_RESIZE],
-        writes: Some("pac"),
+        writes: Writes::File("pac"),
         ..REPACK
     },
     Operation {
@@ -316,7 +396,7 @@ const ALL: &[Operation] = &[
                 control: Control::Choice(&["none", "lzss", "huffman", "zlib", "zlib-if-smaller"]),
             },
         ],
-        writes: Some("pac"),
+        writes: Writes::File("pac"),
         ..PACK
     },
     Operation {
@@ -363,16 +443,287 @@ const ALL: &[Operation] = &[
         engine: "Yeti / Regista",
         name: |t| t.repack_pictures,
         command: &["yeti", "images-pack"],
-        writes: Some("cpk"),
+        writes: Writes::File("cpk"),
         ..REPACK
     },
     Operation {
         engine: "Yeti / Regista",
         name: |t| t.pack_folder,
         command: &["yeti", "pack"],
-        writes: Some("cpk"),
+        writes: Writes::File("cpk"),
         folder: RAW_FOLDER,
         ..REPACK
+    },
+    Operation {
+        engine: "AdvHD",
+        command: &["advhd", "text", "export"],
+        settings: &[LANG, CHARMAP, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "AdvHD",
+        command: &["advhd", "text", "check"],
+        settings: &[FIXED, CHARMAP],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "AdvHD",
+        command: &["advhd", "text", "apply"],
+        settings: &[FIXED, CHARMAP],
+        writes: Writes::File("arc"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "AdvHD",
+        command: &["advhd", "text", "import-txt"],
+        settings: &[LANG, CHARMAP, REPLACE_PO],
+        ..TEXT_IMPORT
+    },
+    Operation {
+        engine: "AdvHD",
+        command: &["advhd", "disasm"],
+        settings: &[CHARMAP],
+        ..LISTING
+    },
+    Operation {
+        engine: "BGI / Ethornell",
+        command: &["bgi", "text", "export"],
+        settings: &[LANG, CHARMAP, REFERENCE, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "BGI / Ethornell",
+        command: &["bgi", "text", "check"],
+        settings: &[CHARMAP],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "BGI / Ethornell",
+        command: &["bgi", "text", "apply"],
+        settings: &[CHARMAP],
+        writes: Writes::File("arc"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "BGI / Ethornell",
+        command: &["bgi", "text", "apply", "--loose"],
+        settings: &[REPLACE_LOOSE, CHARMAP],
+        name: |t| t.text_apply_loose,
+        writes: Writes::Folder,
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "BGI / Ethornell",
+        command: &["bgi", "text", "import-txt"],
+        settings: &[LANG, CHARMAP, REFERENCE, REPLACE_PO],
+        ..TEXT_IMPORT
+    },
+    Operation {
+        engine: "BGI / Ethornell",
+        command: &["bgi", "disasm"],
+        ..LISTING
+    },
+    Operation {
+        engine: "CatSystem2",
+        command: &["cs2", "text", "export"],
+        settings: &[LANG, CHARMAP, KEY, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "CatSystem2",
+        command: &["cs2", "text", "check"],
+        settings: &[CHARMAP, KEY],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "CatSystem2",
+        command: &["cs2", "text", "apply"],
+        settings: &[PATCH, CHARMAP, KEY],
+        writes: Writes::File("int"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "CatSystem2",
+        command: &["cs2", "text", "import-txt"],
+        settings: &[LANG, CHARMAP, KEY, REPLACE_PO],
+        ..TEXT_IMPORT
+    },
+    Operation {
+        engine: "CatSystem2",
+        command: &["cs2", "disasm"],
+        settings: &[KEY],
+        ..LISTING
+    },
+    Operation {
+        engine: "FS",
+        command: &["fs", "text", "export"],
+        settings: &[LANG, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "FS",
+        command: &["fs", "text", "check"],
+        settings: &[FOLD],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "FS",
+        command: &["fs", "text", "apply"],
+        settings: &[FOLD],
+        writes: Writes::File("pd"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "FS",
+        command: &["fs", "disasm"],
+        ..LISTING
+    },
+    Operation {
+        engine: "FVP",
+        command: &["fvp", "text", "export"],
+        settings: &[LANG, CHARMAP, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "FVP",
+        command: &["fvp", "text", "check"],
+        settings: &[FIXED, CHARMAP],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "FVP",
+        command: &["fvp", "text", "apply"],
+        settings: &[FIXED, CHARMAP],
+        writes: Writes::File("hcb"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "FVP",
+        command: &["fvp", "text", "import-txt"],
+        settings: &[LANG, CHARMAP, REPLACE_PO],
+        ..TEXT_IMPORT
+    },
+    Operation {
+        engine: "FVP",
+        command: &["fvp", "disasm"],
+        settings: &[CHARMAP],
+        writes: Writes::File("txt"),
+        ..LISTING
+    },
+    Operation {
+        engine: "KiriKiri 2",
+        command: &["krkr", "text", "export"],
+        settings: &[LANG, WITHOUT, WITH_REFERENCE, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "KiriKiri 2",
+        command: &["krkr", "text", "check"],
+        settings: &[WITHOUT],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "KiriKiri 2",
+        command: &["krkr", "text", "apply"],
+        settings: &[WITHOUT],
+        writes: Writes::File("xp3"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "KiriKiri 2",
+        command: &["krkr", "text", "import-txt"],
+        settings: &[LANG, WITHOUT, WITH_REFERENCE, REPLACE_PO],
+        ..TEXT_IMPORT
+    },
+    Operation {
+        engine: "NeXAS",
+        command: &["nexas", "text", "export"],
+        settings: &[LANG, CHARMAP, REFERENCE, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "NeXAS",
+        command: &["nexas", "text", "check"],
+        settings: &[CHARMAP],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "NeXAS",
+        command: &["nexas", "text", "apply"],
+        settings: &[PATCH, CHARMAP],
+        writes: Writes::File("pac"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "NeXAS",
+        command: &["nexas", "text", "import-txt"],
+        settings: &[LANG, CHARMAP, REFERENCE, REPLACE_PO],
+        ..TEXT_IMPORT
+    },
+    Operation {
+        engine: "NeXAS",
+        command: &["nexas", "disasm"],
+        ..LISTING
+    },
+    Operation {
+        engine: "SiglusEngine",
+        command: &["siglus", "text", "export"],
+        settings: &[LANG, CHARMAP, REFERENCE, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "SiglusEngine",
+        command: &["siglus", "text", "check"],
+        settings: &[CHARMAP],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "SiglusEngine",
+        command: &["siglus", "text", "apply"],
+        settings: &[CHARMAP],
+        writes: Writes::File("pck"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "SiglusEngine",
+        command: &["siglus", "text", "import-txt"],
+        settings: &[LANG, CHARMAP, REFERENCE, REPLACE_PO],
+        ..TEXT_IMPORT
+    },
+    Operation {
+        engine: "SiglusEngine",
+        command: &["siglus", "disasm"],
+        ..LISTING
+    },
+    Operation {
+        engine: "Yeti / Regista",
+        command: &["yeti", "text", "export"],
+        settings: &[LANG, CHARMAP, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "Yeti / Regista",
+        command: &["yeti", "text", "check"],
+        settings: &[FIXED, CHARMAP],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "Yeti / Regista",
+        command: &["yeti", "text", "apply"],
+        settings: &[FIXED, CHARMAP],
+        writes: Writes::File("bin"),
+        ..TEXT_APPLY
+    },
+    Operation {
+        engine: "Yeti / Regista",
+        command: &["yeti", "text", "import-txt"],
+        settings: &[LANG, CHARMAP, REPLACE_PO],
+        ..TEXT_IMPORT
+    },
+    Operation {
+        engine: "Yeti / Regista",
+        command: &["yeti", "disasm"],
+        ..LISTING
     },
 ];
 
@@ -412,6 +763,8 @@ pub struct Task<'a> {
     pub scope: Scope,
     pub chosen: &'a BTreeSet<Place>,
     pub original: Option<usize>,
+    /// What has the text.
+    pub source: PathBuf,
     pub folder: PathBuf,
     pub output: PathBuf,
     pub values: &'a [String],
@@ -441,6 +794,15 @@ impl Operation {
         (self.settings.iter().zip(values)).any(|(s, v)| s.flag == RAW.flag && !v.is_empty())
     }
 
+    /// What the folder that it takes has.
+    pub fn folder_name(&self, texts: &Texts) -> &'static str {
+        match self.inputs.last() {
+            Some(Input::Translation) => texts.po_folder,
+            Some(Input::TextFiles) => texts.txt_folder,
+            _ => texts.folder,
+        }
+    }
+
     pub fn is_encoder(&self) -> bool {
         self.command == ["fvp", "encode"]
     }
@@ -448,7 +810,7 @@ impl Operation {
     /// The name for the pack that it writes: the original's or, for a patch,
     /// the next one that the game would load.
     pub fn file_name(&self, game: &GameInfo, original: &str, values: &[String]) -> String {
-        let is_patch = self.command == ["krkr", "patch"]
+        let is_patch = matches!(self.command, ["krkr", "patch"] | ["krkr", "text", "apply"])
             || (self.settings.iter().zip(values))
                 .any(|(s, v)| s.flag == "--patch" && !v.is_empty());
         if !is_patch {
@@ -474,6 +836,48 @@ impl Operation {
             .rposition(|p| names.contains(&p.to_lowercase()));
         let next = last.map_or(0, |last| last + 1).min(patches.len() - 1);
         patches.swap_remove(next)
+    }
+}
+
+/// What may have the text of a game, the most likely first.
+pub fn text_sources(game: &GameInfo) -> Vec<PathBuf> {
+    let folder = packs_folder(game).unwrap_or(&game.path);
+    let in_folder = |is_wanted: &dyn Fn(&str) -> bool| {
+        let items = std::fs::read_dir(folder).into_iter().flatten();
+        let mut files: Vec<PathBuf> = items.filter_map(|item| Some(item.ok()?.path())).collect();
+        files.retain(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            path.is_file() && is_wanted(&name.to_lowercase())
+        });
+        files.sort();
+        files
+    };
+    match game.engine {
+        // It is in the databases of several packs.
+        "KiriKiri 2" => vec![folder.to_owned()],
+        "FVP" => in_folder(&|name| name.ends_with(".hcb")),
+        "Yeti / Regista" => in_folder(&|name| name == "sn.bin"),
+        _ => {
+            let scripts = |pack: &PackInfo| {
+                let members = pack.members.iter();
+                members.filter(|m| m.category == Category::Script).count()
+            };
+            let packs = game.packs.iter().map(|pack| (scripts(pack), pack));
+            let mut packs: Vec<_> = packs.filter(|&(count, _)| count > 0).collect();
+            // The game's own first, and then those that may be a translation's.
+            let main = [
+                "data01000.arc",
+                "rio.arc",
+                "scene.int",
+                "script.pac",
+                "script.pd",
+            ];
+            packs.sort_by_key(|&(count, pack)| {
+                let is_main = main.contains(&&pack.name.to_lowercase()[..]);
+                (!is_main, std::cmp::Reverse(count))
+            });
+            packs.iter().map(|(_, pack)| pack.path.clone()).collect()
+        }
     }
 }
 
@@ -528,12 +932,18 @@ impl Task<'_> {
     /// The calls to `vntools`, or what is missing for them.
     pub fn calls(&self, texts: &Texts) -> Result<Vec<Call>, String> {
         let missing = |what: &str| format!("{}: {what}", texts.missing);
-        if self.output.as_os_str().is_empty() {
+        let has_output = self.operation.writes != Writes::Nothing;
+        if has_output && self.output.as_os_str().is_empty() {
             return Err(missing(texts.output));
         }
         // Whole, so that a name that starts with a dash is not an option.
-        let output = std::path::absolute(&self.output).map_err(|e| e.to_string())?;
-        if is_in_game(&output, self.game) {
+        let whole = |path: &Path| std::path::absolute(path).map_err(|e| e.to_string());
+        let output = if has_output {
+            whole(&self.output)?
+        } else {
+            PathBuf::new()
+        };
+        if has_output && is_in_game(&output, self.game) {
             return Err(texts.output_in_game.to_owned());
         }
         let original = || {
@@ -551,6 +961,10 @@ impl Task<'_> {
                 Control::Original => {
                     settings.extend([setting.flag.into(), original()?.path.clone().into()]);
                 }
+                Control::File => {
+                    let path = whole(Path::new(value))?;
+                    settings.extend([setting.flag.into(), path.into()]);
+                }
                 // In one piece, as a value may start with a dash.
                 _ => settings.push(format!("{}={value}", setting.flag).into()),
             }
@@ -559,11 +973,15 @@ impl Task<'_> {
         let call = |inputs: Vec<OsString>, output: &Path, members| Call {
             args: (command.clone())
                 .chain(inputs)
-                .chain(["--output".into(), output.as_os_str().to_owned()])
+                .chain(
+                    (has_output.then(|| ["--output".into(), output.as_os_str().to_owned()]))
+                        .into_iter()
+                        .flatten(),
+                )
                 .chain(settings.iter().cloned())
                 .collect(),
             members,
-            file: self.operation.writes.map(|_| output.to_owned()),
+            file: matches!(self.operation.writes, Writes::File(_)).then(|| output.to_owned()),
         };
         let game = || packs_folder(self.game).unwrap_or(&self.game.path);
         let calls: Vec<Call> = match self.operation.inputs {
@@ -602,13 +1020,14 @@ impl Task<'_> {
                     paths.push(match input {
                         Input::Original => original()?.path.clone().into(),
                         Input::Originals => game().into(),
+                        Input::Source if self.source.as_os_str().is_empty() => {
+                            return Err(missing(texts.source));
+                        }
+                        Input::Source => whole(&self.source)?.into(),
                         _ if self.folder.as_os_str().is_empty() => {
-                            return Err(missing(texts.folder));
+                            return Err(missing(self.operation.folder_name(texts)));
                         }
-                        _ => {
-                            let folder = std::path::absolute(&self.folder);
-                            folder.map_err(|e| e.to_string())?.into()
-                        }
+                        _ => whole(&self.folder)?.into(),
                     });
                 }
                 vec![call(paths, &output, None)]
@@ -670,6 +1089,7 @@ mod tests {
             scope: Scope::Game,
             chosen,
             original: Some(0),
+            source: "script.x".into(),
             folder: "edited".into(),
             output: "out".into(),
             values,
@@ -682,6 +1102,7 @@ mod tests {
         for engine in browse::engine_names() {
             assert!(!of(engine, Action::Extract).is_empty(), "{engine}");
             assert!(!of(engine, Action::Repack).is_empty(), "{engine}");
+            assert!(of(engine, Action::Text).len() >= 4, "{engine}");
         }
         let chosen = BTreeSet::new();
         for operation in ALL {
@@ -724,15 +1145,22 @@ mod tests {
             "filter", "members", "only", "ids", "output", "help", // For one picture.
             "log", "x", "y", "count", "format",
         ];
+        // Those of a command that has an operation for one of its options.
+        let path = |operation: &Operation| -> Vec<&str> {
+            let words = operation.command.iter().copied();
+            words.filter(|word| !word.starts_with("--")).collect()
+        };
         for operation in ALL {
             let mut command = vntools_cli::command();
-            for name in operation.command {
+            for name in path(operation) {
                 command = command.find_subcommand(name).unwrap().clone();
             }
             for option in command.get_arguments().filter(|a| !a.is_positional()) {
                 let long = option.get_long().unwrap();
                 let flag = format!("--{long}");
-                let is_here = operation.settings.iter().any(|s| s.flag == flag);
+                let is_here = ALL.iter().filter(|o| path(o) == path(operation)).any(|o| {
+                    o.command.contains(&&flag[..]) || o.settings.iter().any(|s| s.flag == flag)
+                });
                 assert!(
                     is_here || left_out.contains(&long),
                     "{:?} {flag}",

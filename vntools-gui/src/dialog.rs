@@ -1,13 +1,16 @@
 //! The window over the list where a task is prepared, and where it tells how
 //! it goes.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, ComboBox, Margin, RichText, ScrollArea, Stroke, Ui};
 
-use crate::job::{Job, Outcome};
+use crate::job::{Job, Outcome, Script};
 use crate::list::List;
-use crate::operations::{self, Action, Call, Control, Input, Operation, Scope, Task, Values};
+use crate::operations::{
+    self, Action, Call, Control, Input, Operation, Scope, Task, Values, Writes,
+};
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::theme::{self, Look};
@@ -15,16 +18,31 @@ use crate::worker::GameInfo;
 
 pub enum Dialog {
     Task(Box<Form>),
-    Job,
+    /// What to show of it, once the user chooses.
+    Job(Option<Tab>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Problems,
+    Scripts,
+    Log,
 }
 
 /// What the user wants of the program.
 pub enum Wish {
-    /// The calls, the folder where the result will be, and the one for the
-    /// files of every game.
-    Start(Vec<Call>, PathBuf, PathBuf),
+    Start(Start),
     Stop,
     Close,
+}
+
+pub struct Start {
+    pub calls: Vec<Call>,
+    /// The folder where the result will be.
+    pub output: PathBuf,
+    /// The folder for the files of every game.
+    pub base: PathBuf,
+    pub translations: HashMap<PathBuf, PathBuf>,
 }
 
 pub struct Form {
@@ -34,6 +52,11 @@ pub struct Form {
     scope: Scope,
     /// The pack that the files came from, by its number.
     original: Option<usize>,
+    /// What has the text, and what may have it.
+    source: PathBuf,
+    sources: Vec<PathBuf>,
+    /// As in the settings.
+    translations: HashMap<PathBuf, PathBuf>,
     folder: PathBuf,
     pub output: PathBuf,
     /// The folder and the output proposed, which the user may have changed.
@@ -86,12 +109,23 @@ impl Dialog {
             Some(pack) => Scope::Pack(pack),
             None => Scope::Game,
         };
+        let sources = match action {
+            Action::Text => operations::text_sources(game),
+            _ => Vec::new(),
+        };
+        // The pack in sight, if it has text.
+        let in_sight = list.pack.map(|pack| &game.packs[pack].path);
+        let source = in_sight.filter(|path| sources.contains(path));
+        let source = source.or(sources.first()).cloned().unwrap_or_default();
         let mut form = Form {
             action,
             operation,
             values: Values::new(),
             scope,
             original: list.pack.or(list.current.map(|(pack, _)| pack)).or(Some(0)),
+            source,
+            sources,
+            translations: settings.translations.clone(),
             folder: PathBuf::new(),
             output: PathBuf::new(),
             proposed: (PathBuf::new(), PathBuf::new()),
@@ -126,8 +160,8 @@ impl Dialog {
             ui.set_width(width);
             match (&mut *self, job) {
                 (Dialog::Task(form), _) => form.ui(ui, texts, game, list),
-                (Dialog::Job, Some(job)) => progress(ui, texts, job),
-                (Dialog::Job, None) => Some(Wish::Close),
+                (Dialog::Job(tab), Some(job)) => progress(ui, texts, job, tab),
+                (Dialog::Job(_), None) => Some(Wish::Close),
             }
         });
         if shown.inner.is_none() && shown.should_close() {
@@ -145,7 +179,9 @@ fn path_field(
     path: &mut PathBuf,
     browse: impl FnOnce(&Path) -> Option<PathBuf>,
 ) -> bool {
-    label(ui, name);
+    if !name.is_empty() {
+        label(ui, name);
+    }
     ui.horizontal(|ui| {
         let mut text = path.to_string_lossy().into_owned();
         let field = egui::TextEdit::singleline(&mut text)
@@ -185,12 +221,49 @@ fn browse_folder(path: &Path) -> Option<PathBuf> {
         .pick_folder()
 }
 
+fn browse_file(path: &Path) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_directory(existing(path))
+        .pick_file()
+}
+
 impl Form {
     fn choose(&mut self, operation: &'static Operation, game: &GameInfo) {
-        self.operation = operation;
-        self.values = operation.defaults();
+        if self.action == Action::Text {
+            // The folders of one task are not for the same in another.
+            self.keep_translation();
+            self.proposed = (self.folder.clone(), self.output.clone());
+        }
+        let before = std::mem::replace(&mut self.operation, operation);
+        let values = std::mem::replace(&mut self.values, operation.defaults());
+        if self.action == Action::Text {
+            // A translation is checked and applied with the same options. To
+            // replace files is only for the task that it was asked for.
+            for (setting, value) in before.settings.iter().zip(values) {
+                let mut settings = operation.settings.iter();
+                let same = settings.position(|s| s.flag == setting.flag && s.flag != "--force");
+                if let Some(at) = same {
+                    self.values[at] = value;
+                }
+            }
+        }
         self.error = None;
         self.propose(game);
+    }
+
+    /// Remembers the folder of PO files that the user chose, for the other
+    /// tasks with the same text.
+    fn keep_translation(&mut self) {
+        let (folder, proposed) = match self.operation.inputs {
+            [.., Input::Translation] => (&self.folder, &self.proposed.0),
+            _ if self.operation.folder == operations::TEXT_FOLDER => {
+                (&self.output, &self.proposed.1)
+            }
+            _ => return,
+        };
+        if folder != proposed && !folder.as_os_str().is_empty() {
+            (self.translations).insert(self.source.clone(), folder.clone());
+        }
     }
 
     /// Fills the paths that the user did not change.
@@ -218,6 +291,9 @@ impl Form {
         if self.action == Action::Extract {
             return (PathBuf::new(), files);
         }
+        if self.action == Action::Text {
+            return self.text_paths(game, &name, files);
+        }
         let pack = self.original.and_then(|pack| game.packs.get(pack));
         let pack = pack.map_or("", |pack| &pack.name[..]);
         let folder = if self.operation.finds_folder() {
@@ -230,16 +306,46 @@ impl Form {
             return (folder.join("_png"), folder);
         }
         let mut output = self.base.join(format!("{name} (new)"));
-        if self.operation.writes.is_some() {
+        if self.operation.writes != Writes::Folder {
             output.push(self.operation.file_name(game, pack, &self.values));
         }
         (folder, output)
+    }
+
+    /// Those of a task with text, where `folder` is the one for its files.
+    fn text_paths(&self, game: &GameInfo, name: &str, folder: PathBuf) -> (PathBuf, PathBuf) {
+        // Each source has its own files; KiriKiri's is the whole game.
+        let file = self.source.file_name().unwrap_or_default();
+        let file = file.to_string_lossy();
+        let folder = match self.operation.inputs {
+            _ if game.engine == "KiriKiri 2" => folder,
+            _ => folder.join(operations::stem(&file)),
+        };
+        let is_text = self.operation.folder == operations::TEXT_FOLDER;
+        let chosen = self.translations.get(&self.source).filter(|_| is_text);
+        let folder = chosen.cloned().unwrap_or(folder);
+        match (self.operation.inputs, self.operation.writes) {
+            ([.., Input::Translation], writes) => {
+                let mut output = self.base.join(format!("{name} (new)"));
+                if let Writes::File(_) = writes {
+                    output.push(self.operation.file_name(game, &file, &self.values));
+                }
+                (folder, output)
+            }
+            (_, Writes::File(extension)) => {
+                let mut file = folder.into_os_string();
+                file.push(format!(".{extension}"));
+                (PathBuf::new(), file.into())
+            }
+            _ => (PathBuf::new(), folder),
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, texts: &Texts, game: &GameInfo, list: &List) -> Option<Wish> {
         let title = match self.action {
             Action::Extract => texts.extract,
             Action::Repack => texts.repack,
+            Action::Text => texts.text,
         };
         theme::heading(ui, title.trim_end_matches('…'));
         let height = (ui.ctx().content_rect().height() - 190.0).max(200.0);
@@ -272,6 +378,7 @@ impl Form {
             scope: self.scope,
             chosen: &list.chosen,
             original: self.original,
+            source: self.source.clone(),
             folder: self.folder.clone(),
             output: self.output.clone(),
             values: &self.values,
@@ -279,15 +386,22 @@ impl Form {
         match task.calls(texts) {
             Ok(calls) => {
                 let folder = match self.operation.writes {
-                    Some(_) => self.output.parent().unwrap_or(&self.output).to_owned(),
-                    None => self.output.clone(),
+                    Writes::File(_) => self.output.parent().unwrap_or(&self.output).to_owned(),
+                    Writes::Folder => self.output.clone(),
+                    Writes::Nothing => self.folder.clone(),
                 };
+                self.keep_translation();
                 // What is chosen for one game is proposed for the next ones.
                 let base = match (self.action, self.output.parent()) {
                     (Action::Extract, Some(base)) => base.to_owned(),
                     _ => self.base.clone(),
                 };
-                Some(Wish::Start(calls, folder, base))
+                Some(Wish::Start(Start {
+                    calls,
+                    output: folder,
+                    base,
+                    translations: self.translations.clone(),
+                }))
             }
             Err(e) => {
                 self.error = Some(e);
@@ -328,22 +442,26 @@ impl Form {
                     }
                 }
             });
+        } else if self.action == Action::Text {
+            self.text_source(ui, texts, game);
         } else {
             self.sources(ui, texts, game);
         }
         let writes = self.operation.writes;
-        path_field(ui, texts, texts.output, &mut self.output, |path| {
-            let Some(extension) = writes else {
-                return browse_folder(path);
-            };
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            rfd::FileDialog::new()
-                .set_directory(existing(path))
-                .set_file_name(name)
-                .add_filter(extension, &[extension])
-                .save_file()
-        });
-        if writes.is_some() && self.output.is_file() {
+        if writes != Writes::Nothing {
+            path_field(ui, texts, texts.output, &mut self.output, |path| {
+                let Writes::File(extension) = writes else {
+                    return browse_folder(path);
+                };
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                rfd::FileDialog::new()
+                    .set_directory(existing(path))
+                    .set_file_name(name)
+                    .add_filter(extension, &[extension])
+                    .save_file()
+            });
+        }
+        if matches!(writes, Writes::File(_)) && self.output.is_file() {
             ui.label(
                 RichText::new(texts.will_replace)
                     .size(13.0)
@@ -353,10 +471,46 @@ impl Form {
         self.settings(ui, texts, game);
     }
 
+    /// What has the text, and the folder with its translation.
+    fn text_source(&mut self, ui: &mut Ui, texts: &Texts, game: &GameInfo) {
+        let mut source = self.source.clone();
+        label(ui, texts.source);
+        if self.sources.len() > 1 {
+            let name = |path: &Path| {
+                let name = path.file_name().unwrap_or(path.as_os_str());
+                name.to_string_lossy().into_owned()
+            };
+            ComboBox::from_id_salt("source")
+                .width(300.0)
+                .selected_text(name(&source))
+                .show_ui(ui, |ui| {
+                    for path in &self.sources {
+                        ui.selectable_value(&mut source, path.clone(), name(path));
+                    }
+                });
+        }
+        let is_folder = game.engine == "KiriKiri 2";
+        path_field(ui, texts, "", &mut source, |path| {
+            if is_folder {
+                return browse_folder(path);
+            }
+            browse_file(path)
+        });
+        if source != self.source {
+            self.keep_translation();
+            self.source = source;
+            self.propose(game);
+        }
+        if self.operation.inputs.len() > 1 {
+            let name = self.operation.folder_name(texts);
+            path_field(ui, texts, name, &mut self.folder, browse_folder);
+        }
+    }
+
     /// What a pack is made from.
     fn sources(&mut self, ui: &mut Ui, texts: &Texts, game: &GameInfo) {
         // Without it, the pack still tells the names proposed.
-        if self.operation.writes.is_some() || self.operation.is_encoder() {
+        if self.operation.writes != Writes::Folder || self.operation.is_encoder() {
             label(ui, texts.original);
             let name = |pack: usize| game.packs.get(pack).map_or("", |pack| &pack.name[..]);
             let mut changed = false;
@@ -411,6 +565,12 @@ impl Form {
                     let options = std::iter::once("").chain(all.iter().copied());
                     let options = options.map(str::to_owned);
                     choice(ui, setting.flag, name, value, texts.automatic, options)
+                }
+                Control::File => {
+                    let mut path = PathBuf::from(&*value);
+                    path_field(ui, texts, name, &mut path, browse_file);
+                    *value = path.to_string_lossy().into_owned();
+                    continue;
                 }
                 Control::Text => {
                     let row = ui.horizontal(|ui| {
@@ -468,7 +628,33 @@ fn open_folder(folder: &Path) {
     let _ = std::process::Command::new(program).arg(folder).spawn();
 }
 
-fn progress(ui: &mut Ui, texts: &Texts, job: &Job) -> Option<Wish> {
+/// How many of all, also in percent.
+fn part_text(part: usize, total: usize) -> String {
+    let percent = (part * 100).checked_div(total).unwrap_or(0);
+    format!("{part} / {total}  ({percent}%)")
+}
+
+/// A row with a name, cut to its column, and something else.
+fn two_columns(ui: &mut Ui, height: f32, name: &str, second: impl FnOnce(&mut Ui)) {
+    // Rows are as high as the list expects, and not as buttons.
+    ui.spacing_mut().interact_size.y = height;
+    ui.horizontal(|ui| {
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(190.0, height), egui::Sense::hover());
+        let shown = theme::fit(ui.painter(), name, theme::SMALL_SIZE, rect.width());
+        ui.painter().text(
+            rect.left_center(),
+            egui::Align2::LEFT_CENTER,
+            shown,
+            theme::font(theme::SMALL_SIZE),
+            theme::MUTED,
+        );
+        response.on_hover_text(name);
+        second(ui);
+    });
+}
+
+fn progress(ui: &mut Ui, texts: &Texts, job: &Job, tab: &mut Option<Tab>) -> Option<Wish> {
     let title = match job.outcome {
         None => texts.working,
         Some(outcome) => outcome_text(texts, outcome),
@@ -487,26 +673,84 @@ fn progress(ui: &mut Ui, texts: &Texts, job: &Job) -> Option<Wish> {
     }
     ui.label(RichText::new(text).size(13.0).color(theme::MUTED));
     ui.add_space(4.0);
+    // Only the tasks with a translation have a report.
+    let tabs = [
+        (Tab::Problems, texts.problems, job.problems.len()),
+        (Tab::Scripts, texts.scripts, job.scripts.len()),
+        (Tab::Log, texts.log, job.lines.len()),
+    ];
+    let has_report = tabs[..2].iter().any(|(.., count)| *count > 0);
+    let mut shown = Tab::Log;
+    if has_report {
+        let sum = |count: fn(&Script) -> usize| job.scripts.iter().map(count).sum::<usize>();
+        let (translated, total) = (sum(|s| s.translated), sum(|s| s.total));
+        ui.label(format!(
+            "{}: {}",
+            texts.translated,
+            part_text(translated, total)
+        ));
+        let first = tabs.iter().find(|(.., count)| *count > 0);
+        shown = tab.or(first.map(|(tab, ..)| *tab)).unwrap_or(Tab::Log);
+        ui.horizontal(|ui| {
+            for (one, name, count) in tabs {
+                let look = if one == shown {
+                    Look::Chosen
+                } else {
+                    Look::Plain
+                };
+                if theme::button(ui, &format!("{name} ({count})"), look, true).clicked() {
+                    *tab = Some(one);
+                }
+            }
+        });
+        ui.add_space(4.0);
+    }
     let size = theme::SMALL_SIZE;
-    let height = (ui.ctx().content_rect().height() - 300.0).clamp(120.0, 340.0);
+    let height = (ui.ctx().content_rect().height() - if has_report { 370.0 } else { 300.0 })
+        .clamp(120.0, 340.0);
     egui::Frame::new()
         .fill(theme::BACKDROP)
         .corner_radius(6)
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             let row = ui.fonts_mut(|fonts| fonts.row_height(&egui::FontId::monospace(size)));
-            ScrollArea::both()
+            let area = ScrollArea::both()
+                .id_salt(tabs[shown as usize].1)
                 .auto_shrink([false, false])
                 .max_height(height)
-                .stick_to_bottom(true)
-                .show_rows(ui, row, job.lines.len(), |ui, rows| {
+                .stick_to_bottom(shown == Tab::Log);
+            let write = |ui: &mut Ui, text: &str, color| {
+                let text = RichText::new(text).monospace().size(size).color(color);
+                ui.add(egui::Label::new(text).selectable(true).extend());
+            };
+            let count = tabs[shown as usize].2;
+            area.show_rows(ui, row, count, |ui, rows| match shown {
+                Tab::Log => {
                     for line in &job.lines[rows] {
                         let is_error = line.starts_with("error") || line.starts_with(" ! ");
                         let color = if is_error { theme::ERROR } else { theme::TEXT };
-                        let line = RichText::new(line).monospace().size(size).color(color);
-                        ui.add(egui::Label::new(line).selectable(true).extend());
+                        write(ui, line, color);
                     }
-                });
+                }
+                Tab::Problems => {
+                    for problem in &job.problems[rows] {
+                        two_columns(ui, row, &problem.place, |ui| {
+                            write(ui, &problem.text, theme::ERROR);
+                        });
+                    }
+                }
+                Tab::Scripts => {
+                    for script in &job.scripts[rows] {
+                        let color = match script.translated {
+                            0 => theme::MUTED,
+                            _ => theme::TEXT,
+                        };
+                        two_columns(ui, row, &script.name, |ui| {
+                            write(ui, &part_text(script.translated, script.total), color);
+                        });
+                    }
+                }
+            });
         });
     ui.add_space(10.0);
     let mut wish = None;
@@ -607,9 +851,10 @@ mod tests {
             _ => unreachable!("every engine has both actions"),
         };
         let run = |form: &mut Form| {
-            let Some(Wish::Start(calls, output, _)) = form.start(texts, &game, &list) else {
+            let Some(Wish::Start(start)) = form.start(texts, &game, &list) else {
                 panic!("{:?}", form.error);
             };
+            let Start { calls, output, .. } = start;
             let mut job = Job::start(program.clone().into(), calls, output, || {});
             job.wait();
             let name = (form.operation.name)(texts);
@@ -643,7 +888,7 @@ mod tests {
             repack.choose(operation, &game);
             run(&mut repack);
             println!("{} {name}: edited {is_edited}", game.packs[pack].name);
-            if operation.writes.is_none() {
+            if operation.writes == Writes::Folder {
                 assert!(repack.output.is_dir());
                 continue;
             }
@@ -663,6 +908,226 @@ mod tests {
         }
         drop(list);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Exports the text of a game, translates a line and goes through the
+    /// other tasks with the paths that the window proposes. Skipped as
+    /// `go_round`.
+    fn translate(variable: &str) {
+        let program = std::env::var_os("VNTOOLS_GUI_PROGRAM");
+        let (Some(folder), Some(program)) = (std::env::var_os(variable), program) else {
+            return;
+        };
+        let texts = Language::English.texts();
+        let opened = Game::open(Path::new(&folder)).unwrap();
+        let game = GameInfo::new(folder.into(), &opened);
+        let root =
+            std::env::temp_dir().join(format!("vntools-text-{variable}-{}", std::process::id()));
+        let mut settings = Settings::default();
+        settings.output = Some(root.clone());
+        let list = List::default();
+        let Some(Dialog::Task(mut form)) = Dialog::prepare(Action::Text, &game, &list, &settings)
+        else {
+            unreachable!("every engine has text");
+        };
+        println!("{:?}", form.sources);
+        let run = |form: &mut Form| {
+            let Some(Wish::Start(start)) = form.start(texts, &game, &list) else {
+                panic!("{:?}", form.error);
+            };
+            let mut job = Job::start(program.clone().into(), start.calls, start.output, || {});
+            job.wait();
+            job
+        };
+        let name = |form: &Form| (form.operation.name)(texts);
+        let exported = run(&mut form);
+        assert_eq!(
+            exported.outcome,
+            Some(Outcome::Done),
+            "{:#?}",
+            exported.lines
+        );
+        let po_folder = form.output.clone();
+
+        const NEW: &str = "ＶＮＴｏｏｌｓ";
+        let mut files: Vec<_> = (std::fs::read_dir(&po_folder).unwrap())
+            .map(|item| item.unwrap().path())
+            .collect();
+        files.sort();
+        let line = files.iter().rev().any(|file| {
+            let text = std::fs::read_to_string(file).unwrap();
+            // A line of the story, after the header, with its codes.
+            let found = text
+                .match_indices("msgid \"")
+                .skip(1)
+                .find_map(|(at, start)| {
+                    let line = text[at + start.len()..].lines().next()?.strip_suffix('"')?;
+                    let is_story = line.chars().filter(|&c| c > '\u{7f}').count() > 6;
+                    let rest = at + start.len() + line.len() + 1;
+                    let empty = text[rest..].find("msgstr \"\"")? + rest + "msgstr \"".len();
+                    is_story.then_some((empty, line))
+                });
+            let is_names = file.ends_with("_names.po");
+            let Some((at, line)) = found.filter(|_| !is_names) else {
+                return false;
+            };
+            let text = format!("{}{NEW}{line}{}", &text[..at], &text[at..]);
+            std::fs::write(file, text).unwrap();
+            true
+        });
+        assert!(line, "no line to translate");
+
+        for operation in operations::of(game.engine, Action::Text) {
+            if operation.inputs.contains(&Input::TextFiles)
+                || std::ptr::eq(operation, form.operation)
+            {
+                continue;
+            }
+            form.choose(operation, &game);
+            let job = run(&mut form);
+            println!(
+                "{}: {} scripts, {} problems, {}",
+                name(&form),
+                job.scripts.len(),
+                job.problems.len(),
+                form.output.display()
+            );
+            assert_eq!(
+                job.outcome,
+                Some(Outcome::Done),
+                "{:#?} {:#?}",
+                job.problems,
+                job.lines
+            );
+            if operation.inputs.contains(&Input::Translation) {
+                assert_eq!(form.folder, po_folder);
+                let translated: usize = job.scripts.iter().map(|s| s.translated).sum();
+                assert!(translated > 0 && job.problems.is_empty());
+            }
+            if operation.writes != Writes::Nothing {
+                assert!(form.output.exists());
+            }
+        }
+        // The new file has the translation.
+        let all = operations::of(game.engine, Action::Text);
+        let apply = (all.iter()).find(|o| (o.name)(texts) == texts.text_apply);
+        let is_patch = game.engine == "KiriKiri 2";
+        if let Some(apply) = apply.filter(|_| !is_patch) {
+            form.choose(apply, &game);
+            let new = form.output.clone();
+            form.choose(all[0], &game);
+            form.source = new;
+            form.output = root.join("again");
+            if game.engine == "CatSystem2" {
+                // The game that it is read from is no longer beside the pack.
+                let mut command = std::process::Command::new(&program);
+                command.args([crate::job::AS_COMMAND, "cs2", "key"]);
+                let told = command.arg(&game.path).output().unwrap().stdout;
+                let told = String::from_utf8(told).unwrap();
+                let key = told.strip_prefix("passphrase: ").unwrap();
+                let key = key.split(" (").next().unwrap();
+                let settings = form.operation.settings;
+                let at = settings.iter().position(|s| s.flag == "--key").unwrap();
+                form.values[at] = key.to_owned();
+            }
+            let job = run(&mut form);
+            assert_eq!(job.outcome, Some(Outcome::Done), "{:#?}", job.lines);
+            let mut files = std::fs::read_dir(root.join("again")).unwrap();
+            assert!(files.any(|file| {
+                let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+                text.contains(NEW)
+            }));
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    macro_rules! translations {
+        ($($name:ident $variable:literal;)*) => {
+            $(#[test]
+            fn $name() {
+                translate($variable);
+            })*
+        };
+    }
+
+    translations! {
+        text_advhd "ADVHD_GAME_DIR";
+        text_bgi "BGI_GAME_DIR";
+        text_cs2 "CS2_GAME_DIR";
+        text_fs "FS_GAME_DIR";
+        text_fvp "FVP_GAME_DIR";
+        text_krkr "KRKR_GAME_DIR";
+        text_nexas "NEXAS_GAME_DIR";
+        text_siglus "SIGLUS_GAME_DIR";
+        text_yeti "YETI_GAME_DIR";
+    }
+
+    /// The folder of PO files is the same for every task with a text, and so
+    /// are the options that they share.
+    #[test]
+    fn text_tasks_share_their_paths() {
+        let pack = |name: &str, scripts: usize| crate::worker::PackInfo {
+            name: name.to_owned(),
+            path: Path::new("no-such-game").join(name),
+            members: (0..scripts)
+                .map(|n| crate::browse::Member {
+                    name: format!("{n}.bin"),
+                    size: 1,
+                    category: Category::Script,
+                })
+                .collect(),
+        };
+        let game = GameInfo {
+            path: "no-such-game".into(),
+            engine: "NeXAS",
+            packs: vec![
+                pack("Config.pac", 1),
+                pack("Script.pac", 2),
+                pack("Bgm.pac", 0),
+            ],
+            warnings: Vec::new(),
+        };
+        let mut settings = Settings::default();
+        settings.output = Some("out".into());
+        let prepare = |settings: &Settings| match Dialog::prepare(
+            Action::Text,
+            &game,
+            &List::default(),
+            settings,
+        ) {
+            Some(Dialog::Task(form)) => *form,
+            _ => unreachable!("it has text"),
+        };
+        let all = operations::of("NeXAS", Action::Text);
+        let [export, check, apply, import] = all[..4] else {
+            panic!("it has other tasks");
+        };
+        let mut form = prepare(&settings);
+        let usual = Path::new("out").join("no-such-game (text)").join("Script");
+        assert_eq!(form.sources.len(), 2);
+        assert_eq!(form.output, usual);
+        form.choose(check, &game);
+        assert_eq!(form.folder, usual);
+        form.folder = "mine".into();
+        let at = |o: &Operation, flag| o.settings.iter().position(|s| s.flag == flag).unwrap();
+        form.values[at(check, "--charmap")] = "map.txt".to_owned();
+        form.choose(apply, &game);
+        assert_eq!(form.folder, Path::new("mine"));
+        assert_eq!(form.values[at(apply, "--charmap")], "map.txt");
+        assert!(form.output.ends_with("no-such-game (new)/Script.pac"));
+        form.choose(import, &game);
+        assert_eq!(form.folder, Path::new(""));
+        assert_eq!(form.output, Path::new("mine"));
+        form.values[at(import, "--force")] = "x".to_owned();
+        form.choose(export, &game);
+        assert_eq!(form.values[at(export, "--force")], "");
+        // Also the next time, and not for the other pack.
+        settings.translations = form.translations;
+        let mut form = prepare(&settings);
+        assert_eq!(form.output, Path::new("mine"));
+        form.source = game.packs[0].path.clone();
+        form.propose(&game);
+        assert_eq!(form.output, usual.with_file_name("Config"));
     }
 
     macro_rules! rounds {

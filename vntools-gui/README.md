@@ -1,7 +1,8 @@
 # vntools-gui
 
 A window to browse the data of visual novels, whatever their engine, see
-their files before extracting them, and extract and repack them. It looks like
+their files before extracting them, extract and repack them, and translate
+their text. It looks like
 [VNRevival](https://github.com/Yamato6/VNRevival)'s interface.
 
 ```sh
@@ -31,9 +32,9 @@ better view.
 A click on a file only shows it: the selection stays, also when searching or
 going to another pack.
 
-## Extract and repack
+## Tasks
 
-The two buttons under the packs open a task, with the options that
+The buttons under the packs open a task, with the options that
 [`vntools`](../vntools-cli/) has for the engine (its name is shown over each
 one). A task goes on while the window is used for something else, and can be
 stopped.
@@ -48,9 +49,20 @@ stopped.
 - FVP's edited pictures take two steps: the PNG back to pictures of the game,
   and then the folder to a pack.
 
+- **Text** exports the text of the scripts as PO files, checks and applies a
+  translation, turns the text files of the Python VNTools into PO files, and
+  writes the scripts as listings (not KiriKiri's). The pack or file with the
+  text is found, and another one can be given.
+
+Checking or applying a translation ends with a report: the problems with their
+place, how much of each script is translated (FVP and KiriKiri are told as
+one), and the output of the command. A folder of PO files chosen for one of
+these tasks is proposed for the others until the program is closed. PO files
+that exist are only replaced if that is asked for.
+
 Files go to a `VNTools` folder of the user's, or wherever is chosen, which is
 remembered. Files kept as they are in the pack get a folder apart (`(raw)`), as
-do new packs (`(new)`). Nothing is ever written in the game's folder.
+do new packs (`(new)`), PO files (`(text)`) and listings (`(listing)`). Nothing is ever written in the game's folder.
 
 ## Keys
 
@@ -74,5 +86,5 @@ do new packs (`(new)`). Nothing is ever written in the game's folder.
   interface_tour` opens the window, goes through the games whose
   `*_GAME_DIR` variables are set and saves pictures of it.
 - With `VNTOOLS_GUI_PROGRAM=<the built program>` too, the tests extract some
-  files of every pack and make a pack of each game again. FVP's takes over a
-  minute.
+  files of every pack, make a pack of each game again, and translate a line of
+  its text. FVP's pack takes over a minute.
