@@ -97,11 +97,16 @@ impl ScenePck {
                 _ => Err(PckError::CutShort),
             }
         };
+        // Also without scenes, as the pack is written from here.
+        place(SCENE_DATA, 0, 0)?;
+        // Names do not share their text, so this much is all that fits.
+        let mut left = file.len();
         let names: Vec<String> = pairs(SCENE_NAME_INDEX)?
             .map(|(offset, length)| {
                 let bytes = offset.checked_mul(2).zip(length.checked_mul(2));
                 let (offset, size) = bytes.ok_or(PckError::CutShort)?;
                 let (start, size) = place(SCENE_NAMES, offset, size)?;
+                left = left.checked_sub(size).ok_or(PckError::NotPck)?;
                 let units: Vec<u16> = utf16_units(&file[start..start + size]).collect();
                 Ok(String::from_utf16_lossy(&units))
             })
@@ -370,6 +375,25 @@ mod tests {
         let data = u32_at(&file, 4 + 8 * SCENE_DATA).unwrap() as usize;
         odd[data] ^= 1;
         assert!(matches!(parse(&odd), Err(PckError::KeyNotFound)));
+    }
+
+    #[test]
+    fn names_and_empty_packs_are_checked() {
+        // No scenes, and data that would start after the end.
+        let mut file = pack(None, &[], b"");
+        assert!(ScenePck::parse(file.clone()).is_ok());
+        let at = 4 + 8 * SCENE_DATA;
+        file[at..at + 4].fill(0xFF);
+        assert!(matches!(ScenePck::parse(file), Err(PckError::CutShort)));
+
+        // Every name is all the names, which is more than the pack holds.
+        let scenes = vec![("a long name", Vec::new()); 200];
+        let mut file = pack(None, &scenes, b"");
+        for entry in file[HEADER_SIZE..][..200 * 8].chunks_exact_mut(8) {
+            entry[..4].fill(0);
+            entry[4..].copy_from_slice(&2200u32.to_le_bytes());
+        }
+        assert!(matches!(ScenePck::parse(file), Err(PckError::NotPck)));
     }
 
     #[test]

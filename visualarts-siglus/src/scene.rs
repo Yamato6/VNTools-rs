@@ -29,6 +29,10 @@ const STRING_KEY: usize = 28807;
 const MAX_DEPTH: usize = 16;
 const MAX_ARGUMENTS: usize = 1024;
 
+/// UTF-16 units in all the strings, far more than any scene has; damaged
+/// ones that share a long string stop here.
+const MAX_STRINGS: usize = 1 << 26;
+
 /// The type of a value.
 pub const INTEGER: i32 = 10;
 pub const STRING: i32 = 20;
@@ -44,8 +48,10 @@ pub enum SceneError {
     NotScene,
     #[error("the scene is cut short")]
     CutShort,
-    #[error("the strings of the scene are over its other tables")]
+    #[error("the tables of the scene are over one another")]
     Overlap,
+    #[error("the strings of the scene are too long")]
+    TooLarge,
     #[error("unknown instruction {operation:#04x} at {offset:#x}")]
     UnknownOperation { operation: u8, offset: usize },
     #[error("the instruction at {0:#x} is cut short")]
@@ -182,7 +188,23 @@ impl Scene {
             std::array::from_fn(|i| (field(2 * i), field(2 * i + 1)));
 
         let index = table(data, tables[STRING_INDEX], 8)?;
+        let code = table(data, tables[CODE], 1)?;
+        let flags = table(data, tables[READ_FLAGS], 4)?;
+        // Both tables of the strings are written over, so nothing that is
+        // read may be there.
+        let is_apart = |table: &Range<usize>, others: &[&Range<usize>]| {
+            let over = |other: &&Range<usize>| table.start < other.end && other.start < table.end;
+            table.is_empty() || !others.iter().any(over)
+        };
+        let header = 0..HEADER_SIZE;
+        if !is_apart(&index, &[&header, &code, &flags]) {
+            return Err(SceneError::Overlap);
+        }
         let start = tables[STRINGS].0;
+        let lengths = values(&data[index.clone()]).skip(1).step_by(2);
+        if lengths.map(|n| n as u32 as usize).sum::<usize>() > MAX_STRINGS {
+            return Err(SceneError::TooLarge);
+        }
         let mut end = start;
         let mut strings = Vec::new();
         for (number, entry) in data[index.clone()].chunks_exact(8).enumerate() {
@@ -195,15 +217,8 @@ impl Scene {
             strings.push(utf16_units(&data[place]).map(|unit| unit ^ key).collect());
         }
 
-        let code = table(data, tables[CODE], 1)?;
-        let flags = table(data, tables[READ_FLAGS], 4)?;
         let pool = start..end;
-        let over = |table: &Range<usize>| table.start < pool.end && pool.start < table.end;
-        if !pool.is_empty()
-            && [0..HEADER_SIZE, index, code.clone(), flags.clone()]
-                .iter()
-                .any(over)
-        {
+        if !is_apart(&pool, &[&header, &index, &code, &flags]) {
             return Err(SceneError::Overlap);
         }
         let flags: Vec<i32> = values(&data[flags]).collect();
@@ -722,5 +737,15 @@ mod tests {
         assert_eq!(with(CODE, u32::MAX), SceneError::CutShort);
         assert_eq!(with(STRINGS, u32::MAX), SceneError::CutShort);
         assert_eq!(with(STRINGS, 0x80), SceneError::Overlap);
+        // The numbers of the strings over the header and over the bytecode.
+        assert_eq!(with(STRING_INDEX, 0x40), SceneError::Overlap);
+        assert_eq!(with(STRING_INDEX, 0x84), SceneError::Overlap);
+        // Every string is all of them.
+        let mut file = build(&[], &["a long string"; 9000], &[], b"");
+        for entry in file[HEADER_SIZE..][..9000 * 8].chunks_exact_mut(8) {
+            entry[..4].fill(0);
+            entry[4..].copy_from_slice(&(9000u32 * 13).to_le_bytes());
+        }
+        assert_eq!(Scene::parse(&file), Err(SceneError::TooLarge));
     }
 }

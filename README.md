@@ -3,7 +3,7 @@
 Rust tools for extracting, inspecting and repacking the assets of old
 Japanese visual novels. This is the Rust successor of
 [VNTools](https://github.com/Yamato6/VNTools) (Python): new engines start
-here, and the existing VNTools engines will be ported over time.
+here, and those of VNTools have been ported.
 
 The format crates are also the data layer of
 [VNRevival](https://github.com/Yamato6/VNRevival), a modern runtime that
@@ -29,6 +29,7 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | [`ares-cs2`](ares-cs2/) | Ares CatSystem2 engine | グリザイアの果実 (Frontwing, 2024 Full HD edition) | `.int` packs, encrypted or not (read and write; repack edited members, whole or as a patch pack; ported from VNTools' CatSystem2 Tools), HG-3 pictures (to PNG and back), `.cst` scripts (read, listing, rebuild), text as PO (export, check, apply, character map, `.txt` import); movies through `mpeg1` |
 | [`buriko-bgi`](buriko-bgi/) | BGI / Ethornell | 大図書館の羊飼い (August, 2013) | `.arc` packs with DSC compression (read and write; repack edited members; ported from VNTools' BGI Tools), CompressedBG and raw pictures (to PNG and back), `bw` sound (to Ogg and back), scripts (read, listing), text as PO (export, check, apply to the pack or as loose scripts, character map, `.txt` import); movies through `mpeg1` |
 | [`kirikiri`](kirikiri/) | KiriKiri 2 (KAGEX) | ノーブル☆ワークス (Yuzusoft, 2010) | `.xp3` packs (read and write; edited files as a patch pack; ported from VNTools' KiriKiri Tools), TLG pictures (to PNG and back), layered sprites (composed to PNG), PSB data (to JSON), scene databases (SQLite, read and write), text as PO (export, check, apply as a patch pack, `.txt` import) |
+| [`visualarts-siglus`](visualarts-siglus/) | SiglusEngine | 星織ユメミライ Perfect Edition (tone work's, 2017) | `Scene.pck` (read and write; the game's key is found from it; ported from VNTools' Siglus Tools), scenes (read, listing), `.g00` pictures (to PNG and back, faces composed), `.nwa` sound (to WAV), `.ovk` voices and `.omv` movies (to Ogg), `Gameexe.dat` (to text and back), `.dbs` tables (to CSV), text as PO (export, check, apply, character map, `.txt` import) |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
 | [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), [Summer Radish Vacation!!](https://yamato6.github.io/VNRevival-web/games/summer-radish/)'s (`summer_op.mpg`), CROSS†CHANNEL's (WillPlus edition), グリザイアの果実's, 大図書館の羊飼い's | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
 | [`criware`](criware/) | any (CRIWARE) | CROSS†CHANNEL -Final Complete- | `.cpk` packs (TOC and ITOC; write ITOC packs), `@UTF` tables (read and write), CRILAYLA, HCA detection |
@@ -108,6 +109,10 @@ vntools krkr extract "<game>" --output extracted
 vntools krkr patch   extracted --output patch4.xp3
 vntools krkr text export "<game>" --output po --lang es
 vntools krkr text apply  "<game>" po --output patch4.xp3
+vntools siglus extract "<game>" --output extracted
+vntools siglus pack    extracted "<game>" --output edited
+vntools siglus text export "<game>" --output po --lang es
+vntools siglus text apply  "<game>" po --output edited/Scene.pck
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 vntools mpeg info    "<game>/TITLE.DAT"
@@ -115,7 +120,7 @@ vntools mpeg frames  "<game>/TITLE.DAT" --output frames --every 30
 vntools mpeg audio   "<game>/TITLE.DAT" --output title.wav
 ```
 
-Each engine (`adv2`, `adv3`, `advhd`, `bgi`, `cs2`, `fs`, `fvp`, `krkr`, `lpp`, `mainsystem` or `ms`, `nexas`, `tcd3`, `yeti`, and `avi` and `mpeg` for movies) is a subcommand;
+Each engine (`adv2`, `adv3`, `advhd`, `bgi`, `cs2`, `fs`, `fvp`, `krkr`, `lpp`, `mainsystem` or `ms`, `nexas`, `siglus`, `tcd3`, `yeti`, and `avi` and `mpeg` for movies) is a subcommand;
 `vntools <engine> --help` lists what it can do.
 
 ## Using a crate from another project

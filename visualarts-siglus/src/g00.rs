@@ -411,8 +411,12 @@ impl G00 {
         let region = &self.regions()[index];
         let (width, height) = (self.width as usize, self.height as usize);
         let row_size = picture.width as usize * 4;
-        for (row, y) in picture.pixels.chunks_exact(row_size).zip(region.y1..) {
-            for (pixel, x) in row.chunks_exact(4).zip(region.x1..) {
+        for (row, y) in picture
+            .pixels
+            .chunks_exact(row_size)
+            .zip(i64::from(region.y1)..)
+        {
+            for (pixel, x) in row.chunks_exact(4).zip(i64::from(region.x1)..) {
                 let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
                     continue;
                 };
@@ -813,6 +817,15 @@ mod tests {
         assert_eq!(g00.replace_region(0, &picture(2, 1, &[RED, GREEN])), Ok(1));
         assert_eq!(g00.region(0).unwrap(), picture(2, 1, &[NONE, GREEN]));
         assert_eq!(G00::parse(&g00.to_bytes().unwrap()).unwrap(), g00);
+    }
+
+    #[test]
+    fn regions_far_outside_are_not_drawn() {
+        let max = i32::MAX;
+        let file = regions(1, 1, &[([max, max, max, max], Some((0, &[RED])))]);
+        let g00 = G00::parse(&file).unwrap();
+        assert!(!g00.is_whole());
+        assert_eq!(g00.whole().unwrap(), picture(1, 1, &[NONE]));
     }
 
     #[test]
