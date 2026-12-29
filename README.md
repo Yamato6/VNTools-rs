@@ -10,6 +10,7 @@
 
 <p align="center">
   <b>See, extract, repack and translate the data of Japanese visual novels.</b><br>
+  <a href="https://github.com/Yamato6/VNTools-rs/releases/latest">Download</a> ·
   <a href="docs/MANUAL.md">User manual</a> ·
   <a href="#supported-engines">Supported engines</a> ·
   <a href="#get-started">Get started</a> ·
@@ -93,8 +94,12 @@ were tried. Each engine's page tells what is read, format by format.
 
 ## Get started
 
-There are no packages to download yet. With [Rust](https://rustup.rs/)
-1.95 or newer:
+Download the package for Windows, macOS or Linux from the
+[latest release](https://github.com/Yamato6/VNTools-rs/releases/latest): it has
+the window and the `vntools` command, and nothing has to be installed. The
+manual tells [how to open each one](docs/MANUAL.md#installing).
+
+Or build them with [Rust](https://rustup.rs/) 1.95 or newer:
 
 ```sh
 git clone https://github.com/Yamato6/VNTools-rs
@@ -177,5 +182,6 @@ let script = pack.read(&entry)?; // decompressed bytes
 
 ## License
 
-[MIT](LICENSE). Game names, pictures and trademarks belong to their owners.
+[MIT](LICENSE). The packages include Noto Sans JP, under the SIL Open Font
+License. Game names, pictures and trademarks belong to their owners.
 This project is not affiliated with them.

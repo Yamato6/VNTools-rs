@@ -72,6 +72,7 @@ next number and a line in the list of their subject.
 * [D51](#d51-loose-files-are-only-looked-at) Loose files are only looked at
 * [D52](#d52-layered-pictures-are-seen-as-they-are-extracted) Layered pictures are seen as they are extracted
 * [D53](#d53-the-window-plays-sound-with-rodio-and-decodes-it-apart) The window plays sound with rodio, and decodes it apart
+* [D56](#d56-the-packages-have-both-programs-and-nothing-is-installed) The packages have both programs, and nothing is installed
 
 ## All of them
 
@@ -543,3 +544,12 @@ what is of its engine, always in the same order, and its `FORMATS.md` begins
 with a card, a map of the formats and the list of its sections. What applies to
 several engines is written once and linked. The pages have to read well without
 raw HTML, which the website leaves out.
+
+### D56. The packages have both programs, and nothing is installed
+
+As in VNRevival: a `.zip` for Windows, a `.dmg` for both kinds of Mac, and an
+`.AppImage` and a `.tar.gz` for Linux, with Noto Sans JP, the license and the
+manual with its pictures. The window is `vntools-gui.exe`, not `VNTools.exe`,
+which in Windows is the same name as the `vntools.exe` of the command line. The
+`.AppImage` starts one program, so it has only the window. A tag makes a draft
+release, which is published by hand.

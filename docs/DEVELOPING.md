@@ -9,6 +9,7 @@ How the repository is put together, and how to build, test and extend it.
 * [Adding an engine](#adding-an-engine)
 * [Working with VNRevival](#working-with-vnrevival)
 * [Pictures and icon](#pictures-and-icon)
+* [Release packages](#release-packages)
 
 ## Layout
 
@@ -25,6 +26,7 @@ tools/
   vntools-cli/       the `vntools` command, one subcommand per engine
   vntools-gui/       the window
   vntools-po/        PO files, character maps, text files of the Python VNTools
+packaging/           what makes the packages of each system
 docs/                this guide, the manual, the roadmap and the decisions
 re/                  scripts for Ghidra and other reverse-engineering helpers
 ```
@@ -176,3 +178,23 @@ of this repository.
 VNTOOLS_SHOT_DIR=shots CS2_GAME_DIR="<game>" \
   cargo test --release -p vntools-gui --bins -- --ignored interface_tour
 ```
+
+## Release packages
+
+Pushing a tag `vX.Y.Z` that matches the version in `Cargo.toml` runs
+[`release.yml`](../.github/workflows/release.yml): it builds the window and the
+command on each system, packs them with
+[`packaging/package.sh`](../packaging/package.sh) and creates a **draft**
+release, to be checked and published by hand. Run by hand (*Actions → Release →
+Run workflow*), or in a pull request that changes the packaging, it only builds
+the packages, as artifacts of the run.
+
+To make the package of your own system, in Git Bash on Windows:
+
+```sh
+cargo build --release -p vntools-gui -p vntools-cli
+packaging/package.sh windows target/release      # or linux, or macos
+```
+
+The packages are in `dist/`. The script downloads Noto Sans JP once, at a fixed
+commit, and checks it.

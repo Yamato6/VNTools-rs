@@ -91,3 +91,6 @@
 *.OMV
 *.dbs
 *.DBS
+
+# Release packages (packaging/package.sh)
+/dist/

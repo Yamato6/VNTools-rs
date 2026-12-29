@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=VNTools
+Comment=See, extract and translate the files of old visual novels
+Exec=vntools-gui %f
+Icon=vntools
+Terminal=false
+Categories=Utility;Archiving;

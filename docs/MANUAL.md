@@ -24,8 +24,37 @@ formats, puts edited files back and helps to translate the text.
 
 ## Installing
 
-There are no packages to download yet: the programs are built from the
-source, with [Rust](https://rustup.rs/) 1.95 or newer.
+Download the package for your system from the
+[latest release](https://github.com/Yamato6/VNTools-rs/releases/latest). There
+is nothing to install.
+
+| System | Package | How to open it |
+|---|---|---|
+| Windows | `…-windows-x64.zip` | Extract it and open `vntools-gui.exe`. |
+| macOS 11 or newer, Intel and Apple Silicon | `…-macos.dmg` | Open it and drag **VNTools** to *Applications*. |
+| Linux, only the window | `…-linux-x64.AppImage` | Make it executable (`chmod +x VNTools-*.AppImage`) and open it. |
+| Linux, both programs | `…-linux-x64.tar.gz` | Extract it and open `vntools-gui`. |
+
+Keep the `fonts` folder beside the programs: it has the letters for the
+Japanese names.
+
+The packages are not signed, so the system may warn the first time:
+
+* **Windows**: if SmartScreen stops it, click *More info* and *Run anyway*.
+* **macOS**: open it, then go to *System Settings → Privacy & Security* and
+  click *Open Anyway*. For the `vntools` command, run
+  `xattr -d com.apple.quarantine vntools` in its folder.
+
+There are two programs:
+
+| Program | What it is |
+|---|---|
+| `vntools-gui` | the window (**VNTools** on macOS) |
+| `vntools` | the command line, for a terminal. Put it in a folder of your `PATH` to use it from anywhere |
+
+### Building them yourself
+
+With [Rust](https://rustup.rs/) 1.95 or newer:
 
 ```sh
 git clone https://github.com/Yamato6/VNTools-rs
@@ -33,16 +62,10 @@ cd VNTools-rs
 cargo build --release
 ```
 
-Both programs are then in `target/release`:
-
-| Program | What it is |
-|---|---|
-| `vntools-gui` | the window |
-| `vntools` | the command line; `cargo install --path tools/vntools-cli` makes it available everywhere |
-
-On Linux, install ALSA's files first (`libasound2-dev` in Debian and
-Ubuntu). Japanese names need a Japanese font: one of the system's, or Noto
-Sans JP in a `fonts` folder beside the program.
+Both programs are then in `target/release`. On Linux, install ALSA's files
+first (`libasound2-dev` in Debian and Ubuntu). Japanese names need a Japanese
+font: one of the system's, or Noto Sans JP in a `fonts` folder beside the
+program.
 
 ## The window or the command line
 
@@ -499,7 +522,7 @@ Windows).
 |---|---|
 | The game's folder does not open | Choose the folder that has the packs, not the one above it. Check that its engine is in the [table](#engine-by-engine). |
 | Some packs could not be read | They may be of another engine, or encrypted in a way that is not known. The rest can be used. |
-| Japanese names are shown as squares | Put `NotoSansJP-Regular.ttf` in a `fonts` folder beside the program. |
+| Japanese names are shown as squares | Keep the `fonts` folder of the package beside the program, or put `NotoSansJP-Regular.ttf` in one. |
 | CatSystem2: the names are wrong | The passphrase was not found, as the pack is not beside the game. Give it with `--key`. |
 | An extraction stopped halfway | Repeat it with `--resume`. |
 | Repack does not see my changes | Edit the files where they were extracted, without changing their names, and keep `_files.json` or `_images.json`. |

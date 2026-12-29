@@ -1,0 +1,167 @@
+name: Release
+
+# Pushing a tag vX.Y.Z (matching the version in Cargo.toml) builds the
+# packages for Windows, Linux and macOS and creates a draft GitHub
+# release with them. Running the workflow by hand, or a pull request that
+# changes how they are made, only builds the packages, as artifacts of the
+# run.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag against Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match version $version in Cargo.toml" >&2
+            exit 1
+          fi
+
+  package:
+    name: package (${{ matrix.system }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: windows
+            os: windows-latest
+          # The oldest supported runner, so that the programs run on
+          # distributions with an older glibc.
+          - system: linux
+            os: ubuntu-22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+
+      - name: Install what the window plays sound through (Linux)
+        if: matrix.system == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+
+      - name: Build (Windows)
+        if: matrix.system == 'windows'
+        # The C runtime linked in, so that no Visual C++ redistributable
+        # is needed.
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo build --release --locked -p vntools-gui -p vntools-cli --target x86_64-pc-windows-msvc
+          bash packaging/package.sh windows target/x86_64-pc-windows-msvc/release
+
+      - name: Build (Linux)
+        if: matrix.system == 'linux'
+        run: |
+          cargo build --release --locked -p vntools-gui -p vntools-cli
+          bash packaging/package.sh linux target/release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vntools-${{ matrix.system }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The two macOS builds take longest, so each gets its own runner and a
+  # short job joins them into programs for both processors.
+  macos-programs:
+    name: build (${{ matrix.target }})
+    needs: version
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: cargo build --release --locked -p vntools-gui -p vntools-cli --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-programs-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/vntools-gui
+            target/${{ matrix.target }}/release/vntools
+          if-no-files-found: error
+
+  package-macos:
+    name: package (macos)
+    needs: macos-programs
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: macos-programs-*
+          path: target/macos
+      # Artifacts lose the executable bit; package.sh sets it again.
+      - name: Package (Intel and Apple Silicon)
+        run: |
+          mkdir -p target/universal
+          for program in vntools-gui vntools; do
+            lipo -create -output "target/universal/$program" \
+              "target/macos/macos-programs-aarch64-apple-darwin/$program" \
+              "target/macos/macos-programs-x86_64-apple-darwin/$program"
+          done
+          bash packaging/package.sh macos target/universal
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vntools-macos
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: draft release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [package, package-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # Only the packages: the macOS programs are artifacts too.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: vntools-*
+          path: dist
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --title "VNTools ${GITHUB_REF_NAME#v}" \
+            --generate-notes
