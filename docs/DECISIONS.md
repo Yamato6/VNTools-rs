@@ -295,3 +295,16 @@ week, are exported with a comment that says so, since translating only some of
 them changes what the scene does. There are no checks of length or codes: the
 strings have any length, and what the engine does with a wrong code is not
 known.
+
+**D47. The window is `vntools-gui`, drawn with egui.** VNRevival's own
+interface was not reused: it lives in `vnr-core`, which depends on this
+repository, and it is made for menus, not for lists of 100 000 files. The
+window copies its colours, seal, panels and font instead. egui is plain Rust.
+It asks for a newer Rust than the workspace's, so only this crate has a higher
+`rust-version`.
+
+**D48. The window reads through the crates and works through the command
+line.** Lists and previews use the format crates directly, in a thread of
+their own. Extracting, repacking and translating will run the commands of
+`vntools`, so that each engine has the same options and gives the same files
+in both, and nothing is written twice.

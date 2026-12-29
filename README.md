@@ -35,6 +35,15 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | [`criware`](criware/) | any (CRIWARE) | CROSS†CHANNEL -Final Complete- | `.cpk` packs (TOC and ITOC; write ITOC packs), `@UTF` tables (read and write), CRILAYLA, HCA detection |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write; character maps and the Python VNTools' text files |
 
+## Window
+
+[`vntools-gui`](vntools-gui/) browses the packs of the engines ported from
+VNTools, and shows their pictures and scripts before anything is extracted:
+
+```sh
+cargo run --release -p vntools-gui
+```
+
 ## Command line
 
 ```sh

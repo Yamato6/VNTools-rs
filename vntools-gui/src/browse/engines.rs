@@ -1,0 +1,732 @@
+//! The packs of each engine.
+
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+
+use super::view::decode_picture;
+use super::{Category, Engine, Frame, Member, Pack, View, extension, files_with, find_in};
+
+pub const ALL: &[Engine] = &[
+    Engine {
+        name: "AdvHD",
+        extension: "arc",
+        open: |path| {
+            let arc = willplus_advhd::arc::Arc::open(path).map_err(text)?;
+            Ok(Box::new(Advhd(arc)))
+        },
+        find: |folder| files_with(folder, "arc"),
+    },
+    Engine {
+        name: "BGI / Ethornell",
+        extension: "arc",
+        open: |path| {
+            let arc = buriko_bgi::Arc::open(path).map_err(text)?;
+            Ok(Box::new(Bgi(arc)))
+        },
+        find: |folder| files_with(folder, "arc"),
+    },
+    Engine {
+        name: "CatSystem2",
+        extension: "int",
+        open: open_cs2,
+        find: |folder| files_with(folder, "int"),
+    },
+    Engine {
+        name: "FS",
+        extension: "pd",
+        open: |path| {
+            let pack = flyingshine_fs::pack::Pack::open(path).map_err(text)?;
+            Ok(Box::new(Fs(pack)))
+        },
+        find: |folder| files_with(folder, "pd"),
+    },
+    Engine {
+        name: "FVP",
+        extension: "bin",
+        open: |path| {
+            let pack = favorite_fvp::pack::Pack::open(path).map_err(text)?;
+            Ok(Box::new(Fvp(pack)))
+        },
+        find: |folder| files_with(folder, "bin"),
+    },
+    Engine {
+        name: "KiriKiri 2",
+        extension: "xp3",
+        open: |path| {
+            let pack = kirikiri::Xp3::open(path).map_err(text)?;
+            Ok(Box::new(Krkr::new(pack)))
+        },
+        find: find_krkr,
+    },
+    Engine {
+        name: "NeXAS",
+        extension: "pac",
+        open: |path| {
+            let pack = giga_nexas::pac::Pac::open(path).map_err(text)?;
+            Ok(Box::new(Nexas(pack)))
+        },
+        find: |folder| files_with(folder, "pac"),
+    },
+    Engine {
+        name: "SiglusEngine",
+        extension: "pck",
+        open: open_siglus,
+        find: find_siglus,
+    },
+    Engine {
+        name: "Yeti / Regista",
+        extension: "cpk",
+        open: |path| {
+            let pack = criware::cpk::Cpk::open(path).map_err(text)?;
+            Ok(Box::new(Yeti(pack)))
+        },
+        find: |folder| {
+            let mut packs = files_with(folder, "cpk");
+            if let Some(data) = find_in(folder, "data") {
+                packs.extend(files_with(&data, "cpk"));
+            }
+            packs
+        },
+    },
+];
+
+type Reader = BufReader<File>;
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// A label for each frame of several, or none for a single one.
+fn number(index: usize, count: usize) -> String {
+    if count > 1 {
+        format!("{index:03}")
+    } else {
+        String::new()
+    }
+}
+
+/// The member with this index, copied so that its pack can be read.
+fn at<T: Clone>(entries: &[T], index: usize) -> Result<T, String> {
+    entries
+        .get(index)
+        .cloned()
+        .ok_or_else(|| "no such member".to_owned())
+}
+
+struct Advhd(willplus_advhd::arc::Arc<Reader>);
+
+impl Advhd {
+    /// The opacity of each frame of a picture, from the mask of its name.
+    fn masks(&mut self, name: &str) -> Option<Vec<(u32, u32, Vec<u8>)>> {
+        let mask = (self.0.entries().iter())
+            .find(|e| e.name == name && e.ext.eq_ignore_ascii_case("msk"))?
+            .clone();
+        let wipf = willplus_advhd::wipf::Wipf::read(&self.0.read(&mask).ok()?).ok()?;
+        let masks: Vec<_> = (wipf.frames.iter())
+            .map(|frame| (frame.width, frame.height, frame.alpha()))
+            .collect();
+        // One that would hide the whole picture is not its opacity.
+        let is_seen = masks.iter().any(|(_, _, a)| a.iter().any(|&a| a != 0));
+        is_seen.then_some(masks)
+    }
+}
+
+impl Pack for Advhd {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        let members = self.0.entries().iter().map(|entry| Member {
+            name: entry.file_name(),
+            size: entry.size,
+            category: match entry.ext.to_ascii_lowercase().as_str() {
+                "wip" | "msk" | "mos" => Category::Picture,
+                "wsc" => Category::Script,
+                ext => Category::of_name(&format!(".{ext}")),
+            },
+        });
+        Ok(members.collect())
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let entry = at(self.0.entries(), index)?;
+        self.0.read(&entry).map_err(text)
+    }
+
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        use willplus_advhd::wipf::{Pixels, Wipf, is_wipf};
+        let data = self.read(index)?;
+        let entry = at(self.0.entries(), index)?;
+        let kind = entry.ext.to_ascii_lowercase();
+        if kind == "wsc" {
+            let script = willplus_advhd::wsc::Script::from_encrypted(&data).map_err(text)?;
+            return Ok(View::text(script.listing(|text| text)));
+        }
+        let mut frames = if is_wipf(&data) {
+            let wipf = Wipf::read(&data).map_err(text)?;
+            let count = wipf.frames.len();
+            let frames = wipf.frames.iter().enumerate().map(|(i, frame)| {
+                let (channels, pixels) = match frame.pixels() {
+                    Pixels::Grey(pixels) => (1, pixels),
+                    Pixels::Rgb(pixels) => (3, pixels),
+                };
+                let (width, height) = (frame.width, frame.height);
+                Frame::new(number(i, count), width, height, channels, pixels)
+            });
+            frames.collect()
+        } else if kind == "png" {
+            vec![decode_picture(&data)?]
+        } else {
+            return View::of_file(name, data);
+        };
+        let mut notes = Vec::new();
+        if matches!(kind.as_str(), "wip" | "png")
+            && let Some(masks) = self.masks(&entry.name)
+        {
+            let fits = masks.len() == frames.len()
+                && (masks.iter().zip(&frames)).all(|(m, f)| (m.0, m.1) == (f.width, f.height));
+            if fits {
+                for (frame, (_, _, alpha)) in frames.iter_mut().zip(&masks) {
+                    frame.set_alpha(alpha);
+                }
+                notes.push(format!("with the opacity of {}.msk", entry.name));
+            }
+        }
+        Ok(View {
+            frames,
+            notes,
+            text: None,
+        })
+    }
+}
+
+struct Bgi(buriko_bgi::Arc<Reader>);
+
+impl Pack for Bgi {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        use buriko_bgi::Kind;
+        let entries = self.0.entries().to_vec();
+        let members = entries.into_iter().map(|entry| {
+            let stored = self.0.read_head(&entry, buriko_bgi::HEAD_SIZE);
+            let stored = stored.map_err(|e| format!("{}: {e}", entry.name))?;
+            // A damaged member does not hide the others.
+            let kind = buriko_bgi::unpack_head(&stored, 32)
+                .map_or(Kind::Other, |head| Kind::detect(&head));
+            Ok(Member {
+                name: entry.name,
+                size: entry.size.into(),
+                category: match kind {
+                    Kind::CompressedBg | Kind::Picture | Kind::Png | Kind::Bmp => Category::Picture,
+                    Kind::Sound | Kind::Ogg => Category::Sound,
+                    Kind::Mpeg | Kind::Mp4 | Kind::Animation => Category::Movie,
+                    Kind::Script => Category::Script,
+                    Kind::Program | Kind::OpenType | Kind::TrueType | Kind::Other => {
+                        Category::Other
+                    }
+                },
+            })
+        });
+        members.collect()
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let entry = at(self.0.entries(), index)?;
+        let stored = self.0.read_stored(&entry).map_err(text)?;
+        Ok(buriko_bgi::unpack(&stored).map_err(text)?.into_owned())
+    }
+
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        use buriko_bgi::{Kind, Picture, Script};
+        let data = self.read(index)?;
+        match Kind::detect(data.get(..32).unwrap_or(&data)) {
+            Kind::CompressedBg | Kind::Picture => {
+                let p = Picture::decode(&data).map_err(text)?;
+                let frame = Frame::new(String::new(), p.width, p.height, p.channels, p.pixels);
+                Ok(View::pictures(vec![frame]))
+            }
+            Kind::Script => Ok(View::text(Script::parse(&data).map_err(text)?.listing())),
+            _ => View::of_file(name, data),
+        }
+    }
+}
+
+struct Cs2(ares_cs2::int::Int<Reader>);
+
+/// Looks for the passphrase beside the pack if it is encrypted.
+fn open_cs2(path: &Path) -> Result<Box<dyn Pack>, String> {
+    use ares_cs2::int::{Int, IntError};
+    let pack = match Int::open(path, None) {
+        Err(IntError::KeyRequired) => {
+            let folder = path.parent().unwrap_or(Path::new("."));
+            let found = ares_cs2::key::find_passphrase(folder).map_err(text)?;
+            let found = found.ok_or("encrypted, and the game's program is not beside it")?;
+            let key = ares_cs2::key::key_from_passphrase(&found.text);
+            Int::open(path, key).map_err(text)?
+        }
+        other => other.map_err(text)?,
+    };
+    Ok(Box::new(Cs2(pack)))
+}
+
+impl Pack for Cs2 {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        let members = self.0.entries().iter().map(|entry| Member {
+            name: entry.name.clone(),
+            size: entry.size.into(),
+            category: match entry.extension().as_str() {
+                "hg3" => Category::Picture,
+                "cst" => Category::Script,
+                _ => Category::of_name(&entry.name),
+            },
+        });
+        Ok(members.collect())
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let entry = at(self.0.entries(), index)?;
+        self.0.read(&entry).map_err(text)
+    }
+
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        let data = self.read(index)?;
+        match extension(name).as_str() {
+            "hg3" => {
+                let hg3 = ares_cs2::hg3::Hg3::parse(&data).map_err(text)?;
+                let count = hg3.frames.len();
+                let frames = hg3.frames.iter().enumerate().map(|(i, frame)| {
+                    let info = frame.info().map_err(text)?;
+                    let pixels = frame.decode().map_err(text)?;
+                    let label = number(i, count);
+                    Ok(Frame::new(label, info.width, info.height, 4, pixels))
+                });
+                Ok(View::pictures(frames.collect::<Result<_, String>>()?))
+            }
+            "cst" => {
+                let script = ares_cs2::cst::Cst::parse(&data).map_err(text)?;
+                Ok(View::text(script.listing()))
+            }
+            _ => View::of_file(name, data),
+        }
+    }
+}
+
+struct Fs(flyingshine_fs::pack::Pack<Reader>);
+
+impl Pack for Fs {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        let members = self.0.entries().iter().map(|entry| Member {
+            name: entry.name.clone(),
+            size: entry.size,
+            category: match extension(&entry.name).as_str() {
+                "dsf" => Category::Script,
+                _ => Category::of_name(&entry.name),
+            },
+        });
+        Ok(members.collect())
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let entry = at(self.0.entries(), index)?;
+        self.0.read(&entry).map_err(text)
+    }
+}
+
+struct Fvp(favorite_fvp::pack::Pack<Reader>);
+
+impl Pack for Fvp {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        use favorite_fvp::pack::Kind;
+        let entries = self.0.entries().to_vec();
+        let members = entries.into_iter().map(|entry| {
+            let head = self.0.read_prefix(&entry, 4).map_err(text)?;
+            Ok(Member {
+                name: entry.name,
+                size: entry.size,
+                category: match Kind::detect(&head) {
+                    Some(Kind::Nvsg | Kind::Png | Kind::Jpeg) => Category::Picture,
+                    Some(Kind::Ogg | Kind::Wav) => Category::Sound,
+                    None => Category::Other,
+                },
+            })
+        });
+        members.collect()
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let entry = at(self.0.entries(), index)?;
+        self.0.read(&entry).map_err(text)
+    }
+
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        use favorite_fvp::nvsg;
+        let data = self.read(index)?;
+        if !nvsg::is_nvsg(&data) {
+            return View::of_file(name, data);
+        }
+        let (picture, damage) = nvsg::decode_lenient(&data).map_err(text)?;
+        let header = &picture.header;
+        let (width, height) = (u32::from(header.width), u32::from(header.height));
+        let channels = header.format.channels();
+        let count = header.frames() as usize;
+        let size = width as usize * height as usize * channels;
+        if size == 0 {
+            return Err("an empty picture".to_owned());
+        }
+        let pixels = picture.to_png_pixels();
+        let frames = pixels.chunks_exact(size).enumerate().map(|(i, pixels)| {
+            Frame::new(number(i, count), width, height, channels, pixels.to_vec())
+        });
+        Ok(View {
+            frames: frames.collect(),
+            notes: damage.iter().map(ToString::to_string).collect(),
+            text: None,
+        })
+    }
+}
+
+struct Krkr {
+    pack: kirikiri::Xp3<Reader>,
+    /// Without the authors' notice.
+    entries: Vec<kirikiri::Entry>,
+}
+
+impl Krkr {
+    fn new(pack: kirikiri::Xp3<Reader>) -> Self {
+        let entries = pack.entries().iter().filter(|e| !e.is_notice()).cloned();
+        let entries = entries.collect();
+        Krkr { pack, entries }
+    }
+}
+
+/// The packs in the order the game loads them, and then the patches that it
+/// does not.
+fn find_krkr(folder: &Path) -> Vec<(String, PathBuf)> {
+    let found: HashMap<String, PathBuf> = files_with(folder, "xp3").into_iter().collect();
+    let order = kirikiri::patch::LoadOrder::new(found.keys());
+    let names = [order.base, order.patches, order.ignored].concat();
+    (names.into_iter())
+        .filter_map(|name| Some((name.clone(), found.get(&name)?.clone())))
+        .collect()
+}
+
+impl Pack for Krkr {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        use kirikiri::Kind;
+        let mut members = Vec::with_capacity(self.entries.len());
+        for entry in &self.entries {
+            // Reading a little of every voice takes seconds, so names that
+            // tell what they are save it.
+            let known = Category::of_name(&entry.name);
+            if known != Category::Other {
+                members.push(Member {
+                    name: entry.name.clone(),
+                    size: entry.size,
+                    category: known,
+                });
+                continue;
+            }
+            let head = self.pack.read_head(entry, Kind::HEAD_SIZE);
+            let kind = head.map_or(Kind::Other, |head| Kind::detect(&entry.name, &head));
+            members.push(Member {
+                name: entry.name.clone(),
+                size: entry.size,
+                category: match kind {
+                    Kind::Tlg | Kind::Png | Kind::Jpeg | Kind::Bmp => Category::Picture,
+                    Kind::Ogg | Kind::Wave => Category::Sound,
+                    Kind::Movie => Category::Movie,
+                    Kind::Text => Category::Script,
+                    Kind::Psb | Kind::Database | Kind::Font | Kind::Loop | Kind::Other => {
+                        Category::Other
+                    }
+                },
+            });
+        }
+        Ok(members)
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let entry = at(&self.entries, index)?;
+        self.pack.read(&entry).map_err(text)
+    }
+
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        use kirikiri::Kind;
+        let data = self.read(index)?;
+        if Kind::detect(name, &data) == Kind::Tlg {
+            let p = kirikiri::tlg::decode(&data).map_err(text)?;
+            let frame = Frame::new(String::new(), p.width, p.height, p.channels, p.pixels);
+            return Ok(View::pictures(vec![frame]));
+        }
+        View::of_file(name, data)
+    }
+}
+
+struct Nexas(giga_nexas::pac::Pac<Reader>);
+
+impl Nexas {
+    /// A sprite's patterns, drawn with the pictures of its pack.
+    fn sprite(&mut self, data: &[u8]) -> Result<View, String> {
+        use giga_nexas::spm::{Picture, Spm};
+        let spm = Spm::parse(data).map_err(text)?;
+        let mut pictures: HashMap<usize, Picture> = HashMap::new();
+        let mut notes = Vec::new();
+        for (i, name) in spm.images.iter().enumerate() {
+            let entry = (self.0.entries().iter()).find(|e| e.name.eq_ignore_ascii_case(name));
+            let Some(entry) = entry.cloned() else {
+                notes.push(format!("{name} is not in this pack"));
+                continue;
+            };
+            let frame = decode_picture(&self.0.read(&entry).map_err(text)?)?;
+            let picture = Picture {
+                width: frame.width,
+                height: frame.height,
+                pixels: frame.rgba,
+            };
+            pictures.insert(i, picture);
+        }
+        let mut frames = Vec::new();
+        for (i, pattern) in spm.patterns.iter().enumerate() {
+            let is_used = !pattern.parts.is_empty() && pattern.size.iter().all(|&n| n > 0);
+            let is_whole = (pattern.parts.iter()).all(|part| pictures.contains_key(&part.image));
+            if is_used && is_whole {
+                match spm.compose(pattern, |i| pictures.get(&i)) {
+                    Ok(p) => {
+                        frames.push(Frame::new(
+                            format!("{i:02}"),
+                            p.width,
+                            p.height,
+                            4,
+                            p.pixels,
+                        ));
+                    }
+                    Err(e) => notes.push(format!("pattern {i}: {e}")),
+                }
+            }
+        }
+        Ok(View {
+            frames,
+            notes,
+            text: None,
+        })
+    }
+}
+
+impl Pack for Nexas {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        let members = self.0.entries().iter().map(|entry| Member {
+            name: entry.name.clone(),
+            size: entry.size.into(),
+            category: match entry.extension().as_str() {
+                "fil" | "spm" => Category::Picture,
+                "bin" => Category::Script,
+                _ => Category::of_name(&entry.name),
+            },
+        });
+        Ok(members.collect())
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let entry = at(self.0.entries(), index)?;
+        self.0.read(&entry).map_err(text)
+    }
+
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        let data = self.read(index)?;
+        match extension(name).as_str() {
+            "fil" => {
+                let m = giga_nexas::fil::Mask::parse(&data).map_err(text)?;
+                let frame = Frame::new(String::new(), m.width, m.height, 1, m.pixels);
+                Ok(View::pictures(vec![frame]))
+            }
+            "spm" => self.sprite(&data),
+            "bin" => match giga_nexas::script::Script::parse(&data) {
+                Ok(script) => Ok(View::text(script.listing())),
+                Err(_) => View::of_file(name, data),
+            },
+            "dat" => match giga_nexas::dat::Table::parse(&data) {
+                Ok(table) => Ok(View::text(table.to_csv())),
+                Err(_) => View::of_file(name, data),
+            },
+            _ => View::of_file(name, data),
+        }
+    }
+}
+
+/// A folder of the game's loose files.
+struct SiglusFolder {
+    files: Vec<(String, PathBuf)>,
+}
+
+struct SiglusScenes(visualarts_siglus::ScenePck);
+
+/// `Scene.pck` and the folders of files that `vntools siglus` extracts.
+fn find_siglus(folder: &Path) -> Vec<(String, PathBuf)> {
+    let Some(scenes) = find_in(folder, "Scene.pck") else {
+        return Vec::new();
+    };
+    let folders = ["g00", "bgm", "wav", "koe", "mov", "dat", "gan"];
+    let folders = folders.iter().filter_map(|name| {
+        let path = find_in(folder, name).filter(|path| path.is_dir())?;
+        Some(((*name).to_owned(), path))
+    });
+    let scenes = ("Scene.pck".to_owned(), scenes);
+    std::iter::once(scenes).chain(folders).collect()
+}
+
+fn open_siglus(path: &Path) -> Result<Box<dyn Pack>, String> {
+    if path.is_dir() {
+        let mut files = Vec::new();
+        let mut pending = vec![(String::new(), path.to_owned())];
+        while let Some((prefix, folder)) = pending.pop() {
+            for item in fs::read_dir(&folder).map_err(text)? {
+                let path = item.map_err(text)?.path();
+                let name = format!("{prefix}{}", super::file_name(&path));
+                if path.is_dir() {
+                    pending.push((name + "/", path));
+                } else {
+                    files.push((name, path));
+                }
+            }
+        }
+        files.sort_by_cached_key(|(name, _)| name.to_lowercase());
+        return Ok(Box::new(SiglusFolder { files }));
+    }
+    let data = fs::read(path).map_err(text)?;
+    let pack = visualarts_siglus::ScenePck::parse(data).map_err(text)?;
+    Ok(Box::new(SiglusScenes(pack)))
+}
+
+impl Pack for SiglusFolder {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        use visualarts_siglus::Kind;
+        let members = self.files.iter().map(|(name, path)| {
+            Ok(Member {
+                name: name.clone(),
+                size: fs::metadata(path).map_err(text)?.len(),
+                category: match Kind::of(name) {
+                    Kind::Picture => Category::Picture,
+                    Kind::Sound | Kind::Voices => Category::Sound,
+                    Kind::Movie => Category::Movie,
+                    _ => Category::Other,
+                },
+            })
+        });
+        members.collect()
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let (_, path) = at(&self.files, index)?;
+        fs::read(path).map_err(text)
+    }
+
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        use visualarts_siglus::{Dbs, G00, Kind, ovk};
+        let data = self.read(index)?;
+        match Kind::of(name) {
+            Kind::Picture => {
+                let g00 = G00::parse(&data).map_err(text)?;
+                if let Some(jpeg) = g00.jpeg() {
+                    return Ok(View::pictures(vec![decode_picture(jpeg)?]));
+                }
+                let frame = |label, p: visualarts_siglus::Picture| {
+                    Frame::new(label, p.width, p.height, 4, p.pixels)
+                };
+                if g00.is_whole() {
+                    let picture = g00.whole().map_err(text)?;
+                    return Ok(View::pictures(vec![frame(String::new(), picture)]));
+                }
+                let mut frames = Vec::new();
+                for (i, region) in g00.regions().iter().enumerate() {
+                    if !region.is_empty() {
+                        frames.push(frame(format!("{i:02}"), g00.region(i).map_err(text)?));
+                    }
+                }
+                Ok(View::pictures(frames))
+            }
+            Kind::Voices => {
+                let voices = ovk::read(&data).map_err(text)?;
+                let lines =
+                    (voices.iter()).map(|v| format!("{:>6}  {} samples\n", v.id, v.samples));
+                Ok(View::text(lines.collect()))
+            }
+            Kind::Table => Ok(View::text(Dbs::parse(&data).map_err(text)?.to_csv())),
+            _ => View::of_file(name, data),
+        }
+    }
+}
+
+impl Pack for SiglusScenes {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        let names = self.0.names().iter().enumerate();
+        let members = names.map(|(i, name)| {
+            Ok(Member {
+                name: name.clone(),
+                size: self.0.raw(i).map_err(text)?.len() as u64,
+                category: Category::Script,
+            })
+        });
+        members.collect()
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        self.0.scene(index).map_err(text)
+    }
+
+    fn view(&mut self, index: usize, _name: &str) -> Result<View, String> {
+        let scene = visualarts_siglus::Scene::parse(&self.read(index)?).map_err(text)?;
+        Ok(View::text(scene.listing()))
+    }
+}
+
+struct Yeti(criware::cpk::Cpk<Reader>);
+
+impl Pack for Yeti {
+    fn members(&mut self) -> Result<Vec<Member>, String> {
+        // Members have numbers, not names, and each pack holds sound or
+        // pictures only: the first member tells which.
+        let entries = self.0.entries().to_vec();
+        let category = match entries.first() {
+            Some(first) if criware::is_hca(&self.0.read_stored(first).map_err(text)?) => {
+                Category::Sound
+            }
+            _ => Category::Picture,
+        };
+        let members = entries.into_iter().map(|entry| Member {
+            name: entry.path,
+            size: entry.size,
+            category,
+        });
+        Ok(members.collect())
+    }
+
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
+        let entry = at(self.0.entries(), index)?;
+        let data = self.0.read(&entry).map_err(text)?;
+        Ok(yeti_regista::unpack_member(data, entry.compressed()).0)
+    }
+
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        let data = self.read(index)?;
+        let mut frames = Vec::new();
+        let leaves = yeti_regista::leaves(&data, "").map_err(text)?;
+        let count = leaves.len();
+        for (leaf, blob) in leaves {
+            if yeti_regista::is_xtx(blob) {
+                let p = yeti_regista::xtx::decode(blob).map_err(text)?;
+                let label = leaf.trim_start_matches('_').to_owned();
+                frames.push(Frame::new(label, p.width, p.height, 4, p.pixels));
+            }
+        }
+        if frames.is_empty() {
+            return View::of_file(name, data);
+        }
+        let mut notes = Vec::new();
+        if frames.len() < count {
+            notes.push(format!("{} parts are not pictures", count - frames.len()));
+        }
+        Ok(View {
+            frames,
+            notes,
+            text: None,
+        })
+    }
+}

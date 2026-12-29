@@ -1,0 +1,128 @@
+//! What the program remembers: the language and the games opened, in
+//! `settings.json` of the user's configuration folder.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use crate::texts::Language;
+
+const MAX_RECENT: usize = 12;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recent {
+    pub path: PathBuf,
+    pub engine: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Settings {
+    pub language: Language,
+    /// The last one opened first.
+    pub recent: Vec<Recent>,
+    /// Where they are kept. Without it nothing is saved.
+    file: Option<PathBuf>,
+}
+
+fn file() -> Option<PathBuf> {
+    let variable = |name| std::env::var_os(name).map(PathBuf::from);
+    let folder = if cfg!(windows) {
+        variable("APPDATA")?
+    } else if cfg!(target_os = "macos") {
+        variable("HOME")?.join("Library/Application Support")
+    } else {
+        variable("XDG_CONFIG_HOME").or_else(|| Some(variable("HOME")?.join(".config")))?
+    };
+    Some(folder.join("VNTools").join("settings.json"))
+}
+
+impl Settings {
+    /// The saved ones; what is missing or damaged takes its default.
+    pub fn load() -> Self {
+        let file = file();
+        let text = file.as_ref().and_then(|file| fs::read_to_string(file).ok());
+        Settings {
+            file,
+            ..Settings::parse(&text.unwrap_or_default())
+        }
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        let folder = file.parent().unwrap_or(file);
+        let error = |e: std::io::Error| format!("{}: {e}", file.display());
+        fs::create_dir_all(folder).map_err(error)?;
+        // Through another file, so that a failure keeps the old one.
+        let temporary = file.with_extension("tmp");
+        fs::write(&temporary, self.to_json()).map_err(error)?;
+        fs::rename(&temporary, file).map_err(error)
+    }
+
+    fn parse(text: &str) -> Self {
+        let value: Value = serde_json::from_str(text).unwrap_or_default();
+        let language = value["language"].as_str().and_then(Language::from_code);
+        let recent = value["recent"].as_array().into_iter().flatten();
+        let recent = recent.filter_map(|game| {
+            Some(Recent {
+                path: PathBuf::from(game["path"].as_str()?),
+                engine: game["engine"].as_str().unwrap_or_default().to_owned(),
+            })
+        });
+        Settings {
+            language: language.unwrap_or_default(),
+            recent: recent.take(MAX_RECENT).collect(),
+            file: None,
+        }
+    }
+
+    fn to_json(&self) -> String {
+        // A path that is not Unicode cannot be written, so it is left out.
+        let recent = self.recent.iter().filter_map(|game| {
+            let path = game.path.to_str()?;
+            Some(json!({ "path": path, "engine": game.engine }))
+        });
+        let value = json!({
+            "language": self.language.code(),
+            "recent": recent.collect::<Vec<_>>(),
+        });
+        format!("{value:#}\n")
+    }
+
+    /// Puts a game first in the list.
+    pub fn remember(&mut self, path: PathBuf, engine: &str) {
+        self.recent.retain(|game| game.path != path);
+        let engine = engine.to_owned();
+        self.recent.insert(0, Recent { path, engine });
+        self.recent.truncate(MAX_RECENT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_come_back() {
+        let mut settings = Settings {
+            language: Language::Spanish,
+            ..Settings::default()
+        };
+        for i in 0..MAX_RECENT + 3 {
+            settings.remember(PathBuf::from(format!("C:/ゲーム/{i}")), "FS");
+        }
+        settings.remember(PathBuf::from("C:/ゲーム/9"), "FVP");
+        assert_eq!(settings.recent.len(), MAX_RECENT);
+        assert_eq!(settings.recent[0].engine, "FVP");
+        assert_eq!(Settings::parse(&settings.to_json()), settings);
+    }
+
+    #[test]
+    fn damaged_settings_are_defaults() {
+        for text in ["", "[]", "{\"language\": 3, \"recent\": [1, {}]}"] {
+            assert_eq!(Settings::parse(text), Settings::default(), "{text}");
+        }
+    }
+}

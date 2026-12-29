@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["ares-cs2", "buriko-bgi", "criware", "favorite-fvp", "flyingshine-fs", "giga-nexas", "indeo", "kirikiri", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "visualarts-siglus", "vntools-cli", "vntools-po", "willplus-advhd", "yeti-regista"]
+members = ["ares-cs2", "buriko-bgi", "criware", "favorite-fvp", "flyingshine-fs", "giga-nexas", "indeo", "kirikiri", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "visualarts-siglus", "vntools-cli", "vntools-gui", "vntools-po", "willplus-advhd", "yeti-regista"]
 
 [workspace.package]
 version = "0.1.0"

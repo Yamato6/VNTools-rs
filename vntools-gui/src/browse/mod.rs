@@ -1,0 +1,278 @@
+//! The games as the window shows them: packs, their members, and a view of
+//! each member. One module per family of engines implements [`Pack`].
+
+mod engines;
+mod view;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub use view::{Frame, View};
+
+/// Larger members are not read for a preview.
+const MAX_VIEW_SIZE: u64 = 256 << 20;
+
+/// What a member is, for the filters of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Category {
+    Picture,
+    Sound,
+    Movie,
+    Script,
+    Other,
+}
+
+impl Category {
+    pub const ALL: [Category; 5] = [
+        Category::Picture,
+        Category::Sound,
+        Category::Movie,
+        Category::Script,
+        Category::Other,
+    ];
+
+    /// From the extension of a name, for the formats that several engines
+    /// use as they are.
+    fn of_name(name: &str) -> Category {
+        match extension(name).as_str() {
+            "png" | "bmp" | "jpg" | "jpeg" => Category::Picture,
+            "ogg" | "wav" | "mp3" | "hca" => Category::Sound,
+            "mpg" | "mpeg" | "wmv" | "avi" | "mp4" => Category::Movie,
+            _ => Category::Other,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub name: String,
+    pub size: u64,
+    pub category: Category,
+}
+
+/// An open pack, or a folder of loose files that the engine reads.
+pub trait Pack: Send {
+    fn members(&mut self) -> Result<Vec<Member>, String>;
+
+    /// A member as the pack holds it, without compression or encryption.
+    fn read(&mut self, index: usize) -> Result<Vec<u8>, String>;
+
+    /// `name` is the member's.
+    fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
+        View::of_file(name, self.read(index)?)
+    }
+}
+
+type Open = fn(&Path) -> Result<Box<dyn Pack>, String>;
+
+struct Engine {
+    name: &'static str,
+    /// Of its packs, in lower case.
+    extension: &'static str,
+    open: Open,
+    /// The packs of a game folder and how they are called.
+    find: fn(&Path) -> Vec<(String, PathBuf)>,
+}
+
+pub struct OpenPack {
+    pub name: String,
+    pub members: Vec<Member>,
+    reader: Box<dyn Pack>,
+}
+
+pub struct Game {
+    pub engine: &'static str,
+    pub packs: Vec<OpenPack>,
+    /// Packs that could not be read, and why.
+    pub warnings: Vec<String>,
+}
+
+/// The names of the engines that can be opened.
+pub fn engine_names() -> impl Iterator<Item = &'static str> {
+    engines::ALL.iter().map(|engine| engine.name)
+}
+
+impl Game {
+    /// Opens a game folder or one pack. The engine is the one that can read
+    /// the most packs, since several share an extension.
+    pub fn open(path: &Path) -> Result<Game, String> {
+        let is_file = path.is_file();
+        if !is_file {
+            // Tells a folder that is not there from one without games.
+            fs::read_dir(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        let mut best: Option<Game> = None;
+        let mut failure = None;
+        for engine in engines::ALL {
+            let found = if !is_file {
+                (engine.find)(path)
+            } else if extension(&path.to_string_lossy()) == engine.extension {
+                vec![(file_name(path), path.to_owned())]
+            } else {
+                continue;
+            };
+            let mut game = Game {
+                engine: engine.name,
+                packs: Vec::new(),
+                warnings: Vec::new(),
+            };
+            for (name, path) in found {
+                let opened = (engine.open)(&path).and_then(|mut reader| {
+                    let members = reader.members()?;
+                    Ok((reader, members))
+                });
+                match opened {
+                    Ok((reader, members)) => game.packs.push(OpenPack {
+                        name,
+                        members,
+                        reader,
+                    }),
+                    Err(e) => game.warnings.push(format!("{name}: {e}")),
+                }
+            }
+            if game.packs.is_empty() {
+                failure = failure.or(game.warnings.into_iter().next());
+            } else if (best.as_ref()).is_none_or(|best| best.packs.len() < game.packs.len()) {
+                best = Some(game);
+            }
+        }
+        best.ok_or_else(|| match failure {
+            Some(failure) => failure,
+            None => format!("{}: no packs of a known engine", path.display()),
+        })
+    }
+
+    pub fn view(&mut self, pack: usize, member: usize) -> Result<View, String> {
+        let pack = self.packs.get_mut(pack).ok_or("no such pack")?;
+        let found = pack.members.get(member).ok_or("no such member")?;
+        if found.category == Category::Movie {
+            // Only its size is told, without reading it.
+            return Ok(View::default());
+        }
+        if found.size > MAX_VIEW_SIZE {
+            return Err("too large for a preview".to_owned());
+        }
+        pack.reader.view(member, &found.name)
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+/// The extension of a name, in lower case.
+fn extension(name: &str) -> String {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    file.rsplit_once('.')
+        .map_or_else(String::new, |(_, e)| e.to_lowercase())
+}
+
+/// The files of `folder` with an extension, by name.
+fn files_with(folder: &Path, wanted: &str) -> Vec<(String, PathBuf)> {
+    let Ok(read) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut files: Vec<_> = read
+        .filter_map(|item| Some(item.ok()?.path()))
+        .filter(|path| path.is_file())
+        .map(|path| (file_name(&path), path))
+        .filter(|(name, _)| extension(name) == wanted)
+        .collect();
+    files.sort_by_cached_key(|(name, _)| name.to_lowercase());
+    files
+}
+
+/// What `folder` has under a name, in any case.
+fn find_in(folder: &Path, name: &str) -> Option<PathBuf> {
+    let items = fs::read_dir(folder).ok()?;
+    items
+        .filter_map(|item| Some(item.ok()?.path()))
+        .find(|path| file_name(path).eq_ignore_ascii_case(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extensions_come_from_the_file() {
+        assert_eq!(extension("a.b/C.PNG"), "png");
+        assert_eq!(extension("a.b/C"), "");
+        assert_eq!(extension("a.b\\C"), "");
+    }
+
+    #[test]
+    fn folders_without_games_are_told() {
+        let folder = std::env::temp_dir().join(format!("vntools-gui-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let empty = Game::open(&folder).err().unwrap();
+        // Not a pack, in spite of its name.
+        fs::write(folder.join("a.pac"), b"nothing").unwrap();
+        let broken = Game::open(&folder).err().unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(empty.contains("no packs"), "{empty}");
+        assert!(broken.starts_with("a.pac: "), "{broken}");
+        assert!(Game::open(&folder).is_err());
+    }
+
+    /// Opens a game and views some members of every category of each pack.
+    /// Skipped without the variable of the game's folder.
+    fn walk(variable: &str, engine: &str) {
+        let Some(folder) = std::env::var_os(variable) else {
+            return;
+        };
+        let mut game = Game::open(Path::new(&folder)).unwrap();
+        assert_eq!(game.engine, engine);
+        assert!(game.warnings.is_empty(), "{:?}", game.warnings);
+        let (mut pictures, mut texts, mut failures) = (0, 0, Vec::new());
+        for pack in 0..game.packs.len() {
+            for category in Category::ALL {
+                let members = &game.packs[pack].members;
+                let wanted: Vec<usize> = (0..members.len())
+                    .filter(|&i| members[i].category == category)
+                    .collect();
+                // Spread over the pack.
+                for &member in wanted.iter().step_by((wanted.len() / 4).max(1)) {
+                    let name = game.packs[pack].members[member].name.clone();
+                    match game.view(pack, member) {
+                        Ok(view) => {
+                            for frame in &view.frames {
+                                let size = frame.width as usize * frame.height as usize * 4;
+                                assert_eq!(frame.rgba.len(), size, "{name}");
+                            }
+                            pictures += usize::from(!view.frames.is_empty());
+                            texts += usize::from(view.text.is_some());
+                        }
+                        Err(e) => failures.push(format!("{name}: {e}")),
+                    }
+                }
+            }
+        }
+        println!("{engine}: {pictures} pictures, {texts} texts, failures: {failures:#?}");
+        assert!(pictures > 0 || engine.starts_with("FS"));
+        assert!(texts > 0);
+        assert!(failures.is_empty());
+    }
+
+    macro_rules! walks {
+        ($($name:ident $variable:literal $engine:literal;)*) => {
+            $(#[test]
+            fn $name() {
+                walk($variable, $engine);
+            })*
+        };
+    }
+
+    walks! {
+        game_advhd "ADVHD_GAME_DIR" "AdvHD";
+        game_bgi "BGI_GAME_DIR" "BGI / Ethornell";
+        game_cs2 "CS2_GAME_DIR" "CatSystem2";
+        game_fs "FS_GAME_DIR" "FS";
+        game_fvp "FVP_GAME_DIR" "FVP";
+        game_krkr "KRKR_GAME_DIR" "KiriKiri 2";
+        game_nexas "NEXAS_GAME_DIR" "NeXAS";
+        game_siglus "SIGLUS_GAME_DIR" "SiglusEngine";
+        game_yeti "YETI_GAME_DIR" "Yeti / Regista";
+    }
+}

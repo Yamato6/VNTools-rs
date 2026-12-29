@@ -185,4 +185,10 @@ when a step is done.
 
 - [x] Port the engines of the Python VNTools at parity (D20): FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2 and SiglusEngine
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
+  - [x] Window with VNRevival's look; packs, files by kind and name, preview of pictures and scripts for the nine engines ported from VNTools (`vntools-gui`)
+  - [ ] The same for Overflow's engines and TOPCAT's, and the loose files of the games that have them
+  - [ ] Extract and repack, with the options of each engine; extract only what is selected
+  - [ ] Text for translation: export, check, apply, with a report
+  - [ ] Listen to sound and watch movies
+  - [ ] Icon, packages for each system, manual
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
