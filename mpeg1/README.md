@@ -15,7 +15,8 @@ Checked against FFmpeg (used only as an oracle) on the opening movie of
 果てしなく青い、この空の下で…。 (5531 pictures and 184.555 s of sound) and
 on that of サマー・ラディッシュ・バケーション！！ Ver1.1 (`summer_op.mpg`,
 3721 pictures at 8 Mbit/s), and on the three movies of CROSS†CHANNEL,
-WillPlus edition (`ccop_a.dat`, `ccop_b.dat`, `ED.dat`, 800×600).
+WillPlus edition (`ccop_a.dat`, `ccop_b.dat`, `ED.dat`, 800×600), and on the
+seven of マジこい！ (`Opening.mpg`, 1280×720, and six endings, 800×600).
 Format details and results: [FORMATS.md](FORMATS.md).
 
 ## Command line

@@ -61,7 +61,8 @@ first member keeps it and the rest get a number (`day10.png`,
 `Day10#2.png`). Masks become `<name>.fil.png` unless `--raw` is given.
 `_spm` (JSON), `_csv`, `_frames` and, with `--sprites`, `_sprites` are only
 to look at: editing them changes nothing. The movies of the game folder are
-copied too.
+copied too; they are plain MPEG-1, which `vntools mpeg` shows and converts to
+PNG frames and WAV.
 
 `repack` finds the files edited since `extract` by the SHA-1 kept in
 `_files.json` and copies the other members as they are; a deleted file keeps

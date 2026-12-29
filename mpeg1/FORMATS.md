@@ -133,6 +133,20 @@ The three movies of CROSS†CHANNEL, WillPlus edition (`ccop_a.dat`,
 | `ccop_b.dat` | 120 (8 I, 36 P, 76 B) | 11 329 of 86 400 000 (0.013 %), by at most 2 | 80.3 dB |
 | `ED.dat` | 8 384 (466 I, 2 330 P, 5 588 B) | 1 037 115 of 6 036 480 000 (0.017 %), by at most 2 | 79.1 dB |
 
+The seven movies of マジこい！ (`Movie\*.mpg`, 44.1 kHz stereo Layer II;
+`Opening.mpg` is 1280×720 at 29.97 fps, the endings 800×600 at 30 fps),
+in the same way:
+
+| Movie | Pictures | Samples that differ | Worst frame |
+|---|---|---|---|
+| `Opening.mpg` | 2 730 (167 I, 779 P, 1 784 B) | 1 171 059 of 3 773 952 000 (0.031 %), by at most 2 | 78.8 dB |
+| `Ending_01.mpg` | 4 361 (243 I, 1 212 P, 2 906 B) | 472 478 of 3 139 920 000 (0.015 %), by at most 2 | 81.5 dB |
+| `Ending_02.mpg` | the same | 576 869 (0.018 %), by at most 2 | 81.4 dB |
+| `Ending_03.mpg` | the same | 510 239 (0.016 %), by at most 2 | 82.7 dB |
+| `Ending_04.mpg` | the same | 559 895 (0.018 %), by at most 2 | 81.9 dB |
+| `Ending_05.mpg` | the same | 561 052 (0.018 %), by at most 2 | 81.1 dB |
+| `Ending_06.mpg` | 3 786 (212 I, 1 058 P, 2 516 B) | 498 988 of 2 725 920 000 (0.018 %), by at most 2 | 81.1 dB |
+
 ## Audio, Layer II (`audio/`) ✅
 
 ### Frame
@@ -190,6 +204,10 @@ For `summer_op.mpg`, 10 950 912 samples: at most 7.7·10⁻⁷, RMS 1.3·10⁻�
 For CROSS†CHANNEL's movies: `ccop_a.dat` 8 252 928 samples, at most
 5.8·10⁻⁷, RMS 1.1·10⁻⁷; `ccop_b.dat` 384 768 samples, identical;
 `ED.dat` 26 830 080 samples, at most 7.6·10⁻⁷, RMS 1.3·10⁻⁷.
+For マジこい！'s: `Opening.mpg` (256 kbit/s) 8 036 352 samples, at most
+8.3·10⁻⁷, RMS 1.6·10⁻⁷; `Ending_01` to `Ending_05` (128 kbit/s)
+12 821 760 samples each, at most 7.8·10⁻⁷, RMS 1.2·10⁻⁷; `Ending_06`
+(256 kbit/s) 11 132 928 samples, at most 8.7·10⁻⁷, RMS 1.5·10⁻⁷.
 
 ## Robustness
 

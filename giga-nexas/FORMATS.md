@@ -29,7 +29,7 @@ All values are little-endian; names and texts are Shift-JIS.
 | `System.pac` | interface and effects: 5 638 PNG, 153 Ogg, 126 `.spm`, 92 BMP, 19 `.fil`, 1 JPEG and 69 leftover `Thumbs.db` | zlib |
 | `Visual.pac` | event pictures and backgrounds: 961 BMP | zlib |
 | `Thumbnail.pac` | 973 BMP | LZSS |
-| `Movie\*.mpg` | opening and six endings, MPEG-1, outside the packs | |
+| `Movie\*.mpg` | opening and six endings, MPEG-1, outside the packs: read by [`mpeg1`](../mpeg1/FORMATS.md) | |
 
 ## `.pac` packs 🔶
 

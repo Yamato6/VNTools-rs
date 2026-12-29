@@ -131,7 +131,8 @@ when a step is done.
 - [x] Text for translation (scripts and tables): PO export, check, apply (whole or as a patch pack), character map, reference pack, import of the Python `.txt` files; applied packs match the Python tool's
 - [x] Names and order of the patch packs the game loads (`Update.pac` to `Update5.pac`, the highest wins), and which of the members that repeat a name
 - [ ] See a translated scene in the running game
-- [ ] Movies through `mpeg1`; parity with the Python tool's commands
+- [x] Movies (`Movie\*.mpg`): plain MPEG-1, read by `mpeg1`; every frame and sample matches FFmpeg (IDCT rounding aside)
+- [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same)
 - [ ] Fuzz targets, crate README and FORMATS.md
 
 ### Movies
