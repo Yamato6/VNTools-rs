@@ -27,8 +27,9 @@ read on the [website](https://yamato6.github.io/VNRevival-web/vntools/).
 | [`yeti-regista`](yeti-regista/) | Yeti/Regista engine | CROSS†CHANNEL -Final Complete- (2014, PC) | CRIWARE `.cpk` packs through `criware` (list, extract, repack edited members; ported from VNTools' Yeti Tools), Yeti LZSS (decompress and compress), pak containers, XTX textures to PNG and back (Xbox 360 tiling; ARGB8888, ARGB4444, DXT5), HCA sound, `sn.bin` scripts (disassemble, rebuild), text as PO (export, check, apply, character map, `.txt` import) |
 | [`giga-nexas`](giga-nexas/) | GIGA NeXAS engine | マジこい！ (2009, Minato Soft) | `.pac` packs (read and write; repack edited members, whole or as a patch pack; ported from VNTools' NeXAS Tools), `.fil` masks to PNG and back, `.spm` sprites (to PNG and JSON), `.dat` tables (to CSV), `.bin` scripts (read, listing, rebuild), translations as PO |
 | [`ares-cs2`](ares-cs2/) | Ares CatSystem2 engine | グリザイアの果実 (Frontwing, 2024 Full HD edition) | `.int` packs, encrypted or not (read and write; repack edited members, whole or as a patch pack; ported from VNTools' CatSystem2 Tools), HG-3 pictures (to PNG and back), `.cst` scripts (read, listing, rebuild), text as PO (export, check, apply, character map, `.txt` import); movies through `mpeg1` |
+| [`buriko-bgi`](buriko-bgi/) | BGI / Ethornell | 大図書館の羊飼い (August, 2013) | `.arc` packs with DSC compression (read and write; repack edited members; ported from VNTools' BGI Tools), CompressedBG and raw pictures (to PNG and back), `bw` sound (to Ogg and back), scripts (read, listing), text as PO (export, check, apply to the pack or as loose scripts, character map, `.txt` import); movies through `mpeg1` |
 | [`indeo`](indeo/) | any (movies) | Pure Mail's opening | AVI, Intel Indeo Video 5 (to PNG), PCM sound (to WAV) |
-| [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), [Summer Radish Vacation!!](https://yamato6.github.io/VNRevival-web/games/summer-radish/)'s (`summer_op.mpg`), CROSS†CHANNEL's (WillPlus edition), グリザイアの果実's | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
+| [`mpeg1`](mpeg1/) | any (movies) | 果てしなく青い's opening (`TITLE.DAT`), [Summer Radish Vacation!!](https://yamato6.github.io/VNRevival-web/games/summer-radish/)'s (`summer_op.mpg`), CROSS†CHANNEL's (WillPlus edition), グリザイアの果実's, 大図書館の羊飼い's | MPEG-1 program streams, MPEG-1 video (to PNG), Layer II sound (to WAV) |
 | [`criware`](criware/) | any (CRIWARE) | CROSS†CHANNEL -Final Complete- | `.cpk` packs (TOC and ITOC; write ITOC packs), `@UTF` tables (read and write), CRILAYLA, HCA detection |
 | [`vntools-po`](vntools-po/) | any (translations) | — | gettext PO catalogs, read and write; character maps and the Python VNTools' text files |
 
@@ -97,6 +98,11 @@ vntools cs2 repack  "<game>/image00.int" extracted --output image00.int
 vntools cs2 disasm  "<game>/scene.int" --output listing
 vntools cs2 text export "<game>/scene.int" --output po --lang es
 vntools cs2 text apply  "<game>/scene.int" po --patch --output update91.int
+vntools bgi extract "<game>" --output extracted
+vntools bgi repack  "<game>/data02400.arc" extracted --output data02400.arc
+vntools bgi disasm  "<game>/data01000.arc" --output listing
+vntools bgi text export "<game>/data01000.arc" --output po --lang es
+vntools bgi text apply  "<game>/data01000.arc" po --loose --output scripts
 vntools avi  info    "<game>/MOVIE/PM01L_I5.AVI"
 vntools avi  frames  "<game>/MOVIE/PM01L_I5.AVI" --output frames
 vntools mpeg info    "<game>/TITLE.DAT"
@@ -104,7 +110,7 @@ vntools mpeg frames  "<game>/TITLE.DAT" --output frames --every 30
 vntools mpeg audio   "<game>/TITLE.DAT" --output title.wav
 ```
 
-Each engine (`adv2`, `adv3`, `advhd`, `cs2`, `fs`, `fvp`, `lpp`, `mainsystem` or `ms`, `nexas`, `tcd3`, `yeti`, and `avi` and `mpeg` for movies) is a subcommand;
+Each engine (`adv2`, `adv3`, `advhd`, `bgi`, `cs2`, `fs`, `fvp`, `lpp`, `mainsystem` or `ms`, `nexas`, `tcd3`, `yeti`, and `avi` and `mpeg` for movies) is a subcommand;
 `vntools <engine> --help` lists what it can do.
 
 ## Using a crate from another project

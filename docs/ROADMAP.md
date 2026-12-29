@@ -155,7 +155,7 @@ when a step is done.
 - [x] Movies (`movie.mpg`, `mvop.mpg` of `data02890`): plain MPEG-1, read by `mpeg1`; every frame and sample matches FFmpeg (IDCT rounding aside). The 24 `BF_Movie` animations are left as they are
 - [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same). The whole game (41 650 files) extracted by both gives the same files and pixels, with the first fault of D35 mended in a copy of the Python tool, but for the 28 thumbnails its second fault damages
 - [x] Translations as loose scripts (`text apply --loose`), the form of the English patch (D38)
-- [ ] Fuzz targets, crate README and FORMATS.md
+- [x] Fuzz targets: arc, dsc, picture, sound, script, text (5 min each clean); crate README and FORMATS.md (packs, DSC, BSE, pictures, sound, scripts, text)
 - [ ] See a translated scene in the running game
 
 ### Movies
@@ -165,6 +165,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP, AdvHD, Yeti, NeXAS and CatSystem2 engines done
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2 and BGI engines done
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
