@@ -64,7 +64,8 @@ enum Engine {
     /// the .hcb script and its text, and the font patch.
     #[command(subcommand)]
     Fvp(fvp::Command),
-    /// The KiriKiri 2 engine (ノーブル☆ワークス): .xp3 packs.
+    /// The KiriKiri 2 engine (ノーブル☆ワークス): .xp3 packs, TLG pictures,
+    /// layered sprites and PSB data.
     #[command(subcommand)]
     Krkr(krkr::Command),
     /// Overflow's first engine (Large PonPon): .DAT packs.

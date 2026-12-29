@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
-use kirikiri::{LoadOrder, Xp3, Xp3Writer};
+use kirikiri::{Kind, LoadOrder, Psb, Xp3, Xp3Writer, tlg};
 
 fn game_dir() -> Option<PathBuf> {
     std::env::var_os("KRKR_GAME_DIR").map(PathBuf::from)
@@ -104,4 +104,65 @@ fn the_patches_load_in_order() {
     assert_eq!(order.base.len(), 10);
     assert_eq!(order.patches, ["patch.xp3", "patch2.xp3", "patch3.xp3"]);
     assert_eq!(order.next_patch, "patch4.xp3");
+}
+
+/// Decodes every picture of the layered sprites, and writes it again: it must
+/// give the same pixels.
+fn check_pictures(part: usize) {
+    let Some(dir) = game_dir() else { return };
+    let mut pack = Xp3::open(dir.join("fgimage.xp3")).unwrap();
+    let entries = pack.entries().to_vec();
+    for entry in entries.iter().skip(part).step_by(PARTS) {
+        let data = pack.read(entry).unwrap();
+        if Kind::detect(&entry.name, &data) != Kind::Tlg {
+            continue;
+        }
+        let picture = tlg::decode(&data).unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+        let written = tlg::encode(&picture).unwrap();
+        assert!(tlg::decode(&written).unwrap() == picture, "{}", entry.name);
+    }
+}
+
+const PARTS: usize = 8;
+
+macro_rules! picture_tests {
+    ($($name:ident: $part:literal;)*) => {
+        $(#[test]
+        fn $name() {
+            check_pictures($part);
+        })*
+    };
+}
+
+picture_tests! {
+    pictures_0: 0;
+    pictures_1: 1;
+    pictures_2: 2;
+    pictures_3: 3;
+    pictures_4: 4;
+    pictures_5: 5;
+    pictures_6: 6;
+    pictures_7: 7;
+}
+
+#[test]
+fn psb_data() {
+    let Some(dir) = game_dir() else { return };
+    let mut count = 0;
+    for name in std::fs::read_dir(dir).unwrap() {
+        let path = name.unwrap().path();
+        if path.extension().is_none_or(|e| e != "xp3") {
+            continue;
+        }
+        let mut pack = Xp3::open(path).unwrap();
+        for entry in pack.entries().to_vec() {
+            let head = pack.read_head(&entry, Kind::HEAD_SIZE).unwrap();
+            if Kind::detect(&entry.name, &head) == Kind::Psb {
+                let psb = Psb::new(&pack.read(&entry).unwrap()).unwrap();
+                psb.root().unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(count, 21);
 }

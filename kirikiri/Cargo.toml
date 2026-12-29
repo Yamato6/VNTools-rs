@@ -1,6 +1,6 @@
 [package]
 name = "kirikiri"
-description = "Reader and writer for the .xp3 packs of the KiriKiri 2 engine"
+description = "Readers and writers for the packs, pictures and data of the KiriKiri 2 engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+encoding_rs.workspace = true
 flate2.workspace = true
 thiserror.workspace = true
 

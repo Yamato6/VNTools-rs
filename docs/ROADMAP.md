@@ -161,7 +161,7 @@ when a step is done.
 ### KiriKiri 2 — ノーブル☆ワークス (`kirikiri`, ported from VNTools)
 - [x] Inventory: 13 `.xp3` packs, not encrypted, every checksum right; TLG5 pictures, layered sprites, PSB data; the text is in SQLite databases (57 690 lines), and a scene found in the patch database is read whole from it
 - [x] `.xp3` packs: list, extract, pack (`--like`); all 13 rebuild byte for byte
-- [ ] TLG pictures, composed sprites, PSB to JSON; edited files as a patch pack
+- [x] TLG pictures, composed sprites, PSB to JSON; edited files as a patch pack (same pixels and JSON as the Python tool; TLG6 only tested with made-up pictures)
 - [ ] Text for translation: PO export, check, apply as a patch, import of the Python `.txt` files
 - [ ] Parity with the Python tool's commands
 - [ ] Fuzz targets; crate README and FORMATS.md

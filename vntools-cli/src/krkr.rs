@@ -10,9 +10,12 @@ use kirikiri::xp3::adler32;
 use kirikiri::{Entry, Kind, LoadOrder, Xp3, Xp3Writer};
 
 use crate::{
-    check_output, files_in, finish_temporary, is_packable, read_file, safe_member_path,
-    write_atomic, write_temporary,
+    check_output, files_in, finish_temporary, is_packable, read_file, write_atomic, write_temporary,
 };
+
+mod files;
+
+use files::ExtractOptions;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -25,16 +28,53 @@ pub enum Command {
         filter: Option<String>,
     },
     /// Extract a .xp3 pack, or every pack of the game folder, to
-    /// <output>/<pack>/, checking every member's checksum.
+    /// <output>/<pack>/: TLG pictures as PNG, PSB data also as .json (only to
+    /// read), and the rest as it is. The layered sprites are also composed in
+    /// `_composed`: every dress with the first face, in the smallest size.
+    /// `_files.json` lets `patch` find the edited files.
     Extract {
         /// The game folder or one .xp3 pack.
         source: PathBuf,
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only members whose name contains this text (any case).
+        /// Only members whose name contains this text (any case); they are
+        /// added to an earlier extraction, without composed sprites.
         #[arg(short, long)]
         filter: Option<String>,
+        /// Continue an extraction that was interrupted.
+        #[arg(long)]
+        resume: bool,
+        /// Only the files as the pack has them: no PNG, .json or composed
+        /// sprites.
+        #[arg(long)]
+        raw: bool,
+        /// Do not compose the layered sprites.
+        #[arg(long)]
+        no_composed: bool,
+        /// Threads to use (half the cores by default).
+        #[arg(long)]
+        workers: Option<usize>,
+    },
+    /// Write the files edited since `extract` as a patch pack, which the game
+    /// loads over the others if it has the next free number (patch4.xp3 after
+    /// patch3.xp3). Edited PNG files go back to TLG. If the patch exists, its
+    /// other files are kept.
+    Patch {
+        /// Folder of a pack or of the whole extraction. Of a folder that is
+        /// not from `extract`, every file is taken.
+        folder: PathBuf,
+        /// The .xp3 patch to write.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// Write a PSB file as JSON.
+    Psb {
+        /// Path to a .psb file.
+        file: PathBuf,
+        /// The .json file to write.
+        #[arg(short, long)]
+        output: PathBuf,
     },
     /// Pack the files of a folder into a .xp3. Files and folders starting
     /// with `_` are left out, unless the pack to follow has them.
@@ -59,7 +99,27 @@ pub fn run(command: Command) -> Result<(), String> {
             source,
             output,
             filter,
-        } => extract(&source, &output, filter.as_deref()),
+            resume,
+            raw,
+            no_composed,
+            workers,
+        } => files::extract(
+            &source,
+            &output,
+            &ExtractOptions {
+                resume,
+                convert: !raw,
+                compose: !raw && !no_composed && filter.is_none(),
+                filter,
+                workers,
+            },
+        ),
+        Command::Patch { folder, output } => files::patch(&folder, &output),
+        Command::Psb { file, output } => {
+            let json = files::psb_to_json(&read_file(&file)?);
+            let json = json.map_err(|e| format!("{}: {e}", file.display()))?;
+            write_atomic(&output, json.as_bytes())
+        }
         Command::Pack {
             folder,
             output,
@@ -159,66 +219,6 @@ fn find_packs(source: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(packs)
 }
 
-fn extract(source: &Path, output: &Path, filter: Option<&str>) -> Result<(), String> {
-    let (mut errors, mut has_notice) = (0, false);
-    for path in find_packs(source)? {
-        let mut pack = open(&path)?;
-        let mut entries = pack.entries().to_vec();
-        let all = entries.len();
-        entries.retain(|entry| !entry.is_notice());
-        has_notice |= entries.len() < all;
-        let folder = output.join(path.file_stem().unwrap_or_default());
-        let mut names = HashSet::new();
-        let mut written = 0;
-        for entry in &entries {
-            if !matches(&entry.name, filter) {
-                continue;
-            }
-            match extract_member(&mut pack, entry, &folder, &mut names) {
-                Ok(()) => written += 1,
-                Err(e) => {
-                    eprintln!("error: {}: {e}", entry.name);
-                    errors += 1;
-                }
-            }
-        }
-        if written > 0 {
-            println!(
-                "extracted {written} of {} to {}",
-                entries.len(),
-                folder.display()
-            );
-        }
-    }
-    if has_notice {
-        print_notice();
-    }
-    match errors {
-        0 => Ok(()),
-        n => Err(format!("{n} members could not be extracted")),
-    }
-}
-
-fn extract_member(
-    pack: &mut Pack,
-    entry: &Entry,
-    folder: &Path,
-    names: &mut HashSet<String>,
-) -> Result<(), String> {
-    let file = path_name(entry);
-    if safe_member_path(&file).is_none() {
-        return Err("not a safe file name".to_owned());
-    }
-    if !names.insert(file.to_lowercase()) {
-        return Err("repeated name".to_owned());
-    }
-    let data = pack.read(entry).map_err(|e| e.to_string())?;
-    let target = folder.join(&file);
-    let parent = target.parent().unwrap_or(folder);
-    fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    write_atomic(&target, &data)
-}
-
 /// Whether a file has the contents of a member.
 fn is_unedited(pack: &mut Pack, entry: &Entry, data: &[u8]) -> bool {
     entry.size == data.len() as u64
@@ -229,23 +229,60 @@ fn is_unedited(pack: &mut Pack, entry: &Entry, data: &[u8]) -> bool {
 
 fn pack(folder: &Path, output: &Path, like: Option<&Path>) -> Result<(), String> {
     check_output(output, folder)?;
-    let mut original = like.map(open).transpose()?;
+    let made = files::made_by_extract(folder)?;
+    let original = like.map(open).transpose()?;
+    let places: HashSet<String> = (original.iter().flat_map(Pack::entries))
+        .map(|entry| path_name(entry).to_lowercase())
+        .collect();
+    let mut files = files_in(folder)?;
+    files.retain(|(name, _)| {
+        !made.contains(name) && (is_packable(name) || places.contains(&name.to_lowercase()))
+    });
+    if files.is_empty() {
+        return Err(format!("{}: no files to pack", folder.display()));
+    }
+    let files = (files.into_iter())
+        .map(|(name, path)| (name, Contents::File(path)))
+        .collect();
+    write_pack(original, files, false, output)
+}
+
+/// What goes into a pack.
+enum Contents {
+    File(PathBuf),
+    Data(Vec<u8>),
+}
+
+impl Contents {
+    fn read(self) -> Result<Vec<u8>, String> {
+        match self {
+            Contents::File(path) => read_file(&path),
+            Contents::Data(data) => Ok(data),
+        }
+    }
+}
+
+/// Writes a pack with these files. With an original it follows it, with new
+/// files at the end; its members without a file are left out unless
+/// `keep_missing`. The output may be the original.
+fn write_pack(
+    mut original: Option<Pack>,
+    files: Vec<(String, Contents)>,
+    keep_missing: bool,
+    output: &Path,
+) -> Result<(), String> {
+    let follows = original.is_some();
     let entries = (original.as_ref()).map_or(Vec::new(), |pack| pack.entries().to_vec());
     let places: HashSet<String> = (entries.iter())
         .map(|entry| path_name(entry).to_lowercase())
         .collect();
-    let mut files = files_in(folder)?;
-    files.retain(|(name, _)| is_packable(name) || places.contains(&name.to_lowercase()));
-    if files.is_empty() {
-        return Err(format!("{}: no files to pack", folder.display()));
-    }
     let (replaced, new): (Vec<_>, Vec<_>) =
         (files.into_iter()).partition(|(name, _)| places.contains(&name.to_lowercase()));
-    let replaced: HashMap<String, PathBuf> = (replaced.into_iter())
-        .map(|(name, path)| (name.to_lowercase(), path))
+    let mut replaced: HashMap<String, Contents> = (replaced.into_iter())
+        .map(|(name, contents)| (name.to_lowercase(), contents))
         .collect();
 
-    let (mut members, mut edited, mut missing) = (0, 0, 0);
+    let (mut members, mut edited, mut missing, added) = (0, 0, 0, new.len());
     let temporary = write_temporary(output, |out| {
         let mut writer = match &mut original {
             Some(original) => Xp3Writer::like(out, original),
@@ -259,28 +296,31 @@ fn pack(folder: &Path, output: &Path, like: Option<&Path>) -> Result<(), String>
                     writer.copy(original, entry).map_err(error)?;
                     continue;
                 }
-                let Some(path) = replaced.get(&path_name(entry).to_lowercase()) else {
-                    missing += 1;
-                    continue;
+                let data = match replaced.remove(&path_name(entry).to_lowercase()) {
+                    Some(contents) => Some(contents.read()?),
+                    None if keep_missing => None,
+                    None => {
+                        missing += 1;
+                        continue;
+                    }
                 };
-                let data = read_file(path)?;
-                if is_unedited(original, entry, &data) {
-                    writer.copy(original, entry).map_err(error)?;
-                } else {
-                    println!("  edited: {}", entry.name);
-                    writer.add(&entry.name, entry.flags, &data).map_err(error)?;
-                    edited += 1;
+                match data {
+                    Some(data) if !is_unedited(original, entry, &data) => {
+                        println!("  edited: {}", entry.name);
+                        writer.add(&entry.name, entry.flags, &data).map_err(error)?;
+                        edited += 1;
+                    }
+                    _ => writer.copy(original, entry).map_err(error)?,
                 }
                 members += 1;
             }
         }
-        for (name, path) in &new {
-            if like.is_some() {
+        for (name, contents) in new {
+            if follows {
                 println!("  added: {name}");
             }
-            let data = read_file(path)?;
             writer
-                .add(name, 0, &data)
+                .add(&name, 0, &contents.read()?)
                 .map_err(|e| format!("{name}: {e}"))?;
             members += 1;
         }
@@ -290,9 +330,10 @@ fn pack(folder: &Path, output: &Path, like: Option<&Path>) -> Result<(), String>
     drop(original);
     finish_temporary(&temporary, output)?;
 
-    let followed = match like {
-        Some(_) => format!(" ({edited} edited, {} added)", new.len()),
-        None => String::new(),
+    let followed = if follows {
+        format!(" ({edited} edited, {added} added)")
+    } else {
+        String::new()
     };
     println!(
         "packed {members} members into {}{followed}",
@@ -343,16 +384,25 @@ mod tests {
         fs::write(game.join("other.txt"), "").unwrap();
 
         let files = folder.join("out");
-        extract(&game, &files, None).unwrap();
+        let options = ExtractOptions {
+            filter: None,
+            resume: false,
+            convert: false,
+            compose: false,
+            workers: Some(2),
+        };
+        files::extract(&game, &files, &options).unwrap();
         let names: Vec<_> = (files_in(&files).unwrap().into_iter())
             .map(|(name, _)| name)
             .collect();
         assert_eq!(
             names,
             [
+                "data/_files.json",
                 "data/_loop/a.ogg",
                 "data/a.txt",
                 "data/sys/B.tjs",
+                "patch/_files.json",
                 "patch/a.txt"
             ]
         );

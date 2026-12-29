@@ -238,3 +238,9 @@ The authors' notice in those packs, a member whose name asks not to extract
 them, is not written as a file: `list` and `extract` print a note instead, as
 the Python tool does. The crate is `kirikiri`, without a maker's name, as many
 makers use the engine.
+
+**D40. Edited TLG pictures are stored without LZSS.** The packs compress every
+member with zlib, which does better on the plain planes: a patch with 30
+edited pictures takes 4.4 MB, and 5.5 MB if the pictures are compressed with
+the format's own LZSS first. They are always TLG5. The tags of a TLG0 are lost
+when it is edited, as in the Python tool, but `extract` warns of it.
