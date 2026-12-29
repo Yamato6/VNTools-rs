@@ -1,11 +1,52 @@
 # OverflowADV3 data formats
 
-Reverse-engineering notes for the OverflowADV3 engine, gathered from the
-Snow Radish Vacation install (`OF_ADV3.EXE`, data files from 2001).
-Everything here was verified against the shipped files unless marked
-**unverified** or **unknown**.
+The files of OverflowADV3 and, beyond them, what a reimplementation of the
+engine needs. Packs and several pictures are those of
+[OverflowADV2](../overflow-adv2/FORMATS.md).
 
-Status legend: ✅ verified and implemented · 🟡 partly understood · ❓ unknown
+| | |
+|---|---|
+| **Engine** | OverflowADV3 |
+| **Game read** | Snow Radish Vacation (`OF_ADV3.EXE`, data files from 2001) |
+| **Checked** | against the shipped files, unless marked **unverified** or **unknown** |
+
+**The files**
+
+| Files | Format | Section | `vntools adv3` |
+|---|---|---|---|
+| `PACK\*.DAT` | packs | [Pack archives](#pack-archives-dat-), [Member lookup](#member-lookup-loose-files-and-subdat--ghidra-2026-12-23) | `info`, `list`, `extract` |
+| `.evd`, `.img`, `.anm`, `.chd`, `.snw` | pictures and sprites | [Graphics](#graphics), [Sprites](#sprites-chd-248-files-and-anm-char-frames-) | `extract --png` |
+| `.adps`, `.adp4` | sound | [Audio](#audio--container-and-decoders--quality) | `extract --wav` |
+| `.obj` | scripts | [Scripts](#scripts-obj--layout-string-table-and-instruction-set--meaning-of-the-fields), [Expressions](#expressions-mode-05--checked-against-the-engines-evaluator) | `disasm` |
+| the text in them | | [Text shown to the player](#text-shown-to-the-player-textrs--dialogue-speakers-choices-and-titles) | `text` |
+| `SAVE\*.SAV` | saves | [Savegames](#savegames--sizes-paths-and-the-game-saves), [Script variables](#script-variables-saveflsav-) | |
+
+**The engine**
+
+| Part | Section |
+|---|---|
+| script machine | [Script VM](#script-vm-fun_00404694-), [VM details](#vm-details-that-matter-to-a-reimplementation--ghidra-2026-12-10), [`sys` handlers](#sys-handlers-82--names-and-roles-see-the-table) |
+| text on screen | [Message window](#message-window--ghidra-2026-12-10) |
+| sound | [Audio mixer and screen](#audio-mixer-and-screen-ghidra-of_adv3exe-) |
+| effects | [Screen transitions](#screen-transitions-sys-40-and-the-cpu-module--ghidra-and-objdump-2026-12-10) |
+| menus | [The game's screens](#the-games-screens--ghidra-2026-12-10) |
+| functions and globals | [Ghidra findings](#ghidra-findings-of_adv3exe-2026-12-09) |
+
+**Marks.** ✅ verified and implemented · 🟡 partly understood · ❓ unknown.
+
+* [Install layout](#install-layout)
+* [Pack archives (`*.DAT`)](#pack-archives-dat-)
+* [Graphics](#graphics)
+* [Audio](#audio--container-and-decoders--quality)
+* [Scripts (`.obj`)](#scripts-obj--layout-string-table-and-instruction-set--meaning-of-the-fields)
+* [Savegames](#savegames--sizes-paths-and-the-game-saves)
+* [Script variables (`SAVEFL.SAV`)](#script-variables-saveflsav-)
+* [`sys` handlers (82)](#sys-handlers-82--names-and-roles-see-the-table)
+* [Message window](#message-window--ghidra-2026-12-10)
+* [Audio mixer and screen (Ghidra, `OF_ADV3.EXE`)](#audio-mixer-and-screen-ghidra-of_adv3exe-)
+* [Screen transitions (`sys 40`) and the CPU module](#screen-transitions-sys-40-and-the-cpu-module--ghidra-and-objdump-2026-12-10)
+* [The game's screens](#the-games-screens--ghidra-2026-12-10)
+* [Ghidra findings (`OF_ADV3.EXE`, 2026-12-09)](#ghidra-findings-of_adv3exe-2026-12-09)
 
 ## Install layout
 
@@ -882,6 +923,9 @@ bits 20–31  for type 2, the string table id (script_string_table_get)
 and the entries (8 bytes each: table id, index) are at `+0x2a0c`. The
 handler's name is in Ghidra; the ✅/🟡 column says how sure the role is.
 
+<details>
+<summary><b><code>sys</code> handlers (82)</b>: the whole table, 82 rows</summary>
+
 | id | Ghidra name | Role | |
 |---|---|---|---|
 | 01 | `sys_01_text_show` | Shows the queued text entries (`text_show_entries`) | ✅ |
@@ -966,6 +1010,8 @@ handler's name is in Ghidra; the ✅/🟡 column says how sure the role is.
 | f3 | `sys_f3_text_input_sprite_add` | `text_input_dialog`, then `obj_anim_sprite_add` | ✅ |
 | f4 | `sys_f4_open_display_settings` | Opens the Windows display settings (`Rundll32` / `Shell32`) | ✅ |
 | f5 | `sys_f5_noop` | Does nothing | ✅ |
+
+</details>
 
 Shared helpers renamed on the way:
 

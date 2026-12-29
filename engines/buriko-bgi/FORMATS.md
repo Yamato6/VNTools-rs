@@ -1,16 +1,39 @@
 # BGI / Ethornell data formats
 
-大図書館の羊飼い (August, 2013) runs on BGI, the Buriko General Interpreter,
-also known as Ethornell.
+The packs, compression, pictures, sound and scripts of BGI, the Buriko General
+Interpreter, also known as Ethornell.
 
-Everything here was read from the shipped files and from prior work (the
-Python VNTools' BGI Tools, and GARbro through it). Nothing was checked in the
-executable, which is packed.
+| | |
+|---|---|
+| **Engine** | BGI / Ethornell |
+| **Game read** | 大図書館の羊飼い (August, 2013) |
+| **Program** | `BGI.exe`, version 1.566.3, 5 181 440 bytes |
+| **SHA-256** | `7c405e4524245fde4b68cdbb49bb7c80dc8d24d0796e7a34880ac7eb50542c9d` |
+| **Values** | little-endian; names in Shift-JIS |
 
-Build: `BGI.exe`, 5 181 440 bytes, version 1.566.3,
-SHA-256 `7c405e4524245fde4b68cdbb49bb7c80dc8d24d0796e7a34880ac7eb50542c9d`.
+**What is where**
 
-All values are little-endian; names are Shift-JIS.
+| Files | Format | Section | `vntools bgi` |
+|---|---|---|---|
+| `.arc` | packs | [`.arc` packs](#arc-packs) | `list`, `extract`, `repack`, `pack` |
+| compressed members | DSC, and BSE in later games | [DSC](#dsc), [BSE](#bse) | undone by `extract` |
+| pictures | CompressedBG, or raw | [CompressedBG](#compressedbg), [Raw pictures](#raw-pictures) | PNG |
+| sound | `bw` | [Sound](#sound) | Ogg |
+| scripts | `BurikoCompiledScriptVer1.00` | [Scripts](#scripts), [Text](#text) | `disasm`, `text` |
+
+**Source.** Everything was read from the shipped files and from prior work
+(the Python VNTools' BGI Tools, and GARbro through it). Nothing was checked in
+the program, which is packed.
+
+* [Install layout](#install-layout)
+* [`.arc` packs](#arc-packs)
+* [Byte generator](#byte-generator)
+* [DSC](#dsc)
+* [BSE](#bse)
+* [Raw pictures](#raw-pictures)
+* [CompressedBG](#compressedbg)
+* [Sound](#sound)
+* [Scripts](#scripts)
 
 ## Install layout
 

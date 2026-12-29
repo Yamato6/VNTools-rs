@@ -1,9 +1,18 @@
 # overflow-adv2
 
-Readers for **OverflowADV2**, the engine of early Overflow visual novels
-such as **Pure Mail** (2001). Its predecessor, used by Large PonPon (1999),
-is covered by [`overflow-lpp`](../overflow-lpp/), which reuses this crate's
-`.crgb`, `.char` and `.adp4` decoders.
+Reads the data of **OverflowADV2**, the engine of early Overflow visual
+novels. The one before it is in [`overflow-lpp`](../overflow-lpp/), and the one
+after it in [`overflow-adv3`](../overflow-adv3/); both take decoders from here.
+
+| | |
+|---|---|
+| **Tried with** | Pure Mail (2001), ぷれじゃ〜ボックス (Pleasure Box, 2001, build 201) |
+| **Command** | `vntools adv2` |
+| **Played by** | [VNRevival](https://github.com/Yamato6/VNRevival) |
+
+[Format notes](FORMATS.md) · [Commands](#commands) · [Translating](#translating) · [Library](#library) · [User manual](../../docs/MANUAL.md) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -15,9 +24,7 @@ is covered by [`overflow-lpp`](../overflow-lpp/), which reuses this crate's
 | Audio (`.adp4`, `.adps`) | ✅ decode, export to WAV |
 | Pleasure Box extras (`OMAKE\bmp\*.LZ`, Pure Mail Checker `.pmc`) | ✅ unpack, export to PNG and WAV |
 
-Format details: [FORMATS.md](FORMATS.md).
-
-## Command line
+## Commands
 
 ```sh
 vntools adv2 info    "<game>/PACK/GRAPHIC.DAT"
@@ -33,35 +40,32 @@ vntools adv2 text check  "<game>/PACK/SCRIPT.DAT" po
 vntools adv2 pmc "<game>/OMAKE/pmc/"*.pmc --output pmc
 ```
 
-`extract` decompresses LZSS members; `--raw` writes them as stored.
-`--png` converts every image to PNG and `--wav` every sound to WAV; other
-members are written unchanged. `convert` does the same for files that
-are already extracted.
+**`extract`** undoes the compression of the members; `--raw` writes them as
+stored. **`convert`** does the same as `--png` and `--wav` for files already
+extracted.
 
-`disasm` takes `.obj` files or a whole `SCRIPT.DAT` and prints one
-listing per script (or writes `NAME.obj.txt` files with `--output`).
-Strings from the pool are shown inline, jump targets get `Lnnnn:`
-labels, and engine calls with a known purpose are named
-(`sys 0x01 message, 0`).
+* **Pictures** (`--png`) keep their original extension (`HIRO03_1.cgg.png`), as
+  several formats share a name.
+* **Animations** give a PNG for each frame: `NAME.anim.t00_1.png` (track 0,
+  slot 1) for overlays and `NAME.anim.003.png` for sequences. Overlays cover
+  only their rectangle; its place on the screen is in a `vntools:position` text
+  chunk (`x,y`).
+* **Sound** (`--wav`) becomes 16-bit WAV at 44 100 Hz, or at 22 050 Hz in
+  build 201.
+* **Music** (`.adps`) is the intro followed by the loop, which is marked in a
+  `smpl` chunk so that players can repeat it.
 
-`pmc` unpacks the Pure Mail Checker characters of Pleasure Box: one
-folder per file with `picture.png`, the voices (`NN_<event>.wav`) and
+**`disasm`** takes `.obj` files or a whole `SCRIPT.DAT` and prints a listing of
+each script, or writes `NAME.obj.txt` files with `--output`. Strings are shown
+in place, jumps land on `Lnnnn:` labels, and the engine's functions have their
+names (`sys 0x01 message, 0`).
+
+**`pmc`** unpacks the Pure Mail Checker characters of ぷれじゃ〜ボックス: a
+folder for each file, with `picture.png`, the voices (`NN_<event>.wav`) and
 `lines.txt`.
 
-`text export` writes the text shown to the player as PO files, one per
-script, for translation; `text check` checks a translated folder. See
-[Translating](#translating).
-
-Sounds become 44 100 Hz 16-bit WAV files (`NAME.adp4.wav`, mono). Music
-(`.adps`) is written as intro followed by the loop, with the loop marked
-in a `smpl` chunk so players that support it can repeat it.
-
-PNG names keep the original extension (`HIRO03_1.cgg.png`) because
-several formats share a stem. Each animation frame becomes its own PNG:
-`NAME.anim.t00_1.png` (track 0, slot 1) for overlays and
-`NAME.anim.003.png` for sequences. Raw overlay frames cover only their
-rectangle; the screen position is stored in a `vntools:position` text
-chunk (`x,y`).
+**`save`** shows the save state of build 201: flags, and what was read and
+chosen.
 
 ## Translating
 
@@ -129,29 +133,15 @@ let (translation, problems) = Translation::load_dir("mods/es".as_ref())?;
 let (progress, issues) = translation.apply("hiro01.obj", &mut script, &library);
 ```
 
-## Tests with real data
-
-Point `ADV2_GAME_DIR` at the install folder (the one that contains
-`PACK/`):
+## Tests
 
 ```sh
-ADV2_GAME_DIR="/path/to/PMAILDVD" cargo test --release -p overflow-adv2
+cargo test -p overflow-adv2                                     # without the game
+ADV2_GAME_DIR="<game>" cargo test --release -p overflow-adv2
 ```
 
-Without it, those tests are skipped.
+With Pure Mail (the folder with `PACK/`), or ぷれじゃ〜ボックス in
+`PBOX_GAME_DIR`, they read the real install.
 
-## Fuzzing
-
-`fuzz/` has one target per reader: `pack` (both layouts), `lzss`, `lzfile`,
-`image` (every graphics format, picked by the first byte), `audio`, `script`
-(listing and text export in both builds), `save` and `pmc`. It needs nightly
-and `cargo-fuzz`, and it is not part of the workspace:
-
-```sh
-cd engines/overflow-adv2/fuzz
-cargo +nightly fuzz run pack -- -max_total_time=300
-```
-
-On Windows MSVC, the AddressSanitizer runtime (`clang_rt.asan_dynamic-x86_64.dll`,
-shipped with Visual Studio) must be on `PATH`, or the target exits with
-`STATUS_DLL_NOT_FOUND`.
+**Fuzz targets**: `pack` (both layouts), `lzss`, `lzfile`, `image`, `audio`,
+`script`, `save` and `pmc`. How to run them: [Developing](../../docs/DEVELOPING.md#fuzzing).

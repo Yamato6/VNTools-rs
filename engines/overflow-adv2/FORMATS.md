@@ -1,11 +1,43 @@
 # OverflowADV2 data formats
 
-Reverse-engineering notes for the OverflowADV2 engine, gathered from the
-Pure Mail DVD release (`PMAIL.EXE`, 2006 build; data files from 2001).
-Everything here was verified against the shipped files unless marked
-**unverified**.
+The packs, pictures, scripts and sound of OverflowADV2, and of its earlier
+build 201.
 
-Status legend: ✅ understood and implemented · 🟡 partly understood · ❓ unknown
+| | |
+|---|---|
+| **Engine** | OverflowADV2 |
+| **Games read** | Pure Mail, DVD release (`PMAIL.EXE`, 2006 build; data files from 2001); ぷれじゃ〜ボックス (Pleasure Box, 2001, build 201) |
+| **Checked** | against the shipped files, unless marked **unverified** |
+
+**What is where**
+
+| Files | Format | Section | `vntools adv2` |
+|---|---|---|---|
+| `PACK\*.DAT` | packs | [Pack archives](#pack-archives-dat-), [LZSS](#lzss-decodelz-) | `info`, `list`, `extract` |
+| `.crgb`, `.char`, `.anim`, `.img`, `.map`, `.rol`… | pictures | [Graphics](#graphics-) | `extract --png` |
+| `.obj` | scripts | [Scripts](#scripts-obj--bytecode-engine-functions), [Engine functions (`sys`)](#engine-functions-sys) | `disasm` |
+| the text in them | | [Translatable text](#translatable-text-) | `text` |
+| `.adp4`, `.adps`, `.midd` | sound and music | [Audio](#audio-adp4-adps-midd-) | `extract --wav` |
+| `MOVIE\*.AVI` | movies | [Video](#video--identified) | `vntools avi` |
+
+**Only in build 201** (Pleasure Box): [packs](#build-201-packs-),
+[pictures](#build-201-pleasure-box),
+[engine functions](#engine-functions-of-build-201-pleasure-box-),
+[save state](#build-201-save-state--pleasure-box) and
+[extras](#pleasure-box-extras-).
+
+**Marks.** ✅ understood and implemented · 🟡 partly understood · ❓ unknown.
+
+* [Install layout](#install-layout)
+* [CPU helper DLLs](#cpu-helper-dlls-)
+* [LZSS (`DecodeLz`)](#lzss-decodelz-)
+* [Pack archives (`*.DAT`)](#pack-archives-dat-)
+* [Graphics](#graphics-)
+* [Scripts (`.obj`)](#scripts-obj--bytecode-engine-functions)
+* [Audio (`.adp4`, `.adps`, `.midd`)](#audio-adp4-adps-midd-)
+* [Build 201 save state](#build-201-save-state--pleasure-box)
+* [Video](#video--identified)
+* [Pleasure Box extras](#pleasure-box-extras-)
 
 ## Install layout
 

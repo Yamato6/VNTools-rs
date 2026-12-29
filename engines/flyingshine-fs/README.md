@@ -1,9 +1,17 @@
 # flyingshine-fs
 
-Reader and writer for the **`.pd` packs of FlyingShine's FS engine**, used
-by **CROSS†CHANNEL** (2003), and a reader for its **`.dsf` scripts**. The
-packs are ported from the CrossChannel MultiTool of the Python
-[VNTools](https://github.com/Yamato6/VNTools).
+Reads and writes the `.pd` packs of FlyingShine's **FS engine**, and its
+`.dsf` scripts.
+
+| | |
+|---|---|
+| **Tried with** | CROSS†CHANNEL (2003) |
+| **Command** | `vntools fs` |
+| **Ported from** | the CrossChannel MultiTool of the Python [VNTools](https://github.com/Yamato6/VNTools) |
+
+[Format notes](FORMATS.md) · [Commands](#commands) · [Translating](#translating) · [User manual](../../docs/MANUAL.md) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -12,30 +20,7 @@ packs are ported from the CrossChannel MultiTool of the Python
 | Scripts (`.dsf`, `.def`) | ✅ Shift-JIS text; every line classified as the engine does (text, command and arguments, label, comment), written back byte for byte |
 | Text for translation | ✅ PO export, check and apply (rebuilds `script.pd`); a translation is encoded the way the engine draws text (two-byte cells) |
 
-Format details: [FORMATS.md](FORMATS.md).
-
-## Tests and fuzzing
-
-`cargo test -p flyingshine-fs` runs the unit tests. Set `FS_GAME_DIR` to
-the game folder (the one with `cc.exe`) to add `tests/game_data.rs`: every
-member of the five packs is read and every pack is rebuilt and compared
-with the original byte for byte; every script is split into lines,
-classified and written back unchanged, and translating every text into
-itself rebuilds every script byte for byte.
-
-`fuzz/` has `pack`, `script` and `text` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
-(needs a nightly toolchain):
-
-```sh
-cd engines/flyingshine-fs/fuzz
-cargo +nightly fuzz run pack
-```
-
-On Windows the targets are built with AddressSanitizer and need
-`clang_rt.asan_dynamic-x86_64.dll` on `PATH`; it ships with Visual Studio
-in `VC\Tools\MSVC\<version>\bin\Hostx64\x64`.
-
-## Command line
+## Commands
 
 ```sh
 vntools fs list    "<game>/script.pd" --filter cca
@@ -48,22 +33,41 @@ vntools fs text check  "<game>/script.pd" po --fold
 vntools fs text apply  "<game>/script.pd" po --output script.pd --fold
 ```
 
-`disasm` writes each script as a numbered listing (one line per script
-line): `text`, `text>`, `label`, `comment`, or the command with its
-arguments, the statement an `IF` runs and any words the engine never
+**`extract`** and **`pack`** are each other's opposite: `_pdinfo.json` keeps
+the kind of pack and the order. A new pack is written to `<output>.tmp` and
+renamed at the end, so a run that fails never replaces a good one.
+
+**`disasm`** writes each script as a numbered listing, one line per line of
+the script: `text`, `text>`, `label`, `comment`, or the command with its
+arguments, the statement that an `IF` runs and any words the engine never
 reads.
 
-`text export` writes one PO file per script, one message per text line,
-keyed `<script>:<line>` with the line numbers of `disasm`. `text check`
-reports stale translations (the original changed), characters Shift-JIS
-lacks (it has no accented Latin letters), line breaks, and lines or
-scripts too long for the engine, then prints the progress. `text apply`
-writes a new `script.pd` with the translations in; lines whose
-translation has a problem keep the original. `--fold` (both commands)
-writes the characters Shift-JIS lacks in their plain form (`á` → `a`,
-`ñ` → `n`, no `¿ ¡`). The game reads its scripts from `script.pd` only, so
-the new pack replaces the original (keep a copy); the already-read marks
-in `global.dat` do not match a translated script.
+## Translating
 
-`pack` writes to `<output>.tmp` and renames it at the end, so a failed
-run never replaces a good pack with a broken one.
+`text` works on `script.pd`. The steps are in the
+[manual](../../docs/MANUAL.md#translating-a-game); this is what this engine adds:
+
+* **Messages.** One per line of text, with the key `<script>:<line>`: the line
+  numbers are those of `disasm`.
+* **Characters.** Shift-JIS has no accented Latin letters. `--fold`, in `check`
+  and `apply`, writes them in their plain form (`á` → `a`, `ñ` → `n`, no
+  `¿ ¡`).
+* **`check`** reports texts whose original changed, characters that cannot be
+  written, line breaks, and lines or scripts too long for the engine. Those
+  lines keep the original in `apply`.
+* **Installing it.** The game reads its scripts only from `script.pd`, so the
+  new pack replaces the original: keep a copy. The marks of read text in
+  `global.dat` do not match a translated script.
+
+## Tests
+
+```sh
+cargo test -p flyingshine-fs                                     # without the game
+FS_GAME_DIR="<game>" cargo test --release -p flyingshine-fs
+```
+
+With the game (the folder with `cc.exe`): every member of the five packs is
+read and every pack is rebuilt byte for byte; every script is split into lines
+and written back, also with every text translated into itself.
+
+**Fuzz targets**: `pack`, `script` and `text`. How to run them: [Developing](../../docs/DEVELOPING.md#fuzzing).

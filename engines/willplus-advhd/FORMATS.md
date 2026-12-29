@@ -1,17 +1,34 @@
 # WillPlus AdvHD engine data formats
 
-The WillPlus edition of CROSS†CHANNEL (2012) runs on WillPlus' AdvHD
-engine. It is a different release from the FlyingShine one, which runs on
-the FS engine (`flyingshine-fs`). Its data is in `.arc` packs.
+The packs, pictures and scripts of WillPlus' AdvHD engine. This edition of the
+game is not the FlyingShine one, which runs on the
+[FS engine](../flyingshine-fs/FORMATS.md).
 
-Legend: ✅ confirmed in the executable, 🔶 read from the shipped files and
-from prior work (VNTools, the Python tools; arc_unpacker), not yet checked
-in the executable.
+| | |
+|---|---|
+| **Engine** | AdvHD, of WillPlus |
+| **Game read** | CROSS†CHANNEL, WillPlus edition (2012) |
+| **Program** | `CROSSCHANNEL.exe`, dated 2012-10-19, 1 284 608 bytes |
+| **SHA-256** | `f1ecaa413053c6b3a40fd5a4f55135149b2ab5e1e1821061823c37b068d06b7d` |
+| **Module** | `CROSSCHANNEL.dll`, 699 904 bytes |
+| **SHA-256** | `250f819b901c184a4da81f4cc2021b7c545a53eada586cb1aab99dcd8daac953` |
 
-Build: `CROSSCHANNEL.exe`, 1 284 608 bytes, dated 2012-10-19,
-SHA-256 `f1ecaa413053c6b3a40fd5a4f55135149b2ab5e1e1821061823c37b068d06b7d`;
-`CROSSCHANNEL.dll`, 699 904 bytes,
-SHA-256 `250f819b901c184a4da81f4cc2021b7c545a53eada586cb1aab99dcd8daac953`.
+**What is where**
+
+| Files | Format | Section | `vntools advhd` |
+|---|---|---|---|
+| `.arc` | packs | [Packs](#packs-arc-) | `list`, `extract`, `pack` |
+| `WIP`, `MSK`, `MOS` | WIPF pictures and masks | [Pictures](#pictures), [WIPF](#wipf-), [LZSS](#lzss-) | `images`, `images-pack` |
+| `.wsc` | scripts | [Scripts](#scripts-wsc-), [Text](#text-) | `disasm`, `text` |
+
+**Marks.** ✅ confirmed in the program · 🔶 read from the shipped files and
+from prior work (the Python VNTools; arc_unpacker), not yet checked in the
+program.
+
+* [Install layout](#install-layout)
+* [Packs (`.arc`)](#packs-arc-)
+* [Pictures](#pictures)
+* [Scripts (`.wsc`)](#scripts-wsc-)
 
 ## Install layout
 

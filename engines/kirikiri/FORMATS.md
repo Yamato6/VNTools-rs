@@ -1,16 +1,37 @@
 # KiriKiri 2 data formats
 
-ノーブル☆ワークス (Yuzusoft, 2010) runs on KiriKiri 2 with the KAGEX scripts.
+The packs, pictures, sprites and scene databases of KiriKiri 2 with the KAGEX
+scripts.
 
-Everything here was read from the shipped files, from the engine's own scripts
-in `data.xp3` (`Initialize.tjs`, `KAGEnvSceneDB.tjs`) and from prior work (the
-Python VNTools' KiriKiri Tools, and GARbro and FreeMote through it). Nothing
-was checked in the executable. 🔶 marks what no file at hand has.
+| | |
+|---|---|
+| **Engine** | KiriKiri 2.31.2010.425, with KAGEX |
+| **Game read** | ノーブル☆ワークス (Yuzusoft, 2010) |
+| **Program** | `nobleworks.exe`, 3 495 936 bytes |
+| **SHA-256** | `cc7467ab9da57ccdb40c6a73b2dd3038f60378f8fd7c48d52a4d3f1c5f19da34` |
+| **Values** | little-endian, but those of SQLite; text files in Shift-JIS |
 
-Build: `nobleworks.exe`, 3 495 936 bytes, KiriKiri 2.31.2010.425,
-SHA-256 `cc7467ab9da57ccdb40c6a73b2dd3038f60378f8fd7c48d52a4d3f1c5f19da34`.
+**What is where**
 
-All values are little-endian, but those of SQLite; text files are Shift-JIS.
+| Files | Format | Section | `vntools krkr` |
+|---|---|---|---|
+| `.xp3` | packs, and the order they load in | [`.xp3` packs](#xp3-packs), [Load order](#load-order) | `list`, `extract`, `patch`, `pack` |
+| `.tlg` | pictures | [TLG pictures](#tlg-pictures) | PNG |
+| `NAME_1.txt` | tables of layers | [Layered sprites](#layered-sprites) | composed PNG |
+| `.psb` | data | [PSB](#psb) | JSON |
+| `.sdb` | scene databases, with the text | [Text](#text), [Databases](#databases) | `text` |
+
+**Source.** Everything was read from the shipped files, from the engine's own
+scripts in `data.xp3` (`Initialize.tjs`, `KAGEnvSceneDB.tjs`) and from prior
+work (the Python VNTools' KiriKiri Tools, and GARbro and FreeMote through it).
+Nothing was checked in the program. 🔶 marks what no file at hand has.
+
+* [Install layout](#install-layout)
+* [`.xp3` packs](#xp3-packs)
+* [TLG pictures](#tlg-pictures)
+* [Layered sprites](#layered-sprites)
+* [PSB](#psb)
+* [Text](#text)
 
 ## Install layout
 

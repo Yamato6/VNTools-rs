@@ -1,18 +1,40 @@
 # NeXAS engine data formats
 
-マジこい！ (Minato Soft, 2009; 真剣で私に恋しなさい！！) runs on NeXAS, GIGA's
-engine. The Python VNTools' NeXAS Tools were made for its 2012 sequel,
-マジこい！S; the packs are the same.
+The packs, pictures, tables and scripts of NeXAS. The Python VNTools' NeXAS
+Tools were made for this game's 2012 sequel, マジこい！S; the packs are the
+same.
 
-Legend: 🔶 read from the shipped files and from prior work (the Python
-VNTools' NeXAS Tools; GARbro for the pack and its Huffman coding), not
-checked in the executable, but for the functions named with their address.
-Their names are those of `re/ghidra/NexasNameFunctions.java`.
+| | |
+|---|---|
+| **Engine** | NeXAS, of GIGA |
+| **Game read** | マジこい！ (真剣で私に恋しなさい！！; Minato Soft, 2009) |
+| **Program** | `まじこい.exe`, 1 566 208 bytes |
+| **SHA-256** | `92bb353fcb4e5fb1af03caa1ede31ef764910d46b9251099c081a34db95d9d7f` |
+| **Values** | little-endian; names and texts in Shift-JIS |
 
-Build: `まじこい.exe`, 1 566 208 bytes,
-SHA-256 `92bb353fcb4e5fb1af03caa1ede31ef764910d46b9251099c081a34db95d9d7f`.
+**What is where**
 
-All values are little-endian; names and texts are Shift-JIS.
+| Files | Format | Section | `vntools nexas` |
+|---|---|---|---|
+| `.pac` | packs | [`.pac` packs](#pac-packs-), [Huffman coding](#huffman-coding), [LZSS](#lzss) | `list`, `extract`, `repack`, `pack` |
+| `.fil` | masks | [`.fil` masks](#fil-masks-) | PNG |
+| `.spm` | sprites | [`.spm` sprites](#spm-sprites-) | PNG, JSON |
+| `.dat` | tables | [`.dat` tables](#dat-tables-) | CSV, `text` |
+| `.bin` | scripts | [`.bin` scripts](#bin-scripts-) | `disasm`, `text` |
+| `.nmv` | animations | [`.nmv` animations](#nmv-animations-) | JPEG frames |
+
+**Marks.** 🔶 read from the shipped files and from prior work (the Python
+VNTools; GARbro for the pack and its Huffman coding), not checked in the
+program, but for the functions named with their address. Their names are those
+of `re/ghidra/NexasNameFunctions.java`.
+
+* [Install layout](#install-layout)
+* [`.pac` packs](#pac-packs-)
+* [`.fil` masks](#fil-masks-)
+* [`.spm` sprites](#spm-sprites-)
+* [`.dat` tables](#dat-tables-)
+* [`.bin` scripts](#bin-scripts-)
+* [`.nmv` animations](#nmv-animations-)
 
 ## Install layout
 

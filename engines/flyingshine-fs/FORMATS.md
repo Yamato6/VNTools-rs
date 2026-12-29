@@ -1,13 +1,31 @@
 # FlyingShine FS engine data formats
 
-CROSS†CHANNEL (FlyingShine, 2003) keeps its data in `.pd` packs.
+The packs and scripts of FlyingShine's FS engine. Pictures, music and voices
+are plain PNG and Ogg files inside the packs.
 
-Legend: ✅ confirmed in the executable, 🔶 read from the shipped packs and
-from prior work (VNTools, the Python tools), not yet checked in the
-executable.
+| | |
+|---|---|
+| **Engine** | FS, of FlyingShine |
+| **Game read** | CROSS†CHANNEL (2003) |
+| **Program** | `cc.exe`, dated 2003-09-15, 720 896 bytes |
+| **SHA-256** | `12cdcfc78e2d37254f98d18cb3a25ede3942eacfc86ac8ead6c69100a05a59ba` |
 
-Build: `cc.exe`, 720 896 bytes, dated 2003-09-15,
-SHA-256 `12cdcfc78e2d37254f98d18cb3a25ede3942eacfc86ac8ead6c69100a05a59ba`.
+**What is where**
+
+| Files | Format | Section | `vntools fs` |
+|---|---|---|---|
+| `.pd` | packs | [Packs](#packs-pd-) | `list`, `extract`, `pack` |
+| `_pdinfo.json` | what `extract` writes for `pack` | [Extracted folders](#extracted-folders-_pdinfojson) | |
+| `.dsf`, `.def` | scripts, as text | [Scripts](#scripts-dsf-def-), [Dispatch](#dispatch) | `disasm` |
+| the text in them | | [Text](#text), [Translations](#translations) | `text` |
+
+**Marks.** ✅ confirmed in the program · 🔶 read from the shipped packs and
+from prior work (the Python VNTools), not yet checked in the program.
+
+* [Install layout](#install-layout)
+* [Packs (`.pd`)](#packs-pd-)
+* [Extracted folders (`_pdinfo.json`)](#extracted-folders-_pdinfojson)
+* [Scripts (`.dsf`, `.def`)](#scripts-dsf-def-)
 
 ## Install layout
 
@@ -126,6 +144,9 @@ handlers are pushed in this order by `Script_Init` (`0x417d40`); the
 handlers that parse arguments were checked against their `sscanf`
 formats.
 
+<details>
+<summary><b>Dispatch</b>: the whole table, 47 rows</summary>
+
 | # | Name | Handler | Arguments (`sscanf` format) |
 |--:|------|---------|-----------------------------|
 | 0 | (full-width text) | `Cmd_Text` `0x415490` | the whole line |
@@ -175,6 +196,8 @@ formats.
 | 57 | `DST` | `0x416a90` | |
 | 58 | `GEF` | `0x415190` | `GEF %d %d %d` |
 | 59 | (no match) | `Cmd_Text` | the whole line |
+
+</details>
 
 Names with a trailing space are listed with it: `TS 0` is a command but
 `TS0` would be text.

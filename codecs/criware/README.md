@@ -1,10 +1,17 @@
 # criware
 
-Reader and writer for **CRI Middleware's `.cpk` packs**, the **`@UTF`
-tables** that describe them and **CRILAYLA** compression. CROSS†CHANNEL
--Final Complete- (the Yeti engine, see [`yeti-regista`](../../engines/yeti-regista/))
-ships its data this way, as do many other games built on CRIWARE. Ported
-from the Yeti Tools of the Python [VNTools](https://github.com/Yamato6/VNTools).
+Reads and writes the containers of **CRI Middleware**: `.cpk` packs, the
+`@UTF` tables that describe them and CRILAYLA compression.
+
+| | |
+|---|---|
+| **Tried with** | CROSS†CHANNEL -Final Complete-, through [`yeti-regista`](../../engines/yeti-regista/) |
+| **Command** | the one of the engine: `vntools yeti` |
+| **Ported from** | the Yeti Tools of the Python [VNTools](https://github.com/Yamato6/VNTools) |
+
+[Format notes](FORMATS.md) · [User manual](../../docs/MANUAL.md) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -14,26 +21,7 @@ from the Yeti Tools of the Python [VNTools](https://github.com/Yamato6/VNTools).
 | CRILAYLA | ✅ decompress; same output as the Python tool |
 | HCA sound | ✅ detected and copied as is |
 
-Format details: [FORMATS.md](FORMATS.md).
-
-## Tests and fuzzing
-
-`cargo test -p criware` runs the unit tests. The checks against the game
-are in `engines/yeti-regista/tests/game_data.rs`.
-
-`fuzz/` has `utf`, `cpk` and `crilayla` targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
-(needs a nightly toolchain):
-
-```sh
-cd codecs/criware/fuzz
-cargo +nightly fuzz run cpk -- -max_len=65536
-```
-
-On Windows the targets are built with AddressSanitizer and need
-`clang_rt.asan_dynamic-x86_64.dll` on `PATH`; it ships with Visual Studio
-in `VC\Tools\MSVC\<version>\bin\Hostx64\x64`.
-
-## Command line
+## Commands
 
 The packs are read through the engine that uses them:
 
@@ -42,3 +30,11 @@ vntools yeti list    "<game>/data/sys.cpk"
 vntools yeti extract "<game>/data/bg.cpk" --output extracted/bg --ids 0-40
 vntools yeti pack    "<game>/data/sys.cpk" extracted/sys --output sys.cpk
 ```
+
+## Tests
+
+`cargo test -p criware` runs the unit tests. Those with the game are in
+`engines/yeti-regista/tests/game_data.rs`.
+
+**Fuzz targets**: `utf`, `cpk` (`-max_len=65536`) and `crilayla`. How to run
+them: [Developing](../../docs/DEVELOPING.md#fuzzing).

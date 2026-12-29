@@ -1,9 +1,17 @@
 # overflow-mainsystem
 
-Readers for Overflow's modular **MainSystem** engine, used by
-**妹でいこう！** (Imouto de Ikou!, PlentyOfPretty, 2002) and, in a later
-generation with XML scripts, by **サマー・ラディッシュ・バケーション！！ Ver1.1**
-(Summer Radish Vacation!!, 2004).
+Reads and writes the data of **MainSystem**, Overflow's modular engine, in its
+two generations.
+
+| | |
+|---|---|
+| **Tried with** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002); サマー・ラディッシュ・バケーション！！ Ver1.1 (Summer Radish Vacation!!, 2004), with XML scripts |
+| **Command** | `vntools mainsystem`, or `vntools ms` |
+| **Played by** | [VNRevival](https://github.com/Yamato6/VNRevival) |
+
+[Format notes](FORMATS.md) · [Commands](#commands) · [Translating](#translating) · [User manual](../../docs/MANUAL.md) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 ### 妹でいこう！
 
@@ -30,40 +38,48 @@ generation with XML scripts, by **サマー・ラディッシュ・バケーシ�
 | Opening movie `summer_op.mpg` | ✅ through the [`mpeg1`](../../codecs/mpeg1/) crate |
 | Engine behaviour (title, save dialog, popup menu, settings, quick save, back to choice, voices) | ✅ documented from the modules |
 
-Format details, with the engine addresses they come from:
-[FORMATS.md](FORMATS.md).
-
-## Testing
-
-The game-data tests read the real install. Set `MAINSYSTEM_GAME_DIR` to the
-folder that contains `pack\` and `SAVE\`:
+## Commands
 
 ```sh
-MAINSYSTEM_GAME_DIR="D:/Visual Novel/OVERFLOW/PlentyOfPretty" cargo test -p overflow-mainsystem
+vntools ms info    "<game>/PACK/GRAPHIC.cmp"
+vntools ms list    "<game>/PACK/SCRIPT.cmp"
+vntools ms extract "<game>/PACK/GRAPHIC.cmp" --output extracted/graphic --convert
+vntools ms disasm  "<game>/PACK/SCRIPT.cmp" --output disasm
+vntools ms text export "<game>/PACK/SCRIPT.cmp" --output po --lang es
+vntools ms text check  "<game>/PACK/SCRIPT.cmp" po
+vntools ms save    "<game>/SAVE/LOCAL0000.DAT"
+vntools ms ini     "<game>/ENGINE.INI"
 ```
 
-For Summer Radish Vacation!!, set `SUMMER_RADISH_GAME_DIR` to the folder
-that contains `PACK\` (and `SAVE\`, after a first run):
+| Command | What it does |
+|---|---|
+| `extract --convert` | pictures to PNG, with the mouth frames of `.CGD` and `.CHR` and a listing of each `.MANP` animation |
+| `disasm` | a listing of each script, `.scr` or `.xml` |
+| `save` | shows saves, read marks and message histories. It only reads |
+| `ini` | shows a profile of Summer Radish Vacation!! as the engine reads it |
+
+The crate can also write packs, scripts, saves and profiles; the command line
+does not.
+
+## Translating
+
+The PO files are for VNRevival, and are never written back into the game. The
+steps are in the [manual](../../docs/MANUAL.md#translating-a-game). In Summer Radish
+Vacation!! the messages have the number of their `STR` element as key.
+
+## Tests
 
 ```sh
-SUMMER_RADISH_GAME_DIR="D:/Visual Novel/OVERFLOW/SummerRadish1.1" cargo test -p overflow-mainsystem
+cargo test -p overflow-mainsystem                         # without the games
+MAINSYSTEM_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
+SUMMER_RADISH_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
 ```
 
-Without the variables, those tests are skipped.
+The first variable is the folder of 妹でいこう！ with `pack\` and `SAVE\`; the
+second, that of Summer Radish Vacation!! with `PACK\` (and `SAVE\`, after a
+first run).
 
-## Fuzzing
-
-`fuzz/` has one target per reader: `pack`, `lz`, `graphic`, `script`,
-`save`, `xml_script`, `ini_utf16` and `xml_save`. All but `pack` and
-`graphic` also check that the crate reads back what it writes. Run
-`xml_script` with `-max_len=16384` and `ini_utf16` with `-max_len=4096`. It needs nightly and `cargo-fuzz`, and it is not
-part of the workspace:
-
-```sh
-cd engines/overflow-mainsystem/fuzz
-cargo +nightly fuzz run graphic -- -max_total_time=180 -max_len=65536
-```
-
-On Windows MSVC, the AddressSanitizer runtime (`clang_rt.asan_dynamic-x86_64.dll`,
-shipped with Visual Studio) must be on `PATH`, or the target exits with
-`STATUS_DLL_NOT_FOUND`.
+**Fuzz targets**: `pack`, `lz`, `graphic`, `script`, `save`, `xml_script`
+(`-max_len=16384`), `ini_utf16` (`-max_len=4096`) and `xml_save`. All but `pack`
+and `graphic` also check that the crate reads back what it writes. How to run
+them: [Developing](../../docs/DEVELOPING.md#fuzzing).

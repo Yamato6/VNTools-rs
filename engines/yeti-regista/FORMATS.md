@@ -1,19 +1,40 @@
 # Yeti/Regista engine data formats
 
-CROSS†CHANNEL -Final Complete- (PC, 2014) runs on Yeti's engine (Regista).
-The PC release is a port of the Xbox 360 one, so its textures keep the
-Xbox 360 layout. It is a different release from the FlyingShine one
-(`flyingshine-fs`) and the WillPlus one (`willplus-advhd`). Its data is in
-CRIWARE `.cpk` packs, read by the `criware` crate.
+The compression, textures and scripts of Yeti's engine (Regista). The PC
+release is a port of the Xbox 360 one, so its textures keep that console's
+layout. Its packs are CRIWARE's, read by [`criware`](../../codecs/criware/FORMATS.md).
 
-Legend: 🔶 read from the shipped files and from prior work (the Python
-VNTools' Yeti Tools; yetireg_tools and yet-cc-rs for the LZSS), not
-checked in the executable.
+| | |
+|---|---|
+| **Engine** | Yeti / Regista |
+| **Game read** | CROSS†CHANNEL -Final Complete- (PC, 2014) |
+| **Program** | `cc.exe`, dated 2014-09-09, 1 751 040 bytes |
+| **SHA-256** | `d9b6405bceb2f12f57d24bb3e32825d8beec6903f499dc98b48cfacb9c17853e` |
+| **Module** | `cc.dll`, 896 000 bytes |
+| **SHA-256** | `8388ff015c40528364569eb36c300bb9e76a26e680bf73d6d8a11e16f437a748` |
 
-Build: `cc.exe`, 1 751 040 bytes, dated 2014-09-09,
-SHA-256 `d9b6405bceb2f12f57d24bb3e32825d8beec6903f499dc98b48cfacb9c17853e`;
-`cc.dll`, 896 000 bytes,
-SHA-256 `8388ff015c40528364569eb36c300bb9e76a26e680bf73d6d8a11e16f437a748`.
+**What is where**
+
+| Files | Format | Section | `vntools yeti` |
+|---|---|---|---|
+| `.cpk` | CRIWARE packs | [CRIWARE's notes](../../codecs/criware/FORMATS.md) | `list`, `extract`, `pack` |
+| members of `sys.cpk`, `sn.bin` | compressed | [Yeti LZSS](#yeti-lzss-) | undone by `extract` |
+| members with several files | paks | [Pak containers](#pak-containers-) | undone by `images` |
+| `.xtx` | textures | [XTX textures](#xtx-textures-) | `images`, `images-pack` |
+| `sn.bin` | scripts | [sn.bin scripts](#snbin-scripts-) | `disasm`, `text` |
+
+This is a different release from the [FlyingShine](../flyingshine-fs/FORMATS.md)
+and [WillPlus](../willplus-advhd/FORMATS.md) ones.
+
+**Marks.** 🔶 read from the shipped files and from prior work (the Python
+VNTools' Yeti Tools; yetireg_tools and yet-cc-rs for the LZSS), not checked in
+the program.
+
+* [Install layout](#install-layout)
+* [Yeti LZSS](#yeti-lzss-)
+* [Pak containers](#pak-containers-)
+* [XTX textures](#xtx-textures-)
+* [sn.bin scripts](#snbin-scripts-)
 
 ## Install layout
 

@@ -1,8 +1,17 @@
 # mpeg1
 
-Movies of old Windows games: an **MPEG-1 program stream** demuxer and
-decoders for **MPEG-1 video** and **MPEG-1 Layer II** sound, in safe Rust
-with no dependencies on codecs or system libraries.
+Movies of old Windows games: an **MPEG-1 program stream** reader and decoders
+for **MPEG-1 video** and **Layer II** sound, in safe Rust, without codecs or
+system libraries.
+
+| | |
+|---|---|
+| **Command** | `vntools mpeg` |
+| **Compared with** | FFmpeg, used only to check the output |
+
+[Format notes](FORMATS.md) · [User manual](../../docs/MANUAL.md#movies) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -11,16 +20,18 @@ with no dependencies on codecs or system libraries.
 | MPEG-1 audio Layer II (ISO 11172-3) | ✅ mono, stereo, joint stereo, dual channel |
 | Layers I and III, MPEG-2 | ❌ |
 
-Checked against FFmpeg (used only as an oracle) on the opening movie of
-果てしなく青い、この空の下で…。 (5531 pictures and 184.555 s of sound) and
-on that of サマー・ラディッシュ・バケーション！！ Ver1.1 (`summer_op.mpg`,
-3721 pictures at 8 Mbit/s), and on the three movies of CROSS†CHANNEL,
-WillPlus edition (`ccop_a.dat`, `ccop_b.dat`, `ED.dat`, 800×600), and on the
-seven of マジこい！ (`Opening.mpg`, 1280×720, and six endings, 800×600), and
-on the six `.mpg` of グリザイアの果実 (1024×576).
-Format details and results: [FORMATS.md](FORMATS.md).
+**Tried with** the movies of these games:
 
-## Command line
+| Game | Movies |
+|---|---|
+| 果てしなく青い、この空の下で…。 | the opening: 5531 pictures and 184.555 s of sound |
+| サマー・ラディッシュ・バケーション！！ Ver1.1 | `summer_op.mpg`: 3721 pictures at 8 Mbit/s |
+| CROSS†CHANNEL, WillPlus edition | `ccop_a.dat`, `ccop_b.dat`, `ED.dat`: 800×600 |
+| マジこい！ | `Opening.mpg`, 1280×720, and six endings, 800×600 |
+| グリザイアの果実 | six `.mpg`: 1024×576 |
+| 大図書館の羊飼い | `movie.mpg` and `mvop.mpg` |
+
+## Commands
 
 ```sh
 vntools mpeg info   "<game>/TITLE.DAT"
@@ -53,15 +64,16 @@ written out from the standards. The synthesis window (ISO 11172-3, table
 2^-16. The IDCT follows the Independent JPEG Group's `jrevdct.c`; this
 software is based in part on the work of the Independent JPEG Group.
 
-## Tests and fuzzing
+## Tests
 
 ```sh
-TCD3_GAME_DIR="/path/to/AO_VO" cargo test --release -p mpeg1   # or MPEG1_MOVIE=movie.mpg
+cargo test -p mpeg1                                       # without a movie
+TCD3_GAME_DIR="<game>" cargo test --release -p mpeg1      # or MPEG1_MOVIE=movie.mpg
 ```
 
-Without either variable, the tests that need a real movie are skipped.
-`tests/reference.rs` compares every frame and sample with raw output from
-another decoder; see the file for how. `tests/robustness.rs` is a
-mutation fuzzer on stable Rust, and `fuzz/` has the same targets for
-[cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
-(`cargo +nightly fuzz run video`; also `demux`, `audio`).
+`tests/reference.rs` compares every frame and sample with the raw output of
+another decoder; the file tells how. `tests/robustness.rs` is a small fuzzer on
+stable Rust.
+
+**Fuzz targets**: `demux`, `video` and `audio`. How to run them:
+[Developing](../../docs/DEVELOPING.md#fuzzing).

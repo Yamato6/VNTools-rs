@@ -1,4 +1,5 @@
-"""Draws the icon of vntools-gui and writes every format it is used in.
+"""Draws the icon of vntools-gui, in every format it is used in, and the
+banner of the README.
 
 The icon is the seal that the window shows, 蔵 ("storehouse") in vermilion
 with a paper rule, on a rounded square of the window's ink. The character is
@@ -10,7 +11,7 @@ given with --font. Needs Pillow.
 Writes, next to this script: vntools.png (1024 px), vntools-256.png (the
 icon of the window, embedded in the program), vntools-seal.png (96 px, only
 the seal: the window's icon in Windows, where it is seen small), vntools.ico
-(Windows) and vntools.icns (macOS).
+(Windows) and vntools.icns (macOS); and docs/images/banner.png (1280 x 400).
 """
 
 import argparse
@@ -24,11 +25,13 @@ SIZE = 1024
 # Drawn larger and scaled down, for smooth edges.
 SUPER = 4
 OUT = Path(__file__).resolve().parent
+IMAGES = OUT.parents[2] / "docs" / "images"
 
 # The colours of src/theme.rs.
 INK_TOP = (28, 31, 45)
 INK = (17, 19, 28)
 PAPER = (243, 235, 221)
+MUTED = (167, 159, 148)
 VERMILION = (232, 92, 66)
 
 
@@ -90,6 +93,30 @@ def draw(size, font_file, is_small):
     return icon.resize((size, size), Image.LANCZOS)
 
 
+def banner(font_file):
+    width, height = 1280, 400
+    s = SUPER
+    size = (width * s, height * s)
+    ink = Image.linear_gradient("L").resize(size)
+    image = Image.composite(Image.new("RGBA", size, INK + (255,)), Image.new("RGBA", size, INK_TOP + (255,)), ink)
+    # The seal alone, out of the icon.
+    side = 1024
+    margin = round(150 * side / SIZE)
+    seal = draw(side, font_file, False).crop((margin, margin, side - margin, side - margin))
+    # The ink that shows at its rounded corners goes with the banner's.
+    corners = Image.new("L", seal.size, 0)
+    ImageDraw.Draw(corners).rounded_rectangle((0, 0, seal.width - 1, seal.height - 1), radius=95, fill=255)
+    seal.putalpha(corners)
+    seal = seal.resize((230 * s, 230 * s), Image.LANCZOS)
+    image.alpha_composite(seal, (110 * s, 85 * s))
+    d = ImageDraw.Draw(image)
+    d.text((405 * s, 78 * s), "VNTools-rs", font=load_font(font_file, 112 * s, 800), fill=PAPER)
+    line = load_font(font_file, 36 * s, 500)
+    d.text((412 * s, 226 * s), "Open, extract and translate", font=line, fill=PAPER)
+    d.text((412 * s, 274 * s), "the data of old visual novels", font=line, fill=MUTED)
+    return image.resize((width, height), Image.LANCZOS).convert("RGB")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--font", help="Noto Sans JP font file")
@@ -104,6 +131,7 @@ def main():
     sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
     images = [draw(size, font, size < 48) for size in sizes]
     images[-1].save(OUT / "vntools.ico", sizes=[(n, n) for n in sizes], append_images=images[:-1])
+    banner(font).save(IMAGES / "banner.png", optimize=True)
 
 
 if __name__ == "__main__":

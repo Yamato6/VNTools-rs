@@ -1,7 +1,16 @@
 # topcat-tcd3
 
-Readers for **TOPCAT's engine with `TCD3` packs**, used by
-**果てしなく青い、この空の下で…。[完全版]** (2009).
+Reads the data of **TOPCAT's engine with `TCD3` packs**.
+
+| | |
+|---|---|
+| **Tried with** | 果てしなく青い、この空の下で…。[完全版] (2009) |
+| **Command** | `vntools tcd3` |
+| **Played by** | [VNRevival](https://github.com/Yamato6/VNRevival) |
+
+[Format notes](FORMATS.md) · [Commands](#commands) · [Translating](#translating) · [User manual](../../docs/MANUAL.md) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -14,31 +23,7 @@ Readers for **TOPCAT's engine with `TCD3` packs**, used by
 | `AO_VO.TSD` start-up list | ✅ read and write |
 | `SAVE\SYSTEM.DAT`, `SAVE\SAVEnnn.DAT` | ✅ read and write; checked against a real slot |
 
-Format details: [FORMATS.md](FORMATS.md).
-
-## Tests and fuzzing
-
-`cargo test -p topcat-tcd3` runs the unit tests and
-`tests/robustness.rs`, a small mutation fuzzer on stable Rust: every
-reader (LZ, `.SPD`, `.TCT` and scripts, packs, start-up list and saves,
-the movie container, translation markup) gets damaged input and must
-return an error, never panic. Set `TCD3_GAME_DIR` to the game folder to
-add `tests/game_data.rs` and use real files as seeds.
-
-`fuzz/` has the same targets for [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
-(needs a nightly toolchain):
-
-```sh
-cd engines/topcat-tcd3/fuzz
-cargo +nightly fuzz run spd       # also: lz, script, pack, save, movie, markup
-```
-
-On Windows the targets are built with AddressSanitizer and need
-`clang_rt.asan_dynamic-x86_64.dll` on `PATH`; it ships with Visual Studio
-in `VC\Tools\MSVC\<version>\bin\Hostx64\x64`. Seeds go in
-`fuzz/corpus/<target>/` (ignored by git, as they come from the game).
-
-## Command line
+## Commands
 
 ```sh
 vntools tcd3 info    "<game>/DATA.TCD"
@@ -55,13 +40,13 @@ vntools tcd3 movie "<game>/TITLE.DAT"
 vntools tcd3 census "<game>"
 ```
 
-Members are written under one folder per pack directory (`GD/SYS/…`).
-`--convert` turns `.SPD` into PNG and `.TCT` into its unpacked bytecode
-(`.bin`). `disasm` writes one text file per script with labels, command
-names, arguments, expressions and text; each line starts with the record's
-offset in hex, then its source line number. `save` only reads: it shows
-`AO_VO.TSD`, the settings and progress in `SYSTEM.DAT`, or what a slot
-holds, and can write a slot's thumbnail.
+| Command | What it does |
+|---|---|
+| `extract` | writes the members in the folders of the pack (`GD/SYS/…`). `--convert` turns `.SPD` into PNG and `.TCT` into its unpacked bytecode (`.bin`) |
+| `disasm` | writes a text file for each script, with labels, command names, arguments, expressions and text. Each line starts with its offset in hex, then its source line number |
+| `save` | shows `AO_VO.TSD`, the settings and progress in `SYSTEM.DAT`, or what a slot holds; `--thumbnail` writes the slot's picture. It only reads |
+| `movie` | describes the opening movie, which [`vntools mpeg`](../../codecs/mpeg1/) decodes |
+| `census` | counts how the scripts use each command, and checks the files they name |
 
 ## Translating
 
@@ -107,10 +92,13 @@ Rules:
 ## Tests
 
 ```sh
-TCD3_GAME_DIR="D:/Games/AO_VO" cargo test -p topcat-tcd3
+cargo test -p topcat-tcd3                                     # without the game
+TCD3_GAME_DIR="<game>" cargo test --release -p topcat-tcd3
 ```
 
-Without `TCD3_GAME_DIR` the game-data tests are skipped. With it they open
-the four packs, check the counts, directories and member tiling, decode
-every image, parse every script, check the message structure and export
-the text, applying an identity translation.
+With the game (the folder with `AO_VO.exe`): the four packs are read whole,
+every picture is decoded, every script is read, and the text is exported and
+applied back. `tests/robustness.rs` is a small fuzzer on stable Rust; with the
+game it starts from its files.
+
+**Fuzz targets**: `spd`, `lz`, `script`, `pack`, `save`, `movie` and `markup`. How to run them: [Developing](../../docs/DEVELOPING.md#fuzzing).

@@ -1,10 +1,27 @@
 # MPEG-1 movies
 
-Notes for the `mpeg1` crate: what it implements of ISO 11172 parts 1–3,
-and how it compares with another decoder. The test movie is the opening
-of 果てしなく青い、この空の下で…。 (`TITLE.DAT`, 48 MB): 640×480 at
-29.97 fps, 5531 pictures (312 I, 1540 P, 3679 B, in 312 groups of
-`I B B P B B …`), and 44.1 kHz stereo Layer II at 192 kbit/s.
+What the `mpeg1` crate implements of ISO 11172, parts 1 to 3, and how it
+compares with another decoder.
+
+| | |
+|---|---|
+| **Test movie** | `TITLE.DAT` (48 MB), the opening of 果てしなく青い、この空の下で…。 |
+| **Video** | 640×480 at 29.97 fps, 5531 pictures: 312 I, 1540 P and 3679 B, in 312 groups of `I B B P B B …` |
+| **Sound** | Layer II, 44.1 kHz stereo at 192 kbit/s |
+
+**What is where**
+
+| Part | Section |
+|---|---|
+| the file: packs and packets | [Program stream](#program-stream-psrs-) |
+| video, step by step | [Units](#units) → [Macroblocks](#macroblocks) → [Motion vectors](#motion-vectors) → [Coefficients](#coefficients) → [IDCT](#idct) → [Display order](#display-order) |
+| sound, step by step | [Frame](#frame) → [Allocation](#allocation) → [Scale factors](#scale-factors) → [Samples and synthesis](#samples-and-synthesis) |
+| results | [video](#compared-with-ffmpeg), [sound](#compared-with-ffmpeg-1), [Robustness](#robustness) |
+
+* [Program stream (`ps.rs`)](#program-stream-psrs-)
+* [Video (`video/`)](#video-video-)
+* [Audio, Layer II (`audio/`)](#audio-layer-ii-audio-)
+* [Robustness](#robustness)
 
 ## Program stream (`ps.rs`) ✅
 

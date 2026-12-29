@@ -1,26 +1,58 @@
 # TOPCAT TCD3 engine data formats
 
-果てしなく青い、この空の下で…。[完全版] (TOPCAT, 2009) runs on TOPCAT's
-in-house engine with `TCD3` packs. The same pack family (`TCD2`, `TCD3`)
-is used by other TOPCAT titles; this document only covers what was checked
-against this game.
+The files and the interpreter of TOPCAT's in-house engine. The same family of
+packs (`TCD2`, `TCD3`) is used by other TOPCAT titles; this document only
+covers what was checked against this game.
 
-Legend: ✅ confirmed in the executable, 🔶 inferred from the data or from
-prior work (GARbro) and not yet confirmed in the executable.
+| | |
+|---|---|
+| **Engine** | TOPCAT's, with `TCD3` packs |
+| **Game read** | 果てしなく青い、この空の下で…。[完全版] (2009) |
+| **Program** | `AO_VO.exe` 1.0.0.1 after the 2009-11-02 fix, 425 984 bytes; the addresses are of this build |
+| **SHA-256** | `464d456ba44522e3560c2e01bfbce571f4bd9c3826759094e5bee1e8f3e64837` |
 
-Addresses are for `AO_VO.exe` 1.0.0.1 after the 2009-11-02 fix
-(425 984 bytes,
-SHA-256 `464d456ba44522e3560c2e01bfbce571f4bd9c3826759094e5bee1e8f3e64837`).
-The function names used below are applied to a Ghidra project by
-`re/ghidra/Tcd3NameFunctions.java`. The build before the fix (dated
-2009-10-07, same size,
-SHA-256 `50d468bf1f98ebd1ff2f8f13e2abb5f096a6cc6fe572d86fd0ebb609bc255dd1`)
-has the same data addresses but different code: most functions after
-`Vm_Jump` sit 0x60 higher, and from `Cmd_Sound` on 0x50 higher. Check the
-hash before using the addresses.
-Prior work: GARbro's `ArcFormats/TopCat` (MIT) reads `TCD2`/`TCD3` and
-`SPD`; it was used as a map, and every field below was checked in the
-executable.
+**The files**
+
+| Files | Format | Section | `vntools tcd3` |
+|---|---|---|---|
+| `DATA*.TCD` | packs | [Pack archives](#pack-archives-tcd-) | `info`, `list`, `extract` |
+| `.SPD` | pictures | [Images](#images-spd-) | `extract --convert` |
+| `.OGG` | sound | [Audio](#audio-ogg--container) | |
+| `.TCT` | scripts | [Scripts](#scripts-tct--container-and-bytecode--semantics), [Opcodes](#opcodes-), [Messages](#messages-) | `disasm`, `census`, `text` |
+| `AO_VO.TSD` | start-up list | [Start-up list](#start-up-list-ao_votsd-) | `save` |
+| `SAVE\*.DAT` | saves | [Save files](#save-files--layout--some-fields) | `save` |
+| `TITLE.DAT` | movie | [Opening movie](#opening-movie-titledat-) | `movie`, `vntools mpeg` |
+
+**The engine**: [Interpreter](#interpreter), [Messages on screen](#messages-on-screen-) and
+[System screens](#system-screens--layout).
+
+**Marks.** ✅ confirmed in the program · 🔶 inferred from the data or from
+prior work and not yet confirmed in the program.
+
+> **Check the hash before using the addresses.** The build before the fix
+> (dated 2009-10-07, same size, SHA-256
+> `50d468bf1f98ebd1ff2f8f13e2abb5f096a6cc6fe572d86fd0ebb609bc255dd1`) has the
+> same data addresses but different code: most functions after `Vm_Jump` sit
+> 0x60 higher, and from `Cmd_Sound` on 0x50 higher.
+
+The function names are applied to a Ghidra project by
+`re/ghidra/Tcd3NameFunctions.java`. Prior work: GARbro's `ArcFormats/TopCat`
+(MIT) reads `TCD2`/`TCD3` and `SPD`; it was used as a map, and every field
+below was checked in the program.
+
+* [Install layout](#install-layout)
+* [Pack archives (`*.TCD`)](#pack-archives-tcd-)
+* [Images (`.SPD`)](#images-spd-)
+* [Audio (`.OGG`)](#audio-ogg--container)
+* [Scripts (`.TCT`)](#scripts-tct--container-and-bytecode--semantics)
+* [Interpreter](#interpreter)
+* [Messages on screen](#messages-on-screen-)
+* [System screens](#system-screens--layout)
+* [Start-up list (`AO_VO.TSD`)](#start-up-list-ao_votsd-)
+* [Save files](#save-files--layout--some-fields)
+* [Opening movie (`TITLE.DAT`)](#opening-movie-titledat-)
+* [Files the scripts name](#files-the-scripts-name-)
+* [Still to reverse](#still-to-reverse)
 
 ## Install layout
 

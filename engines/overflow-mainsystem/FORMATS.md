@@ -1,12 +1,34 @@
 # Overflow MainSystem formats
 
-Notes on the data of 妹でいこう！ (Imouto de Ikou!, Overflow / PlentyOfPretty,
-2002). Each field gives its source: a function address in one of the
+The files of Overflow's modular engine, in its two generations.
+
+| | First generation | Second generation, with XML scripts |
+|---|---|---|
+| **Game read** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002) | サマー・ラディッシュ・バケーション！！ Ver1.1 (2004) |
+| **Where** | the first sections | [Summer Radish Vacation!!](#summer-radish-vacation) |
+| **Addresses** | of its modules | of its own modules, which are different |
+
+**What is where**
+
+| Files | First generation | Second generation | `vntools ms` |
+|---|---|---|---|
+| `.CMP` packs | [packs](#cmp-packs-filesystemmod), [LZ](#lz-fun_10001000) | [packs](#packs) | `info`, `list`, `extract` |
+| pictures | [pictures](#pictures), [mouths](#mouth-animation-gobj_subanimemod), [`MANP` animations](#manp-animations-seqs-fun_10001680), [`.CMAP` click maps](#cmap-click-maps-clickablemapmod) | [pictures](#pictures-1) | `extract --convert` |
+| sound | Ogg | [sound](#sound) | |
+| scripts | [`.scr` scripts](#scripts-scr), [commands](#commands) | [XML scripts](#xml-scripts) | `disasm`, `text` |
+| profiles | | [Profiles](#profiles-ini-localprofilemod) | `ini` |
+| saves | [saves](#saves-save-scrthdll) | [saves](#saves-saveglobaldat-savelocalnnnndat) | `save` |
+| movie | [AVI, Indeo 5](../../codecs/indeo/FORMATS.md) | [MPEG-1](#opening-movie-summer_opmpg) | `vntools avi`, `vntools mpeg` |
+
+**Source.** Each field gives its own: a function address in one of the
 engine's modules, or "inferred" when it comes only from the data.
 
-The last section, "Summer Radish Vacation!!", covers the later XML-script
-generation of the engine. Its modules differ from 妹でいこう！'s, so the
-addresses in the other sections do not apply to it.
+* [Install layout](#install-layout)
+* [`.CMP` packs (`FileSystem.mod`)](#cmp-packs-filesystemmod)
+* [Pictures](#pictures)
+* [Scripts (`.scr`)](#scripts-scr)
+* [Saves (`SAVE\`, `scrth.dll`)](#saves-save-scrthdll)
+* [Summer Radish Vacation!!](#summer-radish-vacation)
 
 ## Install layout
 

@@ -1,9 +1,26 @@
 # AVI, Indeo Video 5 and Microsoft ADPCM
 
-Notes for the `indeo` crate. The video notes were checked on Pure Mail's
-opening movie (`MOVIE/PM01S_I5.AVI`, 320 × 240, and `MOVIE/PM01L_I5.AVI`,
-640 × 480): every frame of both decodes to exactly the same pixels as
-FFmpeg's decoder.
+What the `indeo` crate reads of the movies of old Windows games.
+
+| | |
+|---|---|
+| **Movies read** | Pure Mail's `PM01S_I5.AVI` (320 × 240) and `PM01L_I5.AVI` (640 × 480); 妹でいこう！'s `OPEN.avi` |
+| **Compared with** | FFmpeg: every frame of Pure Mail's movies decodes to exactly the same pixels |
+
+**What is where**
+
+| Part | Section |
+|---|---|
+| the file: streams and chunks | [AVI](#avi) |
+| sound | [Microsoft ADPCM](#microsoft-adpcm-format-2) |
+| video, from the frame down to the block | [Frame](#frame) → [Band](#band) → [Tile](#tile) → [Block](#block) |
+| from numbers to pixels | [Inverse transform](#inverse-transform), [Motion compensation](#motion-compensation) |
+| Huffman and other fixed tables | [Tables](#tables) |
+| what is missing | [Not supported yet](#not-supported-yet) |
+
+* [AVI](#avi)
+* [Microsoft ADPCM (format 2)](#microsoft-adpcm-format-2)
+* [Indeo Video 5 (`IV50`)](#indeo-video-5-iv50)
 
 ## AVI
 

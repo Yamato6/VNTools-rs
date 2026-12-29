@@ -1,13 +1,30 @@
 # CRIWARE container formats
 
-CRI Middleware's `.cpk` packs, the `@UTF` tables that describe them and
-CRILAYLA compression. These notes come from the files of CROSS†CHANNEL
--Final Complete- (PC, 2014; see `yeti-regista`) and from prior work, not
+CRI Middleware's packs, the tables that describe them and their compression.
+
+| | |
+|---|---|
+| **Used by** | many games; read here in CROSS†CHANNEL -Final Complete- (PC, 2014; see [`yeti-regista`](../../engines/yeti-regista/FORMATS.md)) |
+| **Values** | big-endian in the tables |
+
+**What is where**
+
+| Part | Section |
+|---|---|
+| `@UTF`, the tables that everything is made of | [`@UTF` tables](#utf-tables-) |
+| `.cpk`, the packs, and how to write one again | [`.cpk` packs](#cpk-packs-), [Rewriting](#rewriting) |
+| CRILAYLA, the compression of the members | [CRILAYLA](#crilayla-) |
+| HCA, the sound | [HCA](#hca-) |
+
+**Marks.** 🔶 read from the shipped files and from prior work (the Python
+VNTools' Yeti Tools; cripaktools, CriPakTools, the PyCriCodecs notes and The VG
+Resource Wiki for the CPK modes), not checked in a program. None of it comes
 from CRI's own code.
 
-Legend: 🔶 read from the shipped files and from prior work (the Python
-VNTools' Yeti Tools; cripaktools, CriPakTools, the PyCriCodecs notes and
-The VG Resource Wiki for the CPK modes), not checked in an executable.
+* [`@UTF` tables](#utf-tables-)
+* [`.cpk` packs](#cpk-packs-)
+* [CRILAYLA](#crilayla-)
+* [HCA](#hca-)
 
 ## `@UTF` tables 🔶
 

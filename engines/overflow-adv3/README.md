@@ -1,8 +1,17 @@
 # overflow-adv3
 
-Readers for **OverflowADV3**, the engine of **Snow Radish Vacation** (2001).
-It reuses the `.DAT` pack reader and the image and audio decoders of
-[`overflow-adv2`](../overflow-adv2/), since the packs share one container.
+Reads the data of **OverflowADV3**. Packs, pictures and sound share their
+formats with [`overflow-adv2`](../overflow-adv2/), whose decoders it uses.
+
+| | |
+|---|---|
+| **Tried with** | Snow Radish Vacation (2001) |
+| **Command** | `vntools adv3` |
+| **Played by** | [VNRevival](https://github.com/Yamato6/VNRevival), whose `vnr-adv3` follows these notes |
+
+[Format notes](FORMATS.md) · [Commands](#commands) · [Translating](#translating) · [Library](#library) · [User manual](../../docs/MANUAL.md) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -15,14 +24,36 @@ It reuses the `.DAT` pack reader and the image and audio decoders of
 | Audio (`.adps`, `.adp4`) | ✅ decode with the ADV2 decoders, played at 22 050 Hz (`SAMPLE_RATE`), 🟡 quality not checked by ear |
 | Saves (`SAVE\`) | ✅ sizes and paths, read and choice records, the layout of the game saves `SAVEALnn.SAV` and the scene saves; 🟡 two of their six parts |
 | `sys` handler table | ✅ all 82 handlers named and verified in Ghidra (`script::sys_name`, `FORMATS.md`) |
-| Command line (`vntools adv3`) | ✅ `info`, `list`, `extract`, `convert`, `disasm`, `text export` and `text check` (see the root README) |
+| Command line (`vntools adv3`) | ✅ `info`, `list`, `extract`, `convert`, `disasm`, `text export` and `text check` |
 
-Format details and the Ghidra findings: [FORMATS.md](FORMATS.md). Beyond the
-formats, it documents what a reimplementation needs: the script machine, the
-message window, the transitions and the CPU module's effects, the sound
-fades and the game's own screens. VNRevival's `vnr-adv3` backend follows it.
+✅ done · 🟡 partly understood
 
-## Using the crate
+Beyond the files, the [format notes](FORMATS.md) document what a
+reimplementation needs: the script machine, the message window, the transitions
+and the CPU module's effects, the sound fades and the game's own screens.
+
+## Commands
+
+```sh
+vntools adv3 info    "<game>/PACK/SCRIPT.DAT"
+vntools adv3 list    "<game>/PACK/GRAPHIC.DAT" --filter evd
+vntools adv3 extract "<game>/PACK/GRAPHIC.DAT" --output extracted/graphic --png
+vntools adv3 extract "<game>/PACK/SOUND.DAT" --output extracted/sound --wav
+vntools adv3 disasm  "<game>/PACK/SCRIPT.DAT" --output disasm
+vntools adv3 text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
+vntools adv3 text check  "<game>/PACK/SCRIPT.DAT" po
+```
+
+They work as those of [`adv2`](../overflow-adv2/README.md#commands). Sound is
+written at 22 050 Hz.
+
+## Translating
+
+As in Pure Mail: the PO files are for VNRevival, and are never written back
+into the game. The steps and rules are in
+[overflow-adv2](../overflow-adv2/README.md#translating).
+
+## Library
 
 ```rust
 let mut pack = overflow_adv3::Pack::open("PACK/SCRIPT.DAT")?;
@@ -33,33 +64,17 @@ let script = overflow_adv3::script::Script::parse(&bytes)?;
 
 `overflow_adv3::Pack` is `overflow_adv2::Pack`, re-exported.
 
-## Testing
-
-The tests read the real install. Set `ADV3_GAME_DIR` to the folder that
-contains `PACK\` and `SAVE\`:
+## Tests
 
 ```sh
-ADV3_GAME_DIR="D:/Visual Novel/Overflow/SNOWRADISH" cargo test -p overflow-adv3
+cargo test -p overflow-adv3                                     # without the game
+ADV3_GAME_DIR="<game>" cargo test --release -p overflow-adv3
 ```
 
-Without the variable, the game-data tests are skipped.
+With the game (the folder with `PACK\` and `SAVE\`) they read the real install.
+One more test compares the expressions with the engine's own code: see
+[Developing](../../docs/DEVELOPING.md#tests).
 
-## Fuzzing
-
-`fuzz/` has one target per reader: `pack`, `script`, `expr`, `graphic` and
-`save`. It needs nightly and `cargo-fuzz`, and it is not part of the
-workspace:
-
-```sh
-cd engines/overflow-adv3/fuzz
-cargo +nightly fuzz run pack -- -max_total_time=180
-```
-
-On Windows MSVC, the AddressSanitizer runtime (`clang_rt.asan_dynamic-x86_64.dll`,
-shipped with Visual Studio) must be on `PATH`, or the target exits with
-`STATUS_DLL_NOT_FOUND`.
-
-Bugs found this way are fixed in the shared readers (`overflow-adv2`): sizes
-from file headers are checked before they size an allocation or a product, and
-an LZSS stream cannot allocate more than it can expand to. Each fix has a
-regression test next to it.
+**Fuzz targets**: `pack`, `script`, `expr`, `graphic` and `save`. Faults found in
+the shared readers are fixed in `overflow-adv2`, with a test for each one.
+How to run them: [Developing](../../docs/DEVELOPING.md#fuzzing).

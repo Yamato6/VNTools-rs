@@ -1,17 +1,47 @@
 # SiglusEngine data formats
 
-星織ユメミライ Perfect Edition (tone work's, 2017) runs on SiglusEngine, the
-engine of VisualArt's after RealLive.
+The scenes, pictures, sound and tables of SiglusEngine, the engine of
+VisualArt's after RealLive.
 
-Everything here was read from the shipped files and from prior work: the
-Python VNTools' Siglus Tools and, through it, GARbro, siglus_rs and
-hiroshil/SiglusEngine. Nothing was checked in the executable, and no written
-file was tried in the running game. 🔶 marks what no file at hand has.
+| | |
+|---|---|
+| **Engine** | SiglusEngine, of VisualArt's |
+| **Game read** | 星織ユメミライ Perfect Edition (tone work's, 2017) |
+| **Program** | `SiglusEngine.exe`, 9 574 912 bytes |
+| **SHA-256** | `2ceb3e4f8082add8ef67499ffad5e8a0e73b5c4302a73fd1b54c3744bf0d3753` |
+| **Values** | little-endian; texts in UTF-16, but where it says otherwise |
 
-Build: `SiglusEngine.exe`, 9 574 912 bytes,
-SHA-256 `2ceb3e4f8082add8ef67499ffad5e8a0e73b5c4302a73fd1b54c3744bf0d3753`.
+**What is where**
 
-All values are little-endian and texts UTF-16, but where it says otherwise.
+| Files | Format | Section | `vntools siglus` |
+|---|---|---|---|
+| `Scene.pck` | the scripts | [`Scene.pck`](#scenepck), [Keys](#keys), [LZ](#lz) | `list`, `findkey` |
+| the scenes in it | bytecode and strings | [Scenes](#scenes), [Bytecode](#bytecode), [Text](#text) | `disasm`, `text` |
+| `.g00` | pictures | [`.g00` pictures](#g00-pictures) | PNG |
+| `.nwa` | music and effects | [`.nwa` sound](#nwa-sound) | WAV |
+| `.ovk` | voices | [`.ovk` voices](#ovk-voices) | Ogg |
+| `.omv` | movies | [`.omv` movies](#omv-movies) | Ogg |
+| `Gameexe.dat` | configuration | [`Gameexe.dat`](#gameexedat) | text |
+| `.dbs` | tables | [`.dbs` tables](#dbs-tables) | CSV |
+
+**Source.** Everything was read from the shipped files and from prior work:
+the Python VNTools' Siglus Tools and, through it, GARbro, siglus_rs and
+hiroshil/SiglusEngine. Nothing was checked in the program, and no written file
+was tried in the running game. 🔶 marks what no file at hand has.
+
+* [Install layout](#install-layout)
+* [Keys](#keys)
+* [LZ](#lz)
+* [`Scene.pck`](#scenepck)
+* [Scenes](#scenes)
+* [Text](#text)
+* [`.g00` pictures](#g00-pictures)
+* [`.nwa` sound](#nwa-sound)
+* [`.ovk` voices](#ovk-voices)
+* [`.omv` movies](#omv-movies)
+* [`Gameexe.dat`](#gameexedat)
+* [`.dbs` tables](#dbs-tables)
+* [Differences with the Python tool](#differences-with-the-python-tool)
 
 ## Install layout
 

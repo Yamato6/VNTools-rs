@@ -1,17 +1,33 @@
 # CatSystem2 engine data formats
 
-グリザイアの果実 (Frontwing; the 2024 Full HD edition) runs on CatSystem2,
-the engine of Ares inc.
+The packs, pictures and scripts of CatSystem2, as グリザイアの果実 has them.
 
-Legend: 🔶 read from the shipped files and from prior work (the Python
+| | |
+|---|---|
+| **Engine** | CatSystem2, of Ares inc. |
+| **Game read** | グリザイアの果実 (Frontwing; the 2024 Full HD edition) |
+| **Program** | `Grisaia.exe`, version 2.6.1.92, 6 036 992 bytes |
+| **SHA-256** | `c315f0d9c183995c0b81d1f353d2c7313a73c6cfad749e5d7d44ae62fedcbd03` |
+| **Values** | little-endian; names in Shift-JIS |
+
+**What is where**
+
+| Files | Format | Section | `vntools cs2` |
+|---|---|---|---|
+| `.int` | packs, most of them encrypted | [`.int` packs](#int-packs-), [Encrypted packs](#encrypted-packs-), [Game key](#game-key-) | `list`, `extract`, `repack`, `key` |
+| `update??.int` | patches | [Patch packs](#patch-packs) | `repack --patch` |
+| `.hg3` | pictures | [HG-3 pictures](#hg-3-pictures-hg3-) | PNG |
+| `.cst` | scripts | [CatScene scripts](#catscene-scripts-cst-) | `disasm`, `text` |
+
+**Marks.** 🔶 read from the shipped files and from prior work (the Python
 VNTools' CatSystem2 Tools; GARbro for the packs' encryption and the
-pictures), not checked in the executable. The rest was read in the
-executable; its functions have the names of `re/ghidra/Cs2NameFunctions.java`.
+pictures), not checked in the program. The rest was read in the program; its
+functions have the names of `re/ghidra/Cs2NameFunctions.java`.
 
-Build: `Grisaia.exe`, 6 036 992 bytes, version 2.6.1.92,
-SHA-256 `c315f0d9c183995c0b81d1f353d2c7313a73c6cfad749e5d7d44ae62fedcbd03`.
-
-All values are little-endian; names are Shift-JIS.
+* [Install layout](#install-layout)
+* [`.int` packs](#int-packs-)
+* [HG-3 pictures (`.hg3`)](#hg-3-pictures-hg3-)
+* [CatScene scripts (`.cst`)](#catscene-scripts-cst-)
 
 ## Install layout
 

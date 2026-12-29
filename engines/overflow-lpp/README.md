@@ -1,9 +1,19 @@
 # overflow-lpp
 
-Readers for **Overflow's first engine**, used by **Large PonPon** (1999).
-It is the ancestor of OverflowADV2 ([`overflow-adv2`](../overflow-adv2/)):
-the pack container and the script VM are different, but several image and
-sound codecs are the same, and this crate reuses them from `overflow-adv2`.
+Reads the data of **Overflow's first engine**. It is the ancestor of
+OverflowADV2: the packs and the script machine are different, but several
+picture and sound formats are the same, and this crate takes them from
+[`overflow-adv2`](../overflow-adv2/).
+
+| | |
+|---|---|
+| **Tried with** | Large PonPon (1999) |
+| **Command** | `vntools lpp` |
+| **Played by** | [VNRevival](https://github.com/Yamato6/VNRevival) 0.6.0 and later; its tests play the game to its endings |
+
+[Format notes](FORMATS.md) · [Commands](#commands) · [Translating](#translating) · [Library](#library) · [User manual](../../docs/MANUAL.md) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -16,16 +26,7 @@ sound codecs are the same, and this crate reuses them from `overflow-adv2`.
 | `MAINSYS.INI` | ✅ read (settings, default names, fonts, save labels) |
 | Save files (`SAVEDATAnn.DAT`) | ✅ read and write (variables, resume point, checksums and the label checks) |
 
-Format details: [FORMATS.md](FORMATS.md).
-
-[VNRevival](https://github.com/Yamato6/VNRevival) (0.6.0 and later) plays
-Large PonPon with this crate through its `vnr-lpp` backend, which follows
-FORMATS.md. Its tests play the game from the title to its endings (the
-five-heroine route and twelve routes of a walkthrough), so the command
-meanings, screens and save rules documented here have been exercised
-end to end.
-
-## Command line
+## Commands
 
 ```sh
 vntools lpp info    "<game>/PACK/GRAPHIC.DAT"
@@ -41,30 +42,22 @@ vntools lpp text check  "<game>/PACK/SCRIPT.DAT" po
 vntools lpp save    "<game>/SAVEDATA/SAVEDATA99.DAT"
 ```
 
-`extract` writes members as stored. Pack members are padded to 512-byte
-sectors, so extracted files may end in a few bytes of padding.
+**`extract`** writes members as stored: they are padded to 512-byte sectors, so
+files may end in a few bytes of padding. With **`--convert`**:
 
-With `--convert`:
+| Files | Become |
+|---|---|
+| pictures | PNG named after the member (`FUTY.CHAR.png`), one for each picture of the file |
+| … frame tables | `EA002.PCHR.000.png` |
+| … thumbnails | `CGMODE01.P256.000.png` and `.000_grey.png`, for their two palettes |
+| … overlays | `ATHR3AEV.CANM.t0_01.png` (track 0, frame 1). They cover only their rectangle; its place on the screen is in a `vntools:position` text chunk (`x,y`) |
+| `.ADP4` | WAV, 22 050 Hz, 16-bit mono (`NAME.ADP4.wav`) |
+| `.SMFD` | a Standard MIDI File of format 0 (`NAME.SMFD.mid`) |
+| scripts and the rest | copied unchanged |
 
-* Images become PNG files named after the member (`FUTY.CHAR.png`). Files
-  with several pictures get one PNG each: `EA002.PCHR.000.png` for frame
-  tables, `CGMODE01.P256.000.png` and `.000_grey.png` for the two palettes
-  of a thumbnail, and `ATHR3AEV.CANM.t0_01.png` (track 0, frame 1) for
-  overlays. Overlay frames cover only their rectangle; the screen position
-  is stored in a `vntools:position` text chunk (`x,y`).
-* `.ADP4` becomes 22 050 Hz 16-bit mono WAV (`NAME.ADP4.wav`).
-* `.SMFD` becomes a format-0 Standard MIDI File (`NAME.SMFD.mid`).
-* Scripts and anything else are copied unchanged.
-
-`disasm` takes `.OBJ` files or a whole `SCRIPT.DAT` and prints one listing
-per script (or writes `NAME.OBJ.txt` files with `--output`). Only code
-reachable from offset 0 is listed, so the sector padding is left out.
-
-`save` shows a save slot: the script and pc it resumes at, the
-playthrough count, the `f`, `b` and `w` variables that are set (global
-flags apart), and whether its label in `MAINSYS.INI` (two folders up)
-passes the engine's checks, so the slot loads.
-Texts are decoded with their control codes shown inline:
+**`disasm`** takes `.OBJ` files or a whole `SCRIPT.DAT` and prints a listing of
+each script, or writes `NAME.OBJ.txt` files with `--output`. Only code that can
+be reached from offset 0 is listed. Texts show their control codes:
 
 ```
 000073  choice_add 0, (f2731), "出かける"
@@ -73,6 +66,15 @@ Texts are decoded with their control codes shown inline:
 000128  text "さて、また出かけるか"
 0001da  text "{namechar 3 0}、{name 1}さんっ・・・ごほごほっ"
 ```
+
+**`save`** shows a save slot: the script and place it resumes at, the
+playthrough count, the `f`, `b` and `w` variables that are set, and whether its
+label in `MAINSYS.INI` (two folders up) lets the game load it.
+
+**`census`** reads the three packs of a game's folder and prints how often each
+instruction and command is used, the values its arguments take, the files that
+scripts name and are missing, and those that no script names. The engine itself
+opens some of the last ones, such as menu pictures.
 
 ## Translating
 
@@ -113,12 +115,6 @@ Rules:
 * Empty and *fuzzy* (needs review) translations are not used; the game
   shows the original text for them.
 
-`census` reads the three packs of a game folder and prints how often each
-instruction and engine command is used, the values each command argument
-takes, every asset a script names that is missing from its pack, and the
-members no script names (the engine itself opens some of those, such as
-menu pictures and transition masks).
-
 ## Library
 
 ```rust
@@ -145,35 +141,16 @@ members a script asks for), `script` (`Script::parse`, `COMMANDS`, `Text::markup
 `Text::from_markup`) and `text` (`Speakers`, `analyze`, `export`,
 `Translation::load_dir`, `Translation::apply`).
 
-## Tests with real data
-
-Point `LPP_GAME_DIR` at the install folder (the one that contains
-`PACK/`):
+## Tests
 
 ```sh
-LPP_GAME_DIR="/path/to/LPONPON" cargo test --release -p overflow-lpp
+cargo test -p overflow-lpp                                     # without the game
+LPP_GAME_DIR="<game>" cargo test --release -p overflow-lpp
 ```
 
-They open the three packs and decode every member: all pictures and
-frames, every sound and song, and all 241 scripts, and export every
-script's text and apply it back. Without the variable,
-those tests are skipped.
+With the game (the folder with `PACK/`): every picture, frame, sound and song
+is decoded, and the 241 scripts are read and their text exported and applied
+back.
 
-## Fuzzing
-
-`fuzz/` has one target per reader: `pack`, `graphic` (every picture
-format, picked by the first byte), `script` (listing, asset census, text
-export, and translating every message into itself), `markup` (the tags
-translators edit), `smfd`, `ini` and `save` (slots read back to
-the same bytes, and the label written for a slot passes its checks). `.ADP4` sound is the `overflow-adv2`
-decoder, fuzzed there. It needs nightly and `cargo-fuzz`, and it is not
-part of the workspace:
-
-```sh
-cd engines/overflow-lpp/fuzz
-cargo +nightly fuzz run script -- -max_total_time=300
-```
-
-On Windows MSVC, the AddressSanitizer runtime (`clang_rt.asan_dynamic-x86_64.dll`,
-shipped with Visual Studio) must be on `PATH`, or the target exits with
-`STATUS_DLL_NOT_FOUND`.
+**Fuzz targets**: `pack`, `graphic`, `script`, `markup`, `smfd`, `ini` and `save`. `.ADP4`
+is fuzzed in `overflow-adv2`. How to run them: [Developing](../../docs/DEVELOPING.md#fuzzing).

@@ -1,15 +1,32 @@
 # Favorite FVP engine data formats
 
-星空のメモリア -Wish upon a Shooting Star- HD (Favorite, Steam release)
-runs on Favorite's FVP engine (Favorite View Point System). Its data is in
-`.bin` packs and one compiled script, `Hoshimemo_HD.hcb`.
+The packs, pictures and script of Favorite's FVP engine (Favorite View Point
+System). Its data is in `.bin` packs and one compiled script.
 
-Legend: ✅ confirmed in the executable, 🔶 read from the shipped files and
-from prior work (VNTools, the Python tools), not yet checked in the
-executable.
+| | |
+|---|---|
+| **Engine** | FVP, of Favorite |
+| **Game read** | 星空のメモリア -Wish upon a Shooting Star- HD (Steam release) |
+| **Program** | `HoshiMemo_HD.exe`, dated 2023-05-08, 625 664 bytes |
+| **SHA-256** | `81a156e0a76b140b7f1aa4d97e363882a3c1bd5699d297c9e21c807104a687bb` |
 
-Build: `HoshiMemo_HD.exe`, 625 664 bytes, dated 2023-05-08,
-SHA-256 `81a156e0a76b140b7f1aa4d97e363882a3c1bd5699d297c9e21c807104a687bb`.
+**What is where**
+
+| Files | Format | Section | `vntools fvp` |
+|---|---|---|---|
+| `.bin` | packs | [Packs](#packs-bin-) | `list`, `extract`, `pack` |
+| members with `hzc1` | NVSG pictures | [NVSG pictures](#nvsg-pictures-) | `decode`, `encode` |
+| `.hcb` | the whole script | [Script](#script-hcb-), [Text](#text) | `disasm`, `text` |
+| `mplus-1c-regular.ttf` | the text's font | [Font](#font) | `font-patch` |
+
+**Marks.** ✅ confirmed in the program · 🔶 read from the shipped files and
+from prior work (the Python VNTools), not yet checked in the program.
+
+* [Install layout](#install-layout)
+* [Packs (`.bin`)](#packs-bin-)
+* [NVSG pictures](#nvsg-pictures-)
+* [Script (`.hcb`)](#script-hcb-)
+* [Font](#font)
 
 ## Install layout
 

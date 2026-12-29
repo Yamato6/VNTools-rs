@@ -1,8 +1,16 @@
 # indeo
 
-Movies of old Windows games: an **AVI** reader and an **Intel Indeo
-Video 5** (`IV50`) decoder, in safe Rust with no dependencies on codecs
-or system libraries.
+Movies of old Windows games: an **AVI** reader and an **Intel Indeo Video 5**
+(`IV50`) decoder, in safe Rust, without codecs or system libraries.
+
+| | |
+|---|---|
+| **Tried with** | the movies of Pure Mail and 妹でいこう！ |
+| **Command** | `vntools avi` |
+
+[Format notes](FORMATS.md) · [User manual](../../docs/MANUAL.md#movies) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -11,9 +19,7 @@ or system libraries.
 | Indeo 5 key and inter frames | ✅ decode (bit-exact with FFmpeg on Pure Mail's movies and Imouto de Ikou's `OPEN.avi`) |
 | Indeo 5 scalable bands | ❌ not yet |
 
-Format details: [FORMATS.md](FORMATS.md).
-
-## Command line
+## Commands
 
 ```sh
 vntools avi info   "<game>/MOVIE/PM01L_I5.AVI"
@@ -44,26 +50,16 @@ dequantization) were read from Intel's own `ir50_32.dll` with
 [`tools/extract_tables.py`](tools/extract_tables.py); the DLL is not
 part of this repository.
 
-## Tests with real data
+## Tests
 
 ```sh
-INDEO_MOVIE="/path/to/PMAILDVD/MOVIE/PM01L_I5.AVI" cargo test --release -p indeo
+cargo test -p indeo                                       # without a movie
+INDEO_MOVIE="<game>/MOVIE/PM01L_I5.AVI" cargo test --release -p indeo
 ```
 
-Without it, those tests are skipped. `tests/reference.rs` compares every
-frame with raw output from another decoder; see the file for how.
+`tests/reference.rs` compares every frame with the raw output of another
+decoder; the file tells how.
 
-## Fuzzing
-
-`fuzz/` has three targets: `avi` (the container, then a few frames and the
-sound), `video` (a sequence of packets through one decoder, so that inter
-frames meet a reference) and `audio` (Microsoft ADPCM). It needs nightly
-and `cargo-fuzz`, and it is not part of the workspace:
-
-```sh
-cd codecs/indeo/fuzz
-cargo +nightly fuzz run video -- -max_total_time=180 -max_len=262144
-```
-
-On Windows MSVC, the AddressSanitizer runtime (`clang_rt.asan_dynamic-x86_64.dll`,
-shipped with Visual Studio) must be on `PATH`.
+**Fuzz targets**: `avi` (the container, then some frames and the sound),
+`video` (several packets through one decoder; use `-max_len=262144`) and
+`audio`. How to run them: [Developing](../../docs/DEVELOPING.md#fuzzing).

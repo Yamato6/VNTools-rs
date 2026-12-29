@@ -1,16 +1,46 @@
 # Large PonPon data formats
 
-Large PonPon (らーじPonPon, Overflow, 1999-11-26) is Overflow's first game.
-Its engine is the ancestor of OverflowADV2 (`../overflow-adv2/FORMATS.md`):
-the C++ classes carry a `GC` prefix (`GCPackFile`, `GCPackFileIndex`,
-`GCFiles`, `GCMidi`) and several asset extensions are shared with ADV2
-(`.OBJ`, `.CRGB`, `.CHAR`, `.ALPF`, `.ALPM`, `.ADP4`), but the pack container
-is different and all code lives in `MAIN.EXE` (no CPU helper DLLs).
+The files, script machine and screens of Overflow's first game. Its engine is
+the ancestor of [OverflowADV2](../overflow-adv2/FORMATS.md): the C++ classes
+carry a `GC` prefix (`GCPackFile`, `GCPackFileIndex`, `GCFiles`, `GCMidi`) and
+several asset extensions are shared (`.OBJ`, `.CRGB`, `.CHAR`, `.ALPF`,
+`.ALPM`, `.ADP4`), but the packs are different and all the code is in
+`MAIN.EXE`, without CPU helper DLLs.
 
-Legend: ✅ confirmed in the executable, 🔶 inferred from the data only.
+| | |
+|---|---|
+| **Engine** | Overflow's first, without a name of its own |
+| **Game read** | Large PonPon (らーじPonPon, 1999-11-26) |
+| **Program** | `MAIN.EXE` 1.01I, 167 936 bytes; the addresses are of this build |
+| **SHA-256** | `2eb0bcfd7d2a80868d17cada10c88a23b693b2a79f1d4eb7a2e945c8a66de7ba` |
 
-Addresses are for `MAIN.EXE` 1.01I (167 936 bytes,
-SHA-256 `2eb0bcfd7d2a80868d17cada10c88a23b693b2a79f1d4eb7a2e945c8a66de7ba`).
+**The files**
+
+| Files | Format | Section | `vntools lpp` |
+|---|---|---|---|
+| `PACK\*.DAT` | packs | [Pack archives](#pack-archives-dat-) | `info`, `list`, `extract` |
+| `.CRGB`, `.CHAR`, `.PCHR`, `.P256`, `.CANM`… | pictures | [Graphics](#graphics-) | `extract --convert` |
+| `.ADP4`, `.SMFD` | voices, effects and MIDI music | [Audio](#audio) | `extract --convert` |
+| `.OBJ` | scripts | [Scripts](#scripts-obj--bytecode-commands-command-meanings-partly-), [Commands](#commands--0x80) | `disasm`, `census` |
+| the text in them | | [Translatable text and speakers](#translatable-text-and-speakers) | `text` |
+| `MAINSYS.INI` | settings | [`MAINSYS.INI`](#mainsysini-) | |
+| `SAVEDATA\*.DAT` | saves | [Save files](#save-files-savedatasavedatanndat) | `save` |
+
+**The game on screen**: [title](#title-menu-title_menu-mode-fc-titlemenu_open-0x402990), [CG gallery](#cg-gallery-cg_mode-n-fb-0x4023a0), [map](#map-map-f4-map_open-0x404230),
+[heart menu](#heart-menu-heart_menu-mode-fa-heartmenu_open-0x404580), [message window](#message-window-look),
+[choices](#choices-choice_clear-choice_add-value-seen-text-choice_run-initial), [log](#message-log-msgwin_update-states-200000x4ee9) and [staff roll](#staff-roll-staff_roll-page-fd-staffroll_page-0x4029f0).
+
+**Marks.** ✅ confirmed in the program · 🔶 inferred from the data only.
+
+* [Install layout](#install-layout)
+* [`MAINSYS.INI`](#mainsysini-)
+* [Pack archives (`*.DAT`)](#pack-archives-dat-)
+* [Graphics](#graphics-)
+* [Audio](#audio)
+* [Scripts (`.OBJ`)](#scripts-obj--bytecode-commands-command-meanings-partly-)
+* [Screens](#screens)
+* [Save files (`SAVEDATA\SAVEDATAnn.DAT`)](#save-files-savedatasavedatanndat)
+* [Still to reverse](#still-to-reverse)
 
 ## Install layout
 
@@ -602,6 +632,9 @@ Registered by `Game_RegisterCommands` (`0x408850`) into `0x8c690c`. `i` is a
 value, `n` a file name, `t` a text. Meanings come from the handlers;
 "(usage)" marks what was confirmed only from how the scripts use them.
 
+<details>
+<summary><b>Commands (<code>≥ 0x80</code>)</b>: the whole table, 42 rows</summary>
+
 | Op | Name | Args | Handler | Notes |
 |---|---|---|---|---|
 | `80` | text | t | `0x4099b0` | append to the page buffer |
@@ -646,6 +679,8 @@ value, `n` a file name, `t` a text. Meanings come from the handlers;
 | `FB` | cg_mode | i | `0x40b3f0` | CG gallery (`0x4023a0`) |
 | `FC` | title_menu | i | `0x40b410` | `TITLEPACK.PRGB` |
 | `FD` | staff_roll | i | `0x40b430` | staff roll page *n* (`SROLL.OBJ`) |
+
+</details>
 
 Loading a save (`0x4097b0`) reads the script name from `b0`–`b15` and the
 pc from bytes 16–19 of `b`, and refuses it unless the byte before that pc

@@ -1,9 +1,16 @@
 # giga-nexas
 
-Reader and writer for the data of **NeXAS**, GIGA's engine, used by
-**マジこい！** (Minato Soft, 2009) and other games. Ported from the NeXAS
-Tools of the Python [VNTools](https://github.com/Yamato6/VNTools), which
-were made for its sequel, マジこい！S.
+Reads and writes the data of **NeXAS**, GIGA's engine.
+
+| | |
+|---|---|
+| **Tried with** | マジこい！ (Minato Soft, 2009) |
+| **Command** | `vntools nexas` |
+| **Ported from** | the NeXAS Tools of the Python [VNTools](https://github.com/Yamato6/VNTools), made for its sequel, マジこい！S |
+
+[Format notes](FORMATS.md) · [Commands](#commands) · [Translating](#translating) · [User manual](../../docs/MANUAL.md) · [All engines](../../README.md#supported-engines)
+
+## What it reads
 
 | Format | Status |
 |---|---|
@@ -16,28 +23,7 @@ were made for its sequel, マジこい！S.
 | Text for translation | ✅ scripts and tables to PO and back, whole or as a patch pack; imports the Python tool's `.txt` files; same packs as the Python tool |
 | `.nmv` animations | 🔶 frames split into their JPEG (version 4); no real file at hand |
 
-Format details: [FORMATS.md](FORMATS.md).
-
-## Tests and fuzzing
-
-`cargo test -p giga-nexas` runs the unit tests. Set `NEXAS_GAME_DIR` to the
-game folder (the one with `まじこい.exe`) and run in release to add
-`tests/game_data.rs`: each pack has the expected members, every member
-decompresses to its size, the pack is rebuilt and compared with the
-original byte for byte, the LZSS encoder gives the shipped bytes, sprites
-are read to the end, masks, tables and scripts round trip, and every text is
-exported, changed and written back.
-
-```sh
-NEXAS_GAME_DIR="<game>" cargo test --release -p giga-nexas --test game_data
-```
-
-`fuzz/` has `pac`, `huffman`, `lzss`, `formats` and `text` targets for
-[cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) (needs a nightly
-toolchain); see [`criware`](../../codecs/criware/) for the AddressSanitizer DLL on
-Windows. `formats` gets much further with `-max_len=2048`.
-
-## Command line
+## Commands
 
 ```sh
 vntools nexas list    "<game>/System.pac" --filter day
@@ -56,50 +42,70 @@ vntools nexas text apply  "<game>/Script.pac" po --output Script.pac
 vntools nexas text apply  "<game>/Script.pac" po --patch --output patch.pac
 ```
 
-`extract` writes to `<output>/<pack>/`. Where a pack repeats a name, the
-first member keeps it and the rest get a number (`day10.png`,
-`Day10#2.png`). Masks become `<name>.fil.png` unless `--raw` is given.
-`_spm` (JSON), `_csv`, `_frames` and, with `--sprites`, `_sprites` are only
-to look at: editing them changes nothing. The movies of the game folder are
-copied too; they are plain MPEG-1, which `vntools mpeg` shows and converts to
-PNG frames and WAV.
+**`extract`** writes to `<output>/<pack>/`.
 
-`repack` finds the files edited since `extract` by the SHA-1 kept in
-`_files.json` and copies the other members as they are; a deleted file keeps
-the original. `--patch` writes the changed members only, `--add-new` adds
-the files that are not in the pack, and pictures must keep their size unless
-`--allow-resize` is given.
+* Masks become `<name>.fil.png`, unless `--raw` is given.
+* Where a pack repeats a name, the first member keeps it and the rest get a
+  number (`day10.png`, `Day10#2.png`).
+* `_spm` (JSON), `_csv`, `_frames` and, with `--sprites`, `_sprites` are only
+  to look at: editing them changes nothing.
+* The movies of the game's folder are copied too. They are MPEG-1, which
+  [`vntools mpeg`](../../codecs/mpeg1/) reads.
 
-`pack` takes the files as they are, so the folder must come from
-`extract --raw`. With `--like` it puts each file back in its place, copies
-the unchanged members and adds new files at the end; members whose file is
-gone are left out.
+**`repack`** finds the files edited since then by `_files.json` and copies the
+other members as they are. A file that was deleted keeps the original.
 
-`disasm` writes `<name>.bin.txt` per script (75 MB for the whole pack;
-`--filter` picks some): variables, scenes, then one instruction per line.
+* `--patch` writes only what changed: see [Patch packs](#patch-packs).
+* `--add-new` adds the files that are not in the pack.
+* Pictures must keep their size, unless `--allow-resize` is given.
+
+**`pack`** takes the files as they are, so the folder must come from `extract
+--raw`. With `--like` each file goes back to its place, the unchanged members
+are copied, new files go at the end, and members without a file are left out.
+
+**`disasm`** writes `<name>.bin.txt` for each script: variables, scenes, then
+one instruction per line. The whole pack takes 75 MB; `--filter` picks some.
+
+## Patch packs
+
+A patch goes in the game's folder as `Update.pac` to `Update5.pac`.
+
+* Take a number that is free: the game has its own `Update.pac`, and the
+  English patch uses 2 to 4.
+* Its members replace those of the same name in any other pack, except `Voice2`
+  to `Voice4`. The highest number wins.
+* Of the members that repeat a name in a pack, the game only loads the first.
+  `repack` warns when one of the others (`Day10#2.png`) was edited, and leaves
+  it out of a patch, where it would replace the first.
+
+## Translating
 
 `text` works on `Script.pac`, `Config.pac` or one extracted `.bin` or `.dat`.
-`export` writes `<name>.po` for each file with text, with who speaks each
-message; `--reference` adds the text of another version of the pack as
-comments. `import-txt` fills it with the Python tool's text files. A
-translation may have any length, but Shift-JIS must have its characters:
-for others (`ñ`, `á`…) give a font that draws them and `--charmap` with one
-`á=ｱ` per line. `check` reports what cannot be written, texts whose
-original changed, and `@` codes that differ (but for `@n`, the line break);
-`apply` keeps the original of what cannot be written.
+The steps are in the [manual](../../docs/MANUAL.md#translating-a-game); this is what this
+engine adds:
 
-The game breaks a full line at any letter, not between words: break the lines
-with `@n`, at 56 narrow characters or fewer. After a voice or face code
-(`@v00250003`, `@h…`) do not start with a Latin letter, a digit or `_`, or the
-game takes it for part of the name; `check` reports it as a code that
-differs. Speakers' names can be translated freely. The codes are listed in
-[FORMATS.md](FORMATS.md).
+* **Length.** Any, but the game breaks a full line at any letter, not between
+  words: break the lines with `@n`, at 56 narrow characters or fewer.
+* **Characters.** Those of Shift-JIS; for others (`ñ`, `á`…) use a
+  [patched font](../../docs/MANUAL.md#characters-that-the-game-lacks) and `--charmap`.
+* **Codes.** After one of voice or face (`@v00250003`, `@h…`) do not start with
+  a Latin letter, a digit or `_`, or the game takes it for part of the name.
+  `check` reports the codes that differ, but for `@n`. They are listed in the
+  [format notes](FORMATS.md).
+* **Names** of speakers can be translated freely.
+* **`--reference`** adds the text of another version of the pack as comments.
 
-A patch pack goes in the game folder as `Update.pac` to `Update5.pac`: take a
-number that is free. Its members replace those of the same name in any other
-pack, except `Voice2` to `Voice4`, and the highest number wins. The game has
-its own `Update.pac`, and the English patch uses 2 to 4.
+## Tests
 
-Of the members that repeat a name in a pack the game only loads the first.
-`repack` warns when one of the others (`Day10#2.png`) was edited, and leaves
-it out of a patch pack, where it would replace the first.
+```sh
+cargo test -p giga-nexas                                     # without the game
+NEXAS_GAME_DIR="<game>" cargo test --release -p giga-nexas
+```
+
+With the game (the folder with `まじこい.exe`): every member of every pack is
+read and each pack is rebuilt byte for byte; sprites are read to the end;
+masks, tables and scripts go out and back; and every text is exported, changed
+and written back.
+
+**Fuzz targets**: `pac`, `huffman`, `lzss`, `formats` and `text`. `formats`
+gets much further with `-max_len=2048`. How to run them: [Developing](../../docs/DEVELOPING.md#fuzzing).
