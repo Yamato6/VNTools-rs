@@ -172,7 +172,7 @@ when a step is done.
 - [x] `Scene.pck`, LZ and keys; `Gameexe.dat`; `.dbs` tables: `siglus detect`, `list` and `findkey`. The 510 scenes, the configuration, the tables as CSV and an edited pack are the same as the Python tool's, and an unedited pack is rewritten byte for byte
 - [x] G00 pictures, NWA, OVK, OMV: `siglus extract` and `pack` for the edited pictures and `Gameexe.txt` (D43, D44). Every picture and sound decodes to the Python tool's pixels and samples, and every picture is written and read back equal
 - [x] Scenes and their text: `siglus disasm` and `siglus text export`, `import-txt`, `check`, `apply` (D45, D46). The 98 951 messages are the Python tool's lines, with the same voices, and a translation of 92 910 lines imported from its text files gives the same `Scene.pck` byte for byte
-- [ ] Parity with the Python tool's commands
+- [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same). The whole game (49 914 files) extracted by both gives the same files and pixels, and each tool takes the other's extraction
 - [ ] Fuzz targets, crate README and FORMATS.md
 - [ ] See a translated scene in the running game
 
