@@ -172,6 +172,13 @@ pub struct Texts {
     pub wav: &'static str,
     pub only_loose: &'static str,
     pub loose_left_out: &'static str,
+    pub about: &'static str,
+    pub tagline: &'static str,
+    pub author: &'static str,
+    pub license: &'static str,
+    pub website: &'static str,
+    pub source_code: &'static str,
+    pub no_games: &'static str,
 }
 
 impl Texts {
@@ -308,6 +315,13 @@ const ENGLISH: Texts = Texts {
     wav: "Sound as WAV and MIDI",
     only_loose: "These are files of the game’s folder already, not of a pack.",
     loose_left_out: "Loose files of the selection that are left out, as they are not in a pack",
+    about: "About",
+    tagline: "Sees, extracts and translates the files of old Japanese visual novels from your own copy, on Windows, macOS and Linux.",
+    author: "Author",
+    license: "License",
+    website: "Website",
+    source_code: "Source code",
+    no_games: "VNTools does not come with any game. The games and their contents belong to their makers.",
 };
 
 const SPANISH: Texts = Texts {
@@ -432,6 +446,13 @@ const SPANISH: Texts = Texts {
     wav: "Sonido como WAV y MIDI",
     only_loose: "Estos ya son archivos de la carpeta del juego, no de un paquete.",
     loose_left_out: "Archivos sueltos de la selección que se omiten, por no estar en un paquete",
+    about: "Acerca de",
+    tagline: "Muestra, extrae y traduce los archivos de novelas visuales japonesas antiguas desde tu propia copia, en Windows, macOS y Linux.",
+    author: "Autor",
+    license: "Licencia",
+    website: "Sitio web",
+    source_code: "Código fuente",
+    no_games: "VNTools no incluye ningún juego. Los juegos y su contenido pertenecen a sus creadores.",
 };
 
 const JAPANESE: Texts = Texts {
@@ -556,4 +577,11 @@ const JAPANESE: Texts = Texts {
     wav: "音声をWAVとMIDIで",
     only_loose: "これらはパック内ではなく、すでにゲームフォルダーにあるファイルです。",
     loose_left_out: "パック内にないため除外される個別ファイル",
+    about: "バージョン情報",
+    tagline: "お持ちのゲームから、昔のビジュアルノベルのファイルを表示・展開・翻訳できます。Windows・macOS・Linux に対応しています。",
+    author: "作者",
+    license: "ライセンス",
+    website: "ウェブサイト",
+    source_code: "ソースコード",
+    no_games: "VNTools にゲームは含まれていません。ゲームとその内容の権利は各メーカーに帰属します。",
 };

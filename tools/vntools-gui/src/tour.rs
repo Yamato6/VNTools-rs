@@ -26,6 +26,7 @@ enum Step {
     Show(Option<Category>, Option<&'static str>),
     Press(Key, usize),
     Home,
+    About,
     /// Chooses this many files.
     Toggle(usize),
     /// Opens the window of a task.
@@ -72,6 +73,7 @@ impl Tour {
             Some(Step::Open(path)) => self.app.open(path),
             Some(Step::Show(category, pack)) => self.app.show(category, pack),
             Some(Step::Home) => self.app.go_home(),
+            Some(Step::About) => self.app.show_about(),
             Some(Step::Toggle(count)) => self.app.toggle_rows(count),
             Some(Step::Report(tab)) => self.app.show_report(tab),
             Some(Step::Play) => self.app.play(),
@@ -129,7 +131,13 @@ fn interface_tour() {
     };
     std::fs::create_dir_all(&folder).unwrap();
     let pictures = Some(Category::Picture);
-    let mut steps = VecDeque::from([Step::Shot("home-empty".to_owned())]);
+    let mut steps = VecDeque::from([
+        Step::Shot("home-empty".to_owned()),
+        Step::About,
+        Step::Shot("about".to_owned()),
+        Step::Press(Key::Escape, 1),
+        Step::Shot("about-closed".to_owned()),
+    ]);
     for (variable, pack, downs) in [
         ("ADVHD_GAME_DIR", Some("Chip_E.arc"), 3),
         ("BGI_GAME_DIR", None, 9),
@@ -195,9 +203,14 @@ fn interface_tour() {
         Step::Language(Language::Spanish),
         Step::Show(None, None),
         Step::Shot("all-es".to_owned()),
+        Step::About,
+        Step::Shot("about-es".to_owned()),
+        Step::Press(Key::Escape, 1),
         Step::Language(Language::Japanese),
         Step::Home,
         Step::Shot("home-ja".to_owned()),
+        Step::About,
+        Step::Shot("about-ja".to_owned()),
     ]);
     #[allow(unused_mut)]
     let mut options = eframe::NativeOptions {

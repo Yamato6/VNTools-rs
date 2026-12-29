@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Align2, Key, Panel, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 
+use crate::about;
 use crate::browse::{self, Category};
 use crate::dialog::{Dialog, Start, Wish};
 use crate::job::Job;
@@ -42,6 +43,8 @@ pub struct App {
     dialog: Option<Dialog>,
     /// The last task, until it ends and its result was seen.
     job: Option<Job>,
+    /// What the program is, over the rest.
+    is_about_open: bool,
 }
 
 fn format_size(size: u64) -> String {
@@ -101,6 +104,7 @@ impl App {
             follow: false,
             dialog: None,
             job: None,
+            is_about_open: false,
             settings,
         };
         if let Some(path) = path {
@@ -219,7 +223,7 @@ impl App {
 
     /// Keys and dropped files, but for what a text field takes.
     fn input(&mut self, ctx: &egui::Context) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.is_about_open {
             return;
         }
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()));
@@ -270,7 +274,7 @@ impl App {
             let (seal, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
             theme::seal(ui.painter(), seal, "蔵");
             let (rect, _) = ui.allocate_exact_size(
-                vec2((ui.available_width() - 560.0).max(120.0), 44.0),
+                vec2((ui.available_width() - 640.0).max(120.0), 44.0),
                 Sense::hover(),
             );
             let subtitle = match &self.game {
@@ -288,6 +292,9 @@ impl App {
 
             let right = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(right, |ui| {
+                if theme::button(ui, texts.about, Look::Plain, true).clicked() {
+                    self.is_about_open = true;
+                }
                 let language = self.settings.language;
                 if theme::button(ui, language.name(), Look::Plain, true).clicked() {
                     self.settings.language = language.next();
@@ -665,6 +672,10 @@ impl App {
         self.dialog = Some(Dialog::Job(tab));
     }
 
+    pub fn show_about(&mut self) {
+        self.is_about_open = true;
+    }
+
     pub fn set_language(&mut self, language: crate::texts::Language) {
         self.settings.language = language;
     }
@@ -752,6 +763,9 @@ impl eframe::App for App {
         let edge = |panel: Panel, x, y| panel.frame(theme::margin(x, y)).show_separator_line(false);
         edge(Panel::top("header").exact_size(72.0), 16, 14).show(ui, |ui| self.header(ui));
         edge(Panel::bottom("status").exact_size(30.0), 20, 5).show(ui, |ui| self.status(ui));
+        if self.is_about_open {
+            self.is_about_open = about::show(&ctx, self.settings.language.texts());
+        }
         if self.game.is_none() {
             let central = egui::CentralPanel::default().frame(theme::margin(12, 0));
             central.show(ui, |ui| self.home(ui));

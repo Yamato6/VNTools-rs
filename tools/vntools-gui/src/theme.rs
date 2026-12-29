@@ -206,6 +206,30 @@ pub fn panel<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
     result
 }
 
+/// A window over the others, with the rest of them darker. It is as wide as
+/// `width`, or as what the window leaves.
+pub fn modal<R>(
+    ctx: &egui::Context,
+    name: &str,
+    width: f32,
+    contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::ModalResponse<R> {
+    let frame = egui::Frame::new()
+        .fill(PANEL)
+        .stroke(Stroke::new(1.0, border()))
+        .corner_radius(PANEL_RADIUS)
+        .inner_margin(Margin::same(18));
+    let id = egui::Id::unique(name);
+    let modal = egui::Modal::new(id)
+        .area(egui::Modal::default_area(id).fade_in(false))
+        .frame(frame)
+        .backdrop_color(Color32::from_black_alpha(150));
+    modal.show(ctx, |ui| {
+        ui.set_width((ctx.content_rect().width() - 120.0).min(width));
+        contents(ui)
+    })
+}
+
 /// The title of a panel, after a small seal, with a rule below.
 pub fn heading(ui: &mut Ui, text: &str) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());

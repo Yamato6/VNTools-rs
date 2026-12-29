@@ -473,6 +473,9 @@ WMV and Ogg movies are extracted as they are: any player opens them.
 | Ctrl+A | select every file shown, or none |
 | Wheel, drag | zoom and move the picture |
 
+**About**, at the top, has the version of the program and the links to its
+website and source code.
+
 ## Where files are kept
 
 The window saves in a `VNTools` folder of yours unless you choose another

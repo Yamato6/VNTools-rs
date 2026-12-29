@@ -2,9 +2,10 @@
 //! it goes.
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Color32, ComboBox, Margin, RichText, ScrollArea, Stroke, Ui};
+use eframe::egui::{self, ComboBox, Margin, RichText, ScrollArea, Stroke, Ui};
 
 use crate::job::{Job, Outcome, Script};
 use crate::list::List;
@@ -151,24 +152,10 @@ impl Dialog {
         list: &List,
         job: Option<&Job>,
     ) -> Option<Wish> {
-        let frame = egui::Frame::new()
-            .fill(theme::PANEL)
-            .stroke(Stroke::new(1.0, theme::border()))
-            .corner_radius(12)
-            .inner_margin(Margin::same(18));
-        let id = egui::Id::unique("task");
-        let modal = egui::Modal::new(id)
-            .area(egui::Modal::default_area(id).fade_in(false))
-            .frame(frame)
-            .backdrop_color(Color32::from_black_alpha(150));
-        let shown = modal.show(ctx, |ui| {
-            let width = (ctx.content_rect().width() - 120.0).min(720.0);
-            ui.set_width(width);
-            match (&mut *self, job) {
-                (Dialog::Task(form), _) => form.ui(ui, texts, game, list),
-                (Dialog::Job(tab), Some(job)) => progress(ui, texts, job, tab),
-                (Dialog::Job(_), None) => Some(Wish::Close),
-            }
+        let shown = theme::modal(ctx, "task", 720.0, |ui| match (&mut *self, job) {
+            (Dialog::Task(form), _) => form.ui(ui, texts, game, list),
+            (Dialog::Job(tab), Some(job)) => progress(ui, texts, job, tab),
+            (Dialog::Job(_), None) => Some(Wish::Close),
         });
         if shown.inner.is_none() && shown.should_close() {
             return Some(Wish::Close);
@@ -627,8 +614,8 @@ fn choice(
     row.response
 }
 
-/// Shows a folder in the system's file manager.
-fn open_folder(folder: &Path) {
+/// Shows a folder in the system's file manager, or a page in its browser.
+pub fn open(what: impl AsRef<OsStr>) {
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -637,7 +624,7 @@ fn open_folder(folder: &Path) {
         "xdg-open"
     };
     // Without one there is nothing to show.
-    let _ = std::process::Command::new(program).arg(folder).spawn();
+    let _ = std::process::Command::new(program).arg(what).spawn();
 }
 
 /// How many of all, also in percent.
@@ -782,7 +769,7 @@ fn progress(ui: &mut Ui, texts: &Texts, job: &Job, tab: &mut Option<Tab>) -> Opt
         }
         if job.output.is_dir() && theme::button(ui, texts.open_folder, Look::Plain, true).clicked()
         {
-            open_folder(&job.output);
+            open(&job.output);
         }
     });
     wish
