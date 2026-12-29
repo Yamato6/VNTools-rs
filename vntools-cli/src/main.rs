@@ -18,6 +18,7 @@ mod bgi;
 mod cs2;
 mod flyingshine;
 mod fvp;
+mod krkr;
 mod lpp;
 mod mainsystem;
 mod mpeg;
@@ -63,6 +64,9 @@ enum Engine {
     /// the .hcb script and its text, and the font patch.
     #[command(subcommand)]
     Fvp(fvp::Command),
+    /// The KiriKiri 2 engine (ノーブル☆ワークス): .xp3 packs.
+    #[command(subcommand)]
+    Krkr(krkr::Command),
     /// Overflow's first engine (Large PonPon): .DAT packs.
     #[command(subcommand)]
     Lpp(lpp::Command),
@@ -95,6 +99,7 @@ fn main() -> ExitCode {
         Engine::Cs2(command) => cs2::run(command),
         Engine::Fs(command) => flyingshine::run(command),
         Engine::Fvp(command) => fvp::run(command),
+        Engine::Krkr(command) => krkr::run(command),
         Engine::Lpp(command) => lpp::run(command),
         Engine::Mainsystem(command) => mainsystem::run(command),
         Engine::Mpeg(command) => mpeg::run(command),

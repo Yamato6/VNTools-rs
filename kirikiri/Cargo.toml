@@ -1,0 +1,16 @@
+[package]
+name = "kirikiri"
+description = "Reader and writer for the .xp3 packs of the KiriKiri 2 engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+flate2.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

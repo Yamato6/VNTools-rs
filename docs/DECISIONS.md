@@ -229,3 +229,12 @@ Python tool only writes packs. It is the form of the English patch, whose
 loose scripts the game takes before the pack. If one of the files exists, nothing
 is written unless `--force` is given, since the output may be a game folder
 with a patch in it.
+
+**D39. KiriKiri packs are followed, not imitated.** The makers' zlib gives
+other bytes than ours, so `pack --like` copies the original's bytes for
+whatever did not change: the members, the index, and the header with the small
+picture that some games put after it. An unedited folder gives the same pack.
+The authors' notice in those packs, a member whose name asks not to extract
+them, is not written as a file: `list` and `extract` print a note instead, as
+the Python tool does. The crate is `kirikiri`, without a maker's name, as many
+makers use the engine.

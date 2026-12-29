@@ -69,3 +69,11 @@
 *.HG3
 *.cst
 *.CST
+
+# KiriKiri engine data
+*.xp3
+*.XP3
+*.tlg
+*.TLG
+*.sdb
+*.psb

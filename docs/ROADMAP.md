@@ -158,6 +158,15 @@ when a step is done.
 - [x] Fuzz targets: arc, dsc, picture, sound, script, text (5 min each clean); crate README and FORMATS.md (packs, DSC, BSE, pictures, sound, scripts, text)
 - [ ] See a translated scene in the running game
 
+### KiriKiri 2 — ノーブル☆ワークス (`kirikiri`, ported from VNTools)
+- [x] Inventory: 13 `.xp3` packs, not encrypted, every checksum right; TLG5 pictures, layered sprites, PSB data; the text is in SQLite databases (57 690 lines), and a scene found in the patch database is read whole from it
+- [x] `.xp3` packs: list, extract, pack (`--like`); all 13 rebuild byte for byte
+- [ ] TLG pictures, composed sprites, PSB to JSON; edited files as a patch pack
+- [ ] Text for translation: PO export, check, apply as a patch, import of the Python `.txt` files
+- [ ] Parity with the Python tool's commands
+- [ ] Fuzz targets; crate README and FORMATS.md
+- [ ] See a translated scene in the running game
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet
