@@ -141,7 +141,8 @@ when a step is done.
 - [x] `.cst` scripts: parse, list, rebuild (all give the same bytes before zlib)
 - [x] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files; applied packs match the Python tool's
 - [x] How the program reads titles and choices: split at spaces unless written as `(:The text)`; `text check` and `apply` warn of those the game would cut, and of texts longer than its buffers
-- [ ] Movies (`.mpg` members), parity with the Python tool's commands
+- [x] Movies (the 6 `.mpg` of `movie.int`): plain MPEG-1, read by `mpeg1`; every frame and sample matches FFmpeg (IDCT rounding aside). The 7 `.wmv` are plain Windows Media, left as they are
+- [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same; `text --reverse` is `text export --charmap`)
 - [ ] Fuzz targets, crate README and FORMATS.md
 - [ ] See a translated scene in the running game
 

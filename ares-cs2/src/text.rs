@@ -115,8 +115,12 @@ pub fn entries(script: &Cst) -> Vec<TextEntry> {
             let (command, rest) = next_word(text);
             match command {
                 b"pcm" => {
-                    let (file, _) = next_word(rest);
-                    if !file.is_empty() && !is_number(file) {
+                    let (mut file, rest) = next_word(rest);
+                    // `pcm 1 FILE`; but `pcm 0 fade 10` names no file.
+                    if is_number(file) {
+                        file = next_word(rest).0;
+                    }
+                    if !matches!(file, b"" | b"end" | b"fade") && !is_number(file) {
                         voice = Some(decode_text(file));
                     }
                 }
@@ -791,6 +795,27 @@ mod tests {
                     text: encode_sjis(text).unwrap(),
                 })
                 .to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_voice_may_come_after_a_number() {
+        let voice = |command: &str| {
+            let line = |kind, text: &str| Line {
+                mark: 1,
+                kind,
+                text: text.into(),
+            };
+            let script = Cst {
+                blocks: Vec::new(),
+                lines: vec![line(Kind::Command, command), line(Kind::Text, "a")],
+            };
+            entries(&script).remove(0).voice
+        };
+        assert_eq!(voice("pcm A_001").as_deref(), Some("A_001"));
+        assert_eq!(voice("pcm 1 A_001").as_deref(), Some("A_001"));
+        for command in ["pcm", "pcm 0", "pcm 0 end 30", "pcm 0 fade 10"] {
+            assert_eq!(voice(command), None, "{command}");
         }
     }
 

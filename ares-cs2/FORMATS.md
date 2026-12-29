@@ -21,7 +21,7 @@ All values are little-endian; names are Shift-JIS.
 | `image00.int` to `image07.int` | pictures: 77 773 `.hg3`; `image00` also has 205 `.anm` |
 | `bgm.int`, `se.int` | music and sound effects: 41 and 1 172 Ogg Vorbis |
 | `pcm_a.int` to `pcm_i.int` | voices: 29 317 Ogg |
-| `movie.int` | 6 `.mpg`, 7 `.wmv` |
+| `movie.int` | 6 `.mpg`, MPEG-1, read by [`mpeg1`](../mpeg1/FORMATS.md); 7 `.wmv`, plain Windows Media |
 | `config.int` | settings: 6 XML, 1 CSV, 1 `.dat` |
 | `export.int` | 81 `.zt` |
 | `kcs.int`, `mot.int`, `ptcl.int` | 18, 55 and 13 `.kcs` |
@@ -206,7 +206,7 @@ Writing the parsed scripts gives the same bytes before zlib for all 556.
 | `scene <title>` | title of the scene |
 | `str <n> <text>` | keeps a text: 155 the title again, 60 a nickname, 50 a background's file name |
 | `fselect`, `select` | the lines that follow are choices: `<number> <script> <text>` |
-| `pcm <file>` | voice of the next text |
+| `pcm <file>`, `pcm <n> <file>` | voice of the next text; the second form is in one line of the game, and `pcm 0` alone names no file |
 
 Conditional choices exist too: `if <condition> <number> <script> <text>`.
 No script of the game has one, and the reader does not know them.

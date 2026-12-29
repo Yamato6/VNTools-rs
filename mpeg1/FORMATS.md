@@ -147,6 +147,19 @@ in the same way:
 | `Ending_05.mpg` | the same | 561 052 (0.018 %), by at most 2 | 81.1 dB |
 | `Ending_06.mpg` | 3 786 (212 I, 1 058 P, 2 516 B) | 498 988 of 2 725 920 000 (0.018 %), by at most 2 | 81.1 dB |
 
+The six `.mpg` of グリザイアの果実 (members of `movie.int`, 1024×576, stereo
+Layer II at 192 kbit/s; `grisaia_pv.mpg` at 29.97 fps, the others at 30),
+in the same way:
+
+| Movie | Pictures | Samples that differ | Worst frame |
+|---|---|---|---|
+| `grisaia_pv.mpg` | 2 398 (142 I, 674 P, 1 582 B) | 552 659 of 2 121 596 928 (0.026 %), by at most 2 | 79.2 dB |
+| `amane_cm.mpg` | 450 (25 I, 126 P, 299 B) | 126 805 of 398 131 200 (0.032 %), by at most 2 | 79.3 dB |
+| `makina_cm.mpg` | 450 (27 I, 127 P, 296 B) | 139 964 (0.035 %), by at most 2 | 77.3 dB |
+| `michiru_cm.mpg` | 450 (26 I, 126 P, 298 B) | 117 279 (0.029 %), by at most 2 | 79.7 dB |
+| `sachi_cm.mpg` | 450 (26 I, 126 P, 298 B) | 153 998 (0.039 %), by at most 2 | 78.7 dB |
+| `yumiko_cm.mpg` | 450 (29 I, 129 P, 292 B) | 123 427 (0.031 %), by at most 2 | 79.9 dB |
+
 ## Audio, Layer II (`audio/`) ✅
 
 ### Frame
@@ -208,6 +221,12 @@ For マジこい！'s: `Opening.mpg` (256 kbit/s) 8 036 352 samples, at most
 8.3·10⁻⁷, RMS 1.6·10⁻⁷; `Ending_01` to `Ending_05` (128 kbit/s)
 12 821 760 samples each, at most 7.8·10⁻⁷, RMS 1.2·10⁻⁷; `Ending_06`
 (256 kbit/s) 11 132 928 samples, at most 8.7·10⁻⁷, RMS 1.5·10⁻⁷.
+For グリザイアの果実's: `grisaia_pv` 7 681 536 samples, `amane_cm` and
+`makina_cm` 1 440 000 (these three at 48 kHz), `michiru_cm`, `sachi_cm` and
+`yumiko_cm` 1 324 800 (44.1 kHz); at most 8.7·10⁻⁷, RMS 1.4·10⁻⁷. The sound
+of four of them goes past full scale (up to 1.13), so it is clipped in
+16 bits; `mp2float` has to be asked for, as FFmpeg's default decoder gives
+16-bit samples.
 
 ## Robustness
 
