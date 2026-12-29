@@ -25,6 +25,18 @@ use std::process::ExitCode;
 
 use eframe::egui;
 
+/// The icon of the window. Windows shows it small, where only the seal can
+/// be told.
+const ICON: &[u8] = if cfg!(windows) {
+    include_bytes!("../assets/vntools-seal.png")
+} else {
+    include_bytes!("../assets/vntools-256.png")
+};
+
+fn icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(ICON).expect("the icon in the program is a PNG")
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     let program = args.next();
@@ -37,6 +49,7 @@ fn main() -> ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("VNTools")
+            .with_icon(icon())
             .with_inner_size([1280.0, 760.0])
             .with_min_inner_size([900.0, 520.0]),
         ..Default::default()
@@ -58,5 +71,15 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_icon_can_be_read() {
+        let icon = super::icon();
+        assert_eq!(icon.width, icon.height);
+        assert_eq!(icon.rgba.len() as u32, icon.width * icon.height * 4);
     }
 }

@@ -103,6 +103,7 @@ do new packs (`(new)`), PO files (`(text)`) and listings (`(listing)`). Nothing 
 
 ## Notes
 
+- The icon is drawn by [`assets/make_icon.py`](assets/make_icon.py).
 - To build it on Linux, ALSA's files are needed (`libasound2-dev` in Debian and
   Ubuntu).
 - The interface is in English, Spanish and Japanese. The language, the volume

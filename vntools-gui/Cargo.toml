@@ -39,6 +39,10 @@ rfd = "0.15"
 [target.'cfg(target_os = "linux")'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["wayland-dlopen"] }
 
+# The icon and the version of the program.
+[build-dependencies]
+winresource = "0.1.34"
+
 # To open the window from a test.
 [target.'cfg(windows)'.dev-dependencies]
 winit = { version = "0.30", default-features = false }
