@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use visualarts_siglus::{Dbs, ScenePck, Value, gameexe};
+use visualarts_siglus::{Dbs, G00, ScenePck, Value, gameexe, nwa, omv, ovk};
 
 fn read(name: &str) -> Option<Vec<u8>> {
     let dir = std::env::var_os("SIGLUS_GAME_DIR").map(PathBuf::from)?;
@@ -75,5 +75,72 @@ fn tables_read() {
                 assert!(!text.contains(char::REPLACEMENT_CHARACTER), "{name}");
             }
         }
+    }
+}
+
+/// The files of a folder with an extension, in order.
+fn files(folder: &str, extension: &str) -> Vec<PathBuf> {
+    let Some(dir) = std::env::var_os("SIGLUS_GAME_DIR").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    let items = std::fs::read_dir(dir.join(folder)).unwrap();
+    let mut files: Vec<_> = items.map(|item| item.unwrap().path()).collect();
+    files.retain(|path| path.extension().is_some_and(|e| e == extension));
+    files.sort();
+    files
+}
+
+#[test]
+fn pictures_read_and_write_back() {
+    let files = files("g00", "g00");
+    assert!(files.is_empty() || files.len() == 3896);
+    // One in 40; all of them take minutes.
+    std::thread::scope(|scope| {
+        for start in 0..4 {
+            let files = files.iter().skip(start * 40).step_by(160);
+            scope.spawn(move || {
+                for path in files {
+                    let file = std::fs::read(path).unwrap();
+                    let picture = G00::parse(&file).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+                    let mut edited = picture.clone();
+                    if picture.is_whole() {
+                        let whole = picture.whole().unwrap();
+                        assert_eq!(edited.replace_whole(&whole), Ok(0), "{path:?}");
+                    }
+                    let written = G00::parse(&edited.to_bytes().unwrap()).unwrap();
+                    assert!(written == picture, "{path:?}");
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn sounds_read() {
+    let files = [files("bgm", "nwa"), files("wav", "nwa")].concat();
+    assert!(files.is_empty() || files.len() == 637);
+    for path in files.iter().step_by(8) {
+        let sound = nwa::decode(&std::fs::read(path).unwrap());
+        let sound = sound.unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        assert_eq!(sound.bits, 16, "{path:?}");
+    }
+}
+
+#[test]
+fn voices_and_movies_are_ogg() {
+    let archives = files("koe", "ovk");
+    assert!(archives.is_empty() || archives.len() == 594);
+    for path in archives.iter().step_by(8) {
+        let archive = std::fs::read(path).unwrap();
+        for voice in ovk::read(&archive).unwrap() {
+            assert!(
+                voice.data(&archive).unwrap().starts_with(b"OggS"),
+                "{path:?}"
+            );
+        }
+    }
+    for path in files("mov", "omv") {
+        let start = omv::ogg_start(std::fs::File::open(&path).unwrap()).unwrap();
+        assert!(start.is_some(), "{path:?}");
     }
 }

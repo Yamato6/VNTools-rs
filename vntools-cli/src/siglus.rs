@@ -7,7 +7,11 @@ use std::path::{Path, PathBuf};
 use clap::Subcommand;
 use visualarts_siglus::{Key, Kind, ScenePck};
 
-use crate::{files_in, read_file};
+use crate::read_file;
+
+mod files;
+
+use files::{ExtractOptions, game_files};
 
 /// The folders with the game's files. It has no packs but `Scene.pck`.
 const FOLDERS: [&str; 7] = ["g00", "bgm", "koe", "wav", "mov", "dat", "gan"];
@@ -27,6 +31,43 @@ pub enum Command {
         #[arg(short, long)]
         filter: Option<String>,
     },
+    /// Extract the game's files to a folder, with the folders of the game:
+    /// pictures as PNG, sound as WAV, voices and movies as Ogg, tables as CSV
+    /// (only to read) and the configuration as text. The pictures that come
+    /// without a face are also saved complete, in `_composed`, with their
+    /// first face. `_files.json` lets `pack` find the edited files.
+    Extract {
+        /// The game folder.
+        game: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Only files whose path contains this text (any case); they are
+        /// added to an earlier extraction.
+        #[arg(short, long)]
+        filter: Option<String>,
+        /// Continue an extraction that was interrupted.
+        #[arg(long)]
+        resume: bool,
+        /// Do not complete the pictures without a face.
+        #[arg(long)]
+        no_composed: bool,
+        /// Threads to use (half the cores by default).
+        #[arg(long)]
+        workers: Option<usize>,
+    },
+    /// Write the pictures and the configuration edited since `extract` as
+    /// files of the game, to copy over the game's own. Other files are not
+    /// looked at.
+    Pack {
+        /// Folder with the extracted files.
+        folder: PathBuf,
+        /// The game folder, for the original files.
+        game: PathBuf,
+        /// Output folder (created if missing), which cannot be the game's.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
     /// Find the game's 16-byte key from its scenes.
     Findkey {
         /// The game folder or a Scene.pck.
@@ -38,6 +79,28 @@ pub fn run(command: Command) -> Result<(), String> {
     match command {
         Command::Detect { game } => detect(&game),
         Command::List { source, filter } => list(&source, filter.as_deref()),
+        Command::Extract {
+            game,
+            output,
+            filter,
+            resume,
+            no_composed,
+            workers,
+        } => files::extract(
+            &game,
+            &output,
+            &ExtractOptions {
+                filter,
+                resume,
+                compose: !no_composed,
+                workers,
+            },
+        ),
+        Command::Pack {
+            folder,
+            game,
+            output,
+        } => files::pack(&folder, &game, &output),
         Command::Findkey { source } => findkey(&source),
     }
 }
@@ -75,15 +138,8 @@ fn hex(key: &Key) -> String {
 
 fn detect(game: &Path) -> Result<(), String> {
     let mut kinds: BTreeMap<Kind, usize> = BTreeMap::new();
-    if find(game, "Gameexe.dat")?.is_some() {
-        kinds.insert(Kind::Config, 1);
-    }
-    for folder in FOLDERS {
-        if let Some(path) = find(game, folder)?.filter(|path| path.is_dir()) {
-            for (name, _) in files_in(&path)? {
-                *kinds.entry(Kind::of(&name)).or_default() += 1;
-            }
-        }
+    for (name, _) in game_files(game)? {
+        *kinds.entry(Kind::of(&name)).or_default() += 1;
     }
     // Without its pack, the folder is not of this engine.
     let (path, pack) = open(game)?;

@@ -1,19 +1,27 @@
 //! VisualArt's SiglusEngine (星織ユメミライ Perfect Edition and many other
 //! games): the `Scene.pck` pack of compiled scenes, the configuration in
-//! `Gameexe.dat` and the `.dbs` tables.
+//! `Gameexe.dat`, the `.dbs` tables, `.g00` pictures, `.nwa` sound, `.ovk`
+//! voices and `.omv` movies.
 
 pub mod crypto;
 pub mod dbs;
+pub mod g00;
 pub mod gameexe;
 mod kind;
 pub mod lz;
+pub mod nwa;
+pub mod omv;
+pub mod ovk;
 pub mod pck;
 
 pub use crypto::Key;
 pub use dbs::{Column, Dbs, DbsError, Value};
+pub use g00::{G00, G00Error, Picture};
 pub use gameexe::GameexeError;
 pub use kind::Kind;
 pub use lz::LzError;
+pub use nwa::NwaError;
+pub use ovk::OvkError;
 pub use pck::{PckError, ScenePck};
 
 /// The `u32` at `at`, if the data reaches there.

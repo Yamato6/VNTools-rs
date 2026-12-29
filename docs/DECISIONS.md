@@ -263,3 +263,17 @@ translated `M` name that `envinit.tjs` lacks is applied, but reported.
 `text apply` does not read the text of the patch it writes, so a translation
 can be applied again over itself; `--without` does the same for the other
 commands.
+
+**D43. SiglusEngine pictures are written as the game has them.** The Python
+tool stores edited pictures without compressing them, and says that kind 0
+takes three bytes a pixel once unpacked. All of the game's 1 727 pictures of
+that kind say four, and so does `visualarts-siglus`, which also compresses:
+the game's 3 896 pictures written again take 99.7 % of their size. Only the
+pixels that were edited are written. A pixel that cannot be seen before nor
+after is not an edit, so the colours under transparent pixels stay even if the
+editor drops them.
+
+**D44. The JPEG in a G00 picture of kind 3 is not decoded.** `extract` writes
+it as `.jpg` and `pack` puts an edited one back, without the loss of a second
+compression or a new dependency; the Python tool converts it to PNG. This game
+has none, so it is only tested with made-up files.

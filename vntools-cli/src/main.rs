@@ -81,7 +81,8 @@ enum Engine {
     /// GIGA's NeXAS engine (マジこい！): .pac packs.
     #[command(subcommand)]
     Nexas(nexas::Command),
-    /// VisualArt's SiglusEngine (星織ユメミライ): the scenes in Scene.pck.
+    /// VisualArt's SiglusEngine (星織ユメミライ): pictures, sound, voices, movies,
+    /// and the scenes in Scene.pck.
     #[command(subcommand)]
     Siglus(siglus::Command),
     /// TOPCAT's TCD3 engine (果てしなく青い、この空の下で…): .TCD packs.

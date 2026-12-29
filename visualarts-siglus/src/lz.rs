@@ -36,6 +36,11 @@ impl Variant {
         unit: 1,
         shortest: 2,
     };
+    /// Pictures of 24-bit pixels.
+    pub const PIXELS: Self = Self {
+        unit: 3,
+        shortest: 1,
+    };
 
     fn longest(self) -> usize {
         (15 + self.shortest) * self.unit
@@ -114,9 +119,133 @@ pub fn store(data: &[u8]) -> Result<Vec<u8>, LzError> {
     Ok(out)
 }
 
+/// The places a copy can come from, by the first units they hold.
+struct Places<'a> {
+    data: &'a [u8],
+    unit: usize,
+    /// The last place with each hash, and the one before each place; both
+    /// one more than the place, or 0.
+    last: Vec<u32>,
+    before: Vec<u32>,
+}
+
+impl Places<'_> {
+    const HASH_BITS: u32 = 16;
+    /// Units that a copy can go back.
+    const WINDOW: usize = 4095;
+    /// Places tried for each copy.
+    const TRIES: usize = 48;
+
+    /// Of what the shortest useful copy has: three bytes in both variants.
+    fn hash(&self, place: usize) -> Option<usize> {
+        let start = place * self.unit;
+        let bytes = self.data.get(start..start + 3)?;
+        let value = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]);
+        Some((value.wrapping_mul(0x9E37_79B1) >> (32 - Self::HASH_BITS)) as usize)
+    }
+
+    fn add(&mut self, place: usize) {
+        if let Some(hash) = self.hash(place) {
+            self.before[place] = std::mem::replace(&mut self.last[hash], place as u32 + 1);
+        }
+    }
+
+    /// The longest copy for a place: units back and units.
+    fn find(&self, place: usize, longest: usize) -> (usize, usize) {
+        let mut best = (0, 0);
+        let Some(hash) = self.hash(place) else {
+            return best;
+        };
+        let here = &self.data[place * self.unit..];
+        let mut next = self.last[hash] as usize;
+        for _ in 0..Self::TRIES {
+            let Some(from) = next.checked_sub(1).filter(|p| place - p <= Self::WINDOW) else {
+                break;
+            };
+            let there = &self.data[from * self.unit..];
+            let bytes = here.iter().zip(there).take(longest * self.unit);
+            let count = bytes.take_while(|(a, b)| a == b).count() / self.unit;
+            if count > best.1 {
+                best = (place - from, count);
+                if count == longest {
+                    break;
+                }
+            }
+            next = self.before[from] as usize;
+        }
+        best
+    }
+}
+
+/// Compresses data, which must be whole units, as a block.
+pub fn pack(data: &[u8], variant: Variant) -> Result<Vec<u8>, LzError> {
+    let unit = variant.unit;
+    if data.len() % unit != 0 {
+        return Err(LzError::BadData);
+    }
+    let size = u32::try_from(data.len()).map_err(|_| LzError::TooLarge)?;
+    let count = data.len() / unit;
+    let mut places = Places {
+        data,
+        unit,
+        last: vec![0; 1 << Places::HASH_BITS],
+        before: vec![0; count],
+    };
+    let mut out = vec![0; HEADER_SIZE];
+    let (mut place, mut items, mut flags_at) = (0, 0, 0);
+    while place < count {
+        if items % 8 == 0 {
+            flags_at = out.len();
+            out.push(0);
+        }
+        let (back, length) = places.find(place, 15 + variant.shortest);
+        let taken = if length >= variant.shortest {
+            let item = (back << 4 | (length - variant.shortest)) as u16;
+            out.extend_from_slice(&item.to_le_bytes());
+            length
+        } else {
+            out[flags_at] |= 1 << (items % 8);
+            out.extend_from_slice(&data[place * unit..(place + 1) * unit]);
+            1
+        };
+        for place in place..place + taken {
+            places.add(place);
+        }
+        place += taken;
+        items += 1;
+    }
+    let packed = u32::try_from(out.len()).map_err(|_| LzError::TooLarge)?;
+    out[..4].copy_from_slice(&packed.to_le_bytes());
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_data_comes_back_smaller() {
+        // Runs, repeats closer and farther than a copy reaches, and noise.
+        let mut data = vec![7u8; 3000];
+        let mut state = 1u32;
+        data.extend((0..18000).map(|_| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (state >> 24) as u8
+        }));
+        data.extend_from_within(2000..6000);
+        data.extend_from_within(22000..25000);
+        data.extend_from_within(22000..25000);
+        for variant in [Variant::BYTES, Variant::PIXELS] {
+            for size in [0, 3, 6, 300, data.len() / 3 * 3] {
+                let block = pack(&data[..size], variant).unwrap();
+                assert_eq!(unpack(&block, variant).unwrap(), data[..size]);
+            }
+            let block = pack(&data[..data.len() / 3 * 3], variant).unwrap();
+            assert!(block.len() < data.len() * 9 / 10);
+        }
+        assert_eq!(pack(&[1; 4], Variant::PIXELS), Err(LzError::BadData));
+    }
 
     fn block(size: u32, items: &[u8]) -> Vec<u8> {
         let mut out = (items.len() as u32 + 8).to_le_bytes().to_vec();

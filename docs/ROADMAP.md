@@ -170,7 +170,7 @@ when a step is done.
 ### SiglusEngine — 星織ユメミライ Perfect Edition (`visualarts-siglus`, port from VNTools in progress)
 - [x] Inventory: `Scene.pck` (510 scenes, 330 896 strings; its key is found from the scenes), 3896 G00 pictures, 637 NWA sounds, 594 OVK archives with 37 882 voices, 40 OMV movies, `Gameexe.dat` and 3 `.dbs` tables, all read. The bytecode of every scene is walked to its end, with as many read flags as the scene declares
 - [x] `Scene.pck`, LZ and keys; `Gameexe.dat`; `.dbs` tables: `siglus detect`, `list` and `findkey`. The 510 scenes, the configuration, the tables as CSV and an edited pack are the same as the Python tool's, and an unedited pack is rewritten byte for byte
-- [ ] G00 pictures, NWA, OVK, OMV: extract, and pack edited files
+- [x] G00 pictures, NWA, OVK, OMV: `siglus extract` and `pack` for the edited pictures and `Gameexe.txt` (D43, D44). Every picture and sound decodes to the Python tool's pixels and samples, and every picture is written and read back equal
 - [ ] Scripts, and text for translation as PO files
 - [ ] Parity with the Python tool's commands
 - [ ] Fuzz targets, crate README and FORMATS.md
