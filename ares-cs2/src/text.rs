@@ -18,6 +18,10 @@
 //! with the next text. [`Translation::apply`] reports a translation whose
 //! codes differ from the original's, except for those of the layout
 //! ([`codes`]).
+//!
+//! It also reports what the game would not show whole: a title or choice
+//! that its command splits ([`argument`]), and texts too long for the
+//! engine's buffers, which it reads as UTF-8.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -58,10 +62,9 @@ pub struct TextEntry {
 /// Splits after the first word and the spaces that follow. Those are ASCII,
 /// which no Shift-JIS character has inside.
 fn next_word(text: &[u8]) -> (&[u8], &[u8]) {
-    let is_space = |b: &u8| matches!(b, b' ' | b'\t');
-    let end = text.iter().position(is_space).unwrap_or(text.len());
+    let end = text.iter().position(|&b| b == b' ').unwrap_or(text.len());
     let (word, rest) = text.split_at(end);
-    let spaces = rest.iter().take_while(|b| is_space(b)).count();
+    let spaces = rest.iter().take_while(|&&b| b == b' ').count();
     (word, &rest[spaces..])
 }
 
@@ -249,18 +252,111 @@ pub fn encode(text: &str, charmap: Option<&CharMap>) -> Result<(Vec<u8>, bool), 
     Err(EncodeError::Unmappable(missing))
 }
 
-/// Whether spaces may cut a title or choice short. Arguments are split at
-/// them, and the known translation writes `_` for each in the titles, and
-/// the choices that have any as `(:The choice)`.
-fn is_cut_by_spaces(kind: TextKind, original: &str, text: &[u8]) -> bool {
-    text.contains(&b' ')
-        && match kind {
-            TextKind::Title => !original.contains(' '),
-            TextKind::Choice => {
-                !original.contains(' ') && !(text.starts_with(b"(:") && text.ends_with(b")"))
-            }
-            TextKind::Message | TextKind::Name => false,
+/// The length of the group in parentheses that `text` starts with, up to
+/// the one that closes it or the end.
+fn group_len(text: &[u8]) -> usize {
+    let mut depth = 0;
+    for (i, b) in text.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            _ => {}
         }
+        if depth == 0 {
+            return i + 1;
+        }
+    }
+    text.len()
+}
+
+/// An argument of a command as the game takes it; 0 is the command's name.
+///
+/// Arguments are split at spaces, but not inside parentheses. A parenthesis
+/// right after an ASCII letter starts another argument, and `(:The text)`
+/// stands for `The text`.
+pub fn argument(command: &str, index: usize) -> Option<String> {
+    let bytes = command.as_bytes();
+    let mut arguments = vec![Vec::new()];
+    // The last character copied outside parentheses.
+    let mut last = 0u8;
+    // Nothing was copied since the last space.
+    let mut fresh = true;
+    let mut at = 0;
+    while at < bytes.len() {
+        let argument = arguments.last_mut()?;
+        match bytes[at] {
+            b' ' => {
+                if !fresh {
+                    arguments.push(Vec::new());
+                }
+                fresh = true;
+                last = 0;
+                at += 1;
+            }
+            b'(' => {
+                let group = &bytes[at..at + group_len(&bytes[at..])];
+                at += group.len();
+                // The last character goes even if it closes nothing.
+                let text = match group {
+                    [b'(', b':', text @ .., _] => text,
+                    _ => group,
+                };
+                fresh = false;
+                if last.is_ascii_alphabetic() {
+                    arguments.push(text.to_vec());
+                } else {
+                    argument.extend_from_slice(text);
+                }
+            }
+            byte => {
+                argument.push(byte);
+                fresh = false;
+                last = byte;
+                at += 1;
+            }
+        }
+    }
+    // An empty one ends the list.
+    let mut arguments = arguments.into_iter().take_while(|a| !a.is_empty());
+    let argument = arguments.nth(index)?;
+    Some(String::from_utf8_lossy(&argument).into_owned())
+}
+
+/// The most characters of a line that the game reads.
+const MAX_LINE: usize = 259;
+
+/// What keeps the game from showing a translation whole. `line` is all the
+/// text of its line, and `text` the part translated.
+fn display_issues(context: &str, kind: TextKind, line: &str, text: &str) -> Vec<Issue> {
+    let mut issues = Vec::new();
+    let mut long = |length, limit, unit| {
+        if length > limit {
+            issues.push(Issue::Long {
+                context: context.to_owned(),
+                length,
+                limit,
+                unit,
+            });
+        }
+    };
+    long(line.encode_utf16().count(), MAX_LINE, "characters");
+    // The argument that is shown, and the size of its buffer less its NUL.
+    let (index, limit) = match kind {
+        TextKind::Message | TextKind::Name => return issues,
+        TextKind::Title if line.starts_with("scene ") => (1, 0x3f),
+        TextKind::Title => (2, 0xff),
+        TextKind::Choice => (2, 0x7f),
+    };
+    let shown = argument(line, index).unwrap_or_default();
+    long(shown.len(), limit, "bytes of UTF-8");
+    let grouped = text.strip_prefix("(:").and_then(|t| t.strip_suffix(')'));
+    if shown != text && Some(&shown[..]) != grouped {
+        issues.push(Issue::Cut {
+            context: context.to_owned(),
+            shown,
+        });
+    }
+    issues
 }
 
 /// A text as the translator writes it.
@@ -414,9 +510,17 @@ pub enum Issue {
         expected: String,
         found: String,
     },
-    /// The game may show a title or choice only up to its first space. It
-    /// is applied.
-    Spaces { context: String, kind: TextKind },
+    /// The game shows only a part of a title or choice, because it splits
+    /// it ([`argument`]). It is applied.
+    Cut { context: String, shown: String },
+    /// Longer than the game can read; the rest is lost or garbled. It is
+    /// applied.
+    Long {
+        context: String,
+        length: usize,
+        limit: usize,
+        unit: &'static str,
+    },
 }
 
 impl fmt::Display for Issue {
@@ -445,13 +549,19 @@ impl fmt::Display for Issue {
                 f,
                 "{context}: codes \"{found}\" differ from the original's \"{expected}\""
             ),
-            Self::Spaces { context, kind } => {
-                write!(f, "{context}: the game may cut it at the first space; ")?;
-                f.write_str(match kind {
-                    TextKind::Choice => "write the choice as (:The choice)",
-                    _ => "write _ instead",
-                })
-            }
+            Self::Cut { context, shown } => write!(
+                f,
+                "{context}: the game shows only {shown:?}; write the text as (:The text)"
+            ),
+            Self::Long {
+                context,
+                length,
+                limit,
+                unit,
+            } => write!(
+                f,
+                "{context}: {length} {unit}, and the game reads up to {limit}"
+            ),
         }
     }
 }
@@ -627,12 +737,14 @@ impl Translation {
                     found: found.concat(),
                 });
             }
-            if is_cut_by_spaces(entry.kind, &entry.text, &bytes) {
-                issues.push(Issue::Spaces {
-                    context,
-                    kind: entry.kind,
-                });
-            }
+            let mut line = script.lines[*line].text[..entry.prefix].to_vec();
+            line.extend_from_slice(&bytes);
+            issues.extend(display_issues(
+                &context,
+                entry.kind,
+                &decode_text(&line),
+                &decode_text(&bytes),
+            ));
             progress.translated += 1;
             progress.replaced += usize::from(replaced);
             for &line in &entry.lines {
@@ -666,7 +778,7 @@ mod tests {
             (Kind::Text, ""),
             (Kind::Command, "fselect"),
             (Kind::Command, "0 ama06a 逃げる"),
-            (Kind::Command, "1 ama06b\t別れる"),
+            (Kind::Command, "1 ama06b  別れる"),
             (Kind::Command, "wait"),
             (Kind::Command, "0 ama06a 逃げる"),
         ];
@@ -717,6 +829,61 @@ mod tests {
             ["\\w0;", "\\@", "$str60", "\\r", "\\w12", "\\あ", "\\"]
         );
         assert!(codes("plain $strange \\fss text").is_empty());
+    }
+
+    #[test]
+    fn arguments_are_split_as_in_the_game() {
+        let choice = |text: &str| argument(&format!("0 ama06a {text}"), 2);
+        for (text, shown) in [
+            ("逃げる", "逃げる"),
+            ("Help Sachi", "Help"),
+            ("(:Help Sachi)", "Help Sachi"),
+            ("Help_(First Day)", "Help_(First Day)"),
+            ("Help(First)", "Help"),
+            ("助(First)", "助(First)"),
+            ("(:Help (the) Sachi)", "Help (the) Sachi"),
+            ("(:Help) Sachi)", "Help"),
+            ("(:Hi :))", "Hi :)"),
+            ("(:Not closed", "Not close"),
+        ] {
+            assert_eq!(choice(text).as_deref(), Some(shown), "{text}");
+        }
+        assert_eq!(choice("(:)"), None);
+        assert_eq!(argument("  wait  1 ", 1).as_deref(), Some("1"));
+        assert_eq!(argument("wait 1 ", 2), None);
+    }
+
+    #[test]
+    fn what_the_game_cannot_show_is_reported() {
+        let issues = |kind, line: &str, text: &str| {
+            display_issues("a.cst:0", kind, &format!("{line}{text}"), text)
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        };
+        let (title, choice) = (TextKind::Title, TextKind::Choice);
+        for text in ["Paper_Tiger", "(:Paper Tiger)", "Howl_(First_Day)"] {
+            assert!(issues(title, "scene ", text).is_empty());
+            assert!(issues(title, "str 155 ", text).is_empty());
+            assert!(issues(choice, "0 a ", text).is_empty());
+        }
+        assert_eq!(
+            issues(title, "str 155 ", "Paper Tiger"),
+            ["a.cst:0: the game shows only \"Paper\"; write the text as (:The text)"]
+        );
+        // Three bytes each.
+        assert!(issues(title, "scene ", &"あ".repeat(21)).is_empty());
+        assert_eq!(
+            issues(title, "scene ", &"あ".repeat(22)),
+            ["a.cst:0: 66 bytes of UTF-8, and the game reads up to 63"]
+        );
+        assert!(issues(choice, "0 a ", &"a".repeat(127)).is_empty());
+        assert_eq!(issues(choice, "0 a ", &"a".repeat(128)).len(), 1);
+        assert!(issues(TextKind::Message, "", &"a b".repeat(86)).is_empty());
+        assert_eq!(
+            issues(TextKind::Message, "", &"あ".repeat(260)),
+            ["a.cst:0: 260 characters, and the game reads up to 259"]
+        );
     }
 
     /// The export of the script with some messages translated.
@@ -799,10 +966,7 @@ mod tests {
             matches!(
                 applied.issues[..],
                 [
-                    Issue::Spaces {
-                        kind: TextKind::Title,
-                        ..
-                    },
+                    Issue::Cut { .. },
                     Issue::Encoding {
                         error: EncodeError::Blank,
                         ..
@@ -813,10 +977,7 @@ mod tests {
                         error: EncodeError::Control('\n'),
                         ..
                     },
-                    Issue::Spaces {
-                        kind: TextKind::Choice,
-                        ..
-                    },
+                    Issue::Cut { .. },
                     Issue::UnknownEntry { .. }
                 ]
             ),

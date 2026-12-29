@@ -140,7 +140,7 @@ when a step is done.
 - [x] HG-3 pictures: every frame to PNG and back, pixel-equal to the Python tool, same streams before zlib; repack edited members
 - [x] `.cst` scripts: parse, list, rebuild (all give the same bytes before zlib)
 - [x] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files; applied packs match the Python tool's
-- [ ] Find in the program how titles and choices with spaces are read
+- [x] How the program reads titles and choices: split at spaces unless written as `(:The text)`; `text check` and `apply` warn of those the game would cut, and of texts longer than its buffers
 - [ ] Movies (`.mpg` members), parity with the Python tool's commands
 - [ ] Fuzz targets, crate README and FORMATS.md
 - [ ] See a translated scene in the running game

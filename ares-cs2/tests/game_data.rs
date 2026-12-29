@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ares_cs2::hg3::Streams;
-use ares_cs2::text::{self, TextKind, Translation, entries};
+use ares_cs2::text::{self, Issue, TextKind, Translation, entries};
 use ares_cs2::{Cst, Hg3, Int, IntWriter, cst, find_passphrase, key, key_from_passphrase};
 
 const PASSPHRASE: &str = "FW-XGHSGKCJ";
@@ -192,8 +192,9 @@ picture_tests! {
 
 /// Reads every script and writes it again: it must give the same bytes
 /// before zlib. `texts` counts messages, lines with a name, titles and
-/// choices.
-fn check_scripts(name: &str, texts: [usize; 4]) {
+/// choices; `cut`, the titles and choices the game shows only a part of, as
+/// they are and with an `x` before.
+fn check_scripts(name: &str, texts: [usize; 4], cut: [usize; 2]) {
     let Some(dir) = game_dir() else { return };
     let path = dir.join(name);
     if name == "update90.int" && !path.is_file() {
@@ -204,6 +205,7 @@ fn check_scripts(name: &str, texts: [usize; 4]) {
     members.retain(|e| e.extension() == "cst");
     assert_eq!(members.len(), 278);
     let mut found = [0; 4];
+    let mut found_cut = [0; 2];
     for entry in &members {
         let name = &entry.name;
         let data = pack.read(entry).unwrap();
@@ -223,6 +225,15 @@ fn check_scripts(name: &str, texts: [usize; 4]) {
                 TextKind::Choice => 3,
             };
             found[kind] += text.lines.len();
+            if kind >= 2 {
+                // What is before the text is ASCII.
+                let prefix = &script.lines[text.lines[0]].text[..text.prefix];
+                let line = std::str::from_utf8(prefix).unwrap().to_owned() + &text.text;
+                let index = if line.starts_with("scene ") { 1 } else { 2 };
+                let shown = text::argument(&line, index).unwrap();
+                let whole = shown == text.text || format!("(:{shown})") == text.text;
+                found_cut[0] += usize::from(!whole);
+            }
         }
 
         // Every text can be written: with an `x` before it.
@@ -233,7 +244,10 @@ fn check_scripts(name: &str, texts: [usize; 4]) {
         let mut translation = Translation::default();
         assert_eq!(translation.add_catalog(name, &catalog), []);
         let applied = translation.apply(name, &script, None);
-        assert_eq!(applied.issues, [], "{name}");
+        for issue in &applied.issues {
+            assert!(matches!(issue, Issue::Cut { .. }), "{name}: {issue}");
+        }
+        found_cut[1] += applied.issues.len();
         let back = entries(&applied.script);
         assert_eq!(back.len(), catalog.messages.len(), "{name}");
         for (text, message) in back.iter().zip(&catalog.messages) {
@@ -241,14 +255,15 @@ fn check_scripts(name: &str, texts: [usize; 4]) {
         }
     }
     assert_eq!(found, texts);
+    assert_eq!(found_cut, cut);
 }
 
 #[test]
 fn scripts_of_the_game() {
-    check_scripts("scene.int", [65909, 40279, 321, 25]);
+    check_scripts("scene.int", [65909, 40279, 321, 25], [2, 2]);
 }
 
 #[test]
 fn scripts_of_the_patch() {
-    check_scripts("update90.int", [66353, 40277, 148, 25]);
+    check_scripts("update90.int", [66353, 40277, 148, 25], [0, 23]);
 }

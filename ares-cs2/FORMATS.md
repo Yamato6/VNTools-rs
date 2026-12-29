@@ -5,8 +5,8 @@ the engine of Ares inc.
 
 Legend: 🔶 read from the shipped files and from prior work (the Python
 VNTools' CatSystem2 Tools; GARbro for the packs' encryption and the
-pictures), not checked in
-the executable.
+pictures), not checked in the executable. The rest was read in the
+executable; its functions have the names of `re/ghidra/Cs2NameFunctions.java`.
 
 Build: `Grisaia.exe`, 6 036 992 bytes, version 2.6.1.92,
 SHA-256 `c315f0d9c183995c0b81d1f353d2c7313a73c6cfad749e5d7d44ae62fedcbd03`.
@@ -208,10 +208,54 @@ Writing the parsed scripts gives the same bytes before zlib for all 556.
 | `fselect`, `select` | the lines that follow are choices: `<number> <script> <text>` |
 | `pcm <file>` | voice of the next text |
 
-The commands seem to split their arguments at spaces. The English patch
-writes `_` for each space of its titles (`scene Paper_Tiger`) and has the
-choices with spaces as `(:Help Sachi)`. But one original title has a space
-(`com16.cst`), so how the game reads them is to be checked in the program.
+Conditional choices exist too: `if <condition> <number> <script> <text>`.
+No script of the game has one, and the reader does not know them.
+
+### How the game reads a line
+
+The program has none of these commands. They are in `sscript.kcs`, in
+`kcs.int`: a compiled script (`KCS`, zlib at 0x34) that the program runs in a
+stack machine (`Vm_Run`, 0x841e80) and that calls the program's functions by
+their number in a table (0x9940e8, 1087 entries).
+
+- `Scene_GetText` (0x639c10) gives a line, converted from Shift-JIS to UTF-8
+  by `Text_SjisToUtf8` (0x5aeb60). That one has room for 0x104 characters
+  with the NUL, so a line of any kind holds up to **259 characters**. The
+  longest text of the English patch has 252.
+- In commands, `$str60` and the like are replaced first
+  (`Kcs_ExpandVariables`, 0x550350); then any `$` left becomes `0x`.
+- `Kcs_GetArgument` (0x556070) gives one argument. `Arg_Split` (0x5af4d0)
+  splits the line:
+  - at spaces only, not at tabs or full-width spaces;
+  - a group in parentheses is copied whole, with its spaces, up to the one
+    that closes it;
+  - `(:The text)` is copied without the `(:` and the `)`;
+  - a parenthesis right after an ASCII letter starts another argument:
+    `Howl(First)` is two, `Howl_(First)` one;
+  - quotes mean nothing here. In the `.fes` files they do
+    (`Arg_SplitQuoted`, 0x5af610).
+
+Each command takes the argument it needs and ignores the others, so **a title
+or choice with spaces is cut at the first one unless it is written as
+`(:The text)`**. That happens in the original too: `com16.cst` shows
+`大魔神幸` of `大魔神幸 ～わたしがクラス委員になったわけ～`. The argument is copied
+to a buffer without checking its size:
+
+| Command | In `sscript.kcs` | Argument | Buffer, UTF-8 with its NUL |
+|---------|------------------|----------|------|
+| `scene` | 0x79587 | 1 | 0x40 |
+| `str` | 0x76ecd | 2 | 0x100 |
+| `select` | 0x769b0 | 2 of each choice | 0x80 |
+| `fselect` | 0x7f6c7 | 2 of each choice; 3 is another text, if any | 0x80 |
+
+Addresses in `sscript.kcs` are offsets in its unpacked data. A Japanese
+character takes three bytes in UTF-8, so a `scene` title has room for 21.
+
+The English patch writes `_` for each space of its titles (`scene
+Paper_Tiger`) and the choices with spaces as `(:Help Sachi)`. Neither `scene`
+nor `str` changes the `_`; whether it is drawn as a space was not traced. The
+save screen (`saveload.fes`) splits its own line before it replaces `$str155`,
+so a title with spaces reaches it whole.
 
 ### Codes in texts 🔶
 
