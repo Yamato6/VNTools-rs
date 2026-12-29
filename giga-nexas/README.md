@@ -87,5 +87,11 @@ for others (`ñ`, `á`…) give a font that draws them and `--charmap` with one
 original changed, and `@` codes that differ (but for `@n`, the line break);
 `apply` keeps the original of what cannot be written.
 
-Which names of patch packs this game loads is not known yet, besides its own
-`Update.pac`. Until then, replace the pack (keeping a copy).
+A patch pack goes in the game folder as `Update.pac` to `Update5.pac`: take a
+number that is free. Its members replace those of the same name in any other
+pack, except `Voice2` to `Voice4`, and the highest number wins. The game has
+its own `Update.pac`, and the English patch uses 2 to 4.
+
+Of the members that repeat a name in a pack the game only loads the first.
+`repack` warns when one of the others (`Day10#2.png`) was edited, and leaves
+it out of a patch pack, where it would replace the first.

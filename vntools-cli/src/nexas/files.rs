@@ -672,6 +672,11 @@ pub fn repack(
     write_edited(pac, &paths, &replaced, &added, options.patch, output)
 }
 
+/// Whether a member was numbered by `unique_paths`, as its name was taken.
+fn is_repeat(entry: &Entry, path: &str) -> bool {
+    entry.name.replace('\\', "/") != path
+}
+
 /// A patch pack only holds what changed, so it must not be the original.
 pub fn refuse_replacing(original: &Path, output: &Path) -> Result<(), String> {
     let same_file = matches!(
@@ -687,6 +692,9 @@ pub fn refuse_replacing(original: &Path, output: &Path) -> Result<(), String> {
 /// Writes a copy of `pac` with the members `replaced`, by index, and the
 /// files `added`; or, as a `patch`, only those. `paths` names the members.
 /// The output may be the original.
+///
+/// The game only loads the first member of each name. Edited repeats are
+/// left out of a patch, where they would take the place of that first one.
 pub fn write_edited(
     mut pac: Pac<BufReader<File>>,
     paths: &[String],
@@ -696,10 +704,24 @@ pub fn write_edited(
     output: &Path,
 ) -> Result<(), String> {
     let entries = pac.entries().to_vec();
+    let mut repeats: Vec<usize> = replaced.keys().copied().collect();
+    repeats.retain(|&i| is_repeat(&entries[i], &paths[i]));
+    repeats.sort_unstable();
+    for &i in &repeats {
+        eprintln!(
+            "warning: {}: the game only loads the first member of this name{}",
+            paths[i],
+            if patch { "; left out of the patch" } else { "" }
+        );
+    }
     let kept: Vec<usize> = (0..entries.len())
-        .filter(|i| !patch || replaced.contains_key(i))
+        .filter(|i| !patch || (replaced.contains_key(i) && !repeats.contains(i)))
         .collect();
     let count = kept.len() + added.len();
+    if count == 0 {
+        return Err("nothing is left to write".to_owned());
+    }
+    let replaced_count = kept.iter().filter(|i| replaced.contains_key(i)).count();
     let temporary = write_temporary(output, |out| {
         let mut writer = PacWriter::new(out, member_count(count)?, pac.compression())
             .map_err(|e| e.to_string())?;
@@ -735,7 +757,7 @@ pub fn write_edited(
     println!(
         "packed {count} members into {} ({} replaced, {} added)",
         output.display(),
-        replaced.len(),
+        replaced_count,
         added.len()
     );
     Ok(())
@@ -774,6 +796,46 @@ mod tests {
         let large = encode_png(1, 1, 1, &[0], 1);
         assert!(encode_member(large.clone(), &old, true, false).is_err());
         assert_eq!(encode_member(large, &old, true, true).unwrap().len(), 9);
+    }
+
+    #[test]
+    fn a_patch_leaves_out_the_repeats_the_game_never_loads() {
+        let folder = std::env::temp_dir().join(format!("vntools-nexas-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (original, output) = (folder.join("a.pac"), folder.join("b.pac"));
+        let file = File::create(&original).unwrap();
+        let mut writer = PacWriter::new(file, 3, giga_nexas::Compression::None).unwrap();
+        for (name, data) in [("day.png", "1"), ("Day.png", "2"), ("x.png", "3")] {
+            writer
+                .write_member(name.as_bytes(), Member::Data(data.as_bytes()))
+                .unwrap();
+        }
+        writer.finish().unwrap();
+
+        let edit = |indexes: &[usize], patch| {
+            let pac = open(&original).unwrap();
+            let paths = unique_paths(pac.entries());
+            let replaced = indexes.iter().map(|&i| (i, b"new".to_vec())).collect();
+            write_edited(pac, &paths, &replaced, &[], patch, &output)?;
+            let mut pac = open(&output).unwrap();
+            let entries = pac.entries().to_vec();
+            Ok::<_, String>(
+                entries
+                    .iter()
+                    .map(|e| (e.name.clone(), pac.read(e).unwrap()))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let new = |name: &str| (name.to_owned(), b"new".to_vec());
+        assert_eq!(edit(&[1, 2], true).unwrap(), [new("x.png")]);
+        assert_eq!(
+            edit(&[0, 1], true).unwrap(),
+            [new("day.png")],
+            "the first member of the name is kept"
+        );
+        assert!(edit(&[1], true).is_err());
+        assert_eq!(edit(&[1], false).unwrap()[1], new("Day.png"));
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

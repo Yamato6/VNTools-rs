@@ -129,7 +129,8 @@ when a step is done.
 - [x] FIL masks, SPM sprites (areas and animations too) and `.dat` tables; repack edited members, whole or as a patch pack
 - [x] `.bin` scripts: parse, list and rebuild both layouts (this game's single code block, with its variables and scenes; and the later one with two, without real files to try)
 - [x] Text for translation (scripts and tables): PO export, check, apply (whole or as a patch pack), character map, reference pack, import of the Python `.txt` files; applied packs match the Python tool's
-- [ ] Names and order of the patch packs the game loads; see a translated scene in the running game
+- [x] Names and order of the patch packs the game loads (`Update.pac` to `Update5.pac`, the highest wins), and which of the members that repeat a name
+- [ ] See a translated scene in the running game
 - [ ] Movies through `mpeg1`; parity with the Python tool's commands
 - [ ] Fuzz targets, crate README and FORMATS.md
 

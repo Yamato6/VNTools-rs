@@ -6,7 +6,8 @@ engine. The Python VNTools' NeXAS Tools were made for its 2012 sequel,
 
 Legend: 🔶 read from the shipped files and from prior work (the Python
 VNTools' NeXAS Tools; GARbro for the pack and its Huffman coding), not
-checked in the executable.
+checked in the executable, but for the functions named with their address.
+Their names are those of `re/ghidra/NexasNameFunctions.java`.
 
 Build: `まじこい.exe`, 1 566 208 bytes,
 SHA-256 `92bb353fcb4e5fb1af03caa1ede31ef764910d46b9251099c081a34db95d9d7f`.
@@ -66,11 +67,35 @@ and lower case taken as the same):
 | `System.pac` | 461 | 33 |
 | `Voice4.pac` | 7 | 0 |
 
-Which one the game loads is not known yet. The Python tool keeps the last
-when extracting, and refuses to write such packs. Here the first keeps its
+The game loads the first (see below); the others are never used. The Python
+tool keeps the last when extracting, and refuses to write such packs. Here the first keeps its
 name on disk and the rest get a number, `day10.png` and `Day10#2.png`; the
 number only depends on the index, so packing with the original at hand puts
 each file back in its place.
+
+**Order of the packs.** All packs share one list of names, without their
+pack. `Pack_Open` (0x528960) adds a pack's members to it in index order, and
+`MemberMap_Insert` (0x4992d0) leaves a name that is already there as it was,
+comparing with `lstrcmpiA` (no upper and lower case). So the first pack
+opened wins, and within a pack the first member. `Pack_OpenAll` (0x436d00)
+opens them in this order:
+
+1. the eight extra packs named in `System.dat`, last to first: `Voice4`,
+   `Voice3`, `Voice2`, `Update5`, `Update4`, `Update3`, `Update2`, `Update`;
+2. `Voice`, `Stand`, `Face`, `Thumbnail`, `System`, `Script`, `Bgm`,
+   `Visual`, `Movie`, `Se`, `Config`.
+
+A patch pack is therefore any free `Update.pac` to `Update5.pac`, the
+highest number wins, and it can replace members of every pack but `Voice2`
+to `Voice4`. A missing extra pack, `Face`, `Thumbnail` or `Movie` is
+skipped; for the others the game asks for the disc. A pack that is not in
+the game folder is also looked for on the disc labelled as `System.dat`
+says. Loose files are not read, but for the folder `Movie`.
+
+`Config_Load` (0x401fe0) runs before that. It reads `System.dat` from
+`Config.pac` alone, opens the eight extra packs it names and `Config.pac`,
+and reads `System.dat` and the other tables again from all of them: a patch
+pack may replace tables too.
 
 **Rewriting.** Taking the members as stored, all 14 packs are rebuilt byte
 for byte, index included. Edited members are compressed as the pack does;

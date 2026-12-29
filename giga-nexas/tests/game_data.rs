@@ -16,9 +16,16 @@ use giga_nexas::spm::Spm;
 use giga_nexas::text::{self, Document, Translation};
 use giga_nexas::{Compression, Member, Pac, PacWriter, lzss};
 
+/// The English patch replaces some packs and keeps the original ones in
+/// `Back Up`: those are the ones to read.
 fn game_file(name: &str) -> Option<PathBuf> {
-    let dir = std::env::var_os("NEXAS_GAME_DIR")?;
-    Some(PathBuf::from(dir).join(name))
+    let dir = PathBuf::from(std::env::var_os("NEXAS_GAME_DIR")?);
+    let original = dir.join("Back Up").join(name);
+    Some(if original.is_file() {
+        original
+    } else {
+        dir.join(name)
+    })
 }
 
 /// A writer that checks every byte against a reader instead of storing it.

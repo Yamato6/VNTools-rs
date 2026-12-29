@@ -161,3 +161,9 @@ folders differ from these where names repeat.
 joins colour and transparency into a PNG; here each frame gives two `.jpg`,
 with nothing lost and no JPEG decoder to depend on. No game at hand has
 `.nmv` files. Take a decoder when one needs it.
+
+**D29. Patch packs leave out the repeats the game never loads.** NeXAS keeps
+the first member of each name, over all its packs. An edited `day10#2.png`
+would be named `day10.png` in a patch pack and replace the first one in the
+game, so `--patch` skips it with a warning. A whole pack is still written
+with it, also with a warning, as its place there is harmless.

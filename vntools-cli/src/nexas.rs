@@ -70,7 +70,8 @@ pub enum Command {
         /// The .pac pack to write. It may be the original, without --patch.
         #[arg(short, long)]
         output: PathBuf,
-        /// Write only the changed and added members, for a patch pack.
+        /// Write only the changed and added members, for a patch pack. The
+        /// game loads Update.pac to Update5.pac; the highest number wins.
         #[arg(long)]
         patch: bool,
         /// Add the files of the folder that are not in the pack.
@@ -188,7 +189,8 @@ pub enum TextCommand {
         /// The file to write. It may be the original, without --patch.
         #[arg(short, long)]
         output: PathBuf,
-        /// Write only the changed members, for a patch pack.
+        /// Write only the changed members, for a patch pack. The game loads
+        /// Update.pac to Update5.pac; the highest number wins.
         #[arg(long)]
         patch: bool,
     },

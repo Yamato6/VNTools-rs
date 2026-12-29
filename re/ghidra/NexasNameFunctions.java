@@ -1,0 +1,68 @@
+// Names the functions of マジこい！ まじこい.exe (1 566 208 bytes, SHA-256
+// 92bb353f…5d9d7f) that giga-nexas/FORMATS.md refers to: how the packs are
+// opened and their members found. Keeping the names here means a lost
+// Ghidra project can be named again in one run.
+//
+// A function that does not exist yet is created. One that already has a
+// non-default name keeps it, unless "overwrite" is answered yes.
+//
+// Run from Ghidra's Script Manager (add this folder with "Manage Script
+// Directories"), with まじこい.exe open.
+// @category VNTools.NeXAS
+
+import ghidra.app.cmd.disassemble.DisassembleCommand;
+import ghidra.app.script.GhidraScript;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSet;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.symbol.SourceType;
+
+public class NexasNameFunctions extends GhidraScript {
+
+    private static final Object[][] FUNCTIONS = {
+        {0x401fe0L, "Config_Load"},
+        {0x411d60L, "Config_ReadSystem"},
+        {0x436d00L, "Pack_OpenAll"},
+        {0x4388c0L, "Disc_FindByLabel"},
+        {0x4992d0L, "MemberMap_Insert"},
+        {0x4997f0L, "MemberMap_NameLess"},
+        {0x5246f0L, "Pack_OpenMember"},
+        {0x5287c0L, "Pack_AddLooseFile"},
+        {0x528090L, "Pack_FindMember"},
+        {0x528960L, "Pack_Open"},
+        {0x529020L, "Pack_AddFolder"},
+    };
+
+    @Override
+    protected void run() throws Exception {
+        boolean overwrite = askYesNo("NexasNameFunctions",
+            "Overwrite names that are not FUN_ defaults?");
+        int created = 0, renamed = 0, kept = 0;
+        for (Object[] entry : FUNCTIONS) {
+            Address addr = toAddr((Long) entry[0]);
+            String name = (String) entry[1];
+            Function f = getFunctionAt(addr);
+            if (f == null) {
+                if (getInstructionAt(addr) == null) {
+                    clearListing(addr);
+                    new DisassembleCommand(new AddressSet(addr), null, true)
+                        .applyTo(currentProgram, monitor);
+                }
+                f = createFunction(addr, name);
+                if (f == null) {
+                    printerr("could not create a function at " + addr);
+                    continue;
+                }
+                created++;
+            } else if (f.getName().equals(name)) {
+                continue;
+            } else if (overwrite || f.getName().startsWith("FUN_")) {
+                f.setName(name, SourceType.USER_DEFINED);
+                renamed++;
+            } else {
+                kept++;
+            }
+        }
+        println("created " + created + ", renamed " + renamed + ", kept " + kept);
+    }
+}
