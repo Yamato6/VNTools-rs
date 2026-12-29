@@ -1,5 +1,7 @@
 //! Members have no extension: what they are is in their first bytes.
 
+use crate::picture::is_raw;
+
 /// What a member holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
@@ -55,12 +57,33 @@ impl Kind {
             Kind::Mpeg
         } else if at(4, b"ftyp") {
             Kind::Mp4
-        } else if is_picture(data) {
+        } else if is_raw(data) {
             Kind::Picture
         } else if data.len() >= 8 && at(0, b"\x10\0\0\0") {
             Kind::Program
         } else {
             Kind::Other
+        }
+    }
+
+    /// Whether [`crate::Picture`] reads it.
+    pub fn is_picture(self) -> bool {
+        matches!(self, Kind::CompressedBg | Kind::Picture)
+    }
+
+    /// The usual extension, for the kinds that other programs open. The
+    /// members themselves seldom have it in their names.
+    pub fn extension(self) -> Option<&'static str> {
+        match self {
+            Kind::Animation
+            | Kind::Mpeg
+            | Kind::Mp4
+            | Kind::Ogg
+            | Kind::Png
+            | Kind::Bmp
+            | Kind::OpenType
+            | Kind::TrueType => Some(self.name()),
+            _ => None,
         }
     }
 
@@ -83,20 +106,6 @@ impl Kind {
             Kind::Other => "data",
         }
     }
-}
-
-/// Raw pictures have no magic, only a header with few valid values: width,
-/// height, bits per pixel, a flag and 8 zeros.
-fn is_picture(data: &[u8]) -> bool {
-    let Some(header) = data.get(..16) else {
-        return false;
-    };
-    let number = |at: usize| i16::from_le_bytes([header[at], header[at + 1]]);
-    number(0) > 0
-        && number(2) > 0
-        && matches!(number(4), 8 | 24 | 32)
-        && matches!(number(6), 0 | 1)
-        && header[8..] == [0; 8]
 }
 
 #[cfg(test)]

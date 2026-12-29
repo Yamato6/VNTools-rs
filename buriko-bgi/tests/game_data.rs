@@ -9,7 +9,9 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use buriko_bgi::{Arc, ArcWriter, Kind, NewMember, Version, dsc, unpack, unpack_head};
+use buriko_bgi::{
+    Arc, ArcWriter, Kind, NewMember, Picture, PictureInfo, Version, dsc, sound, unpack, unpack_head,
+};
 
 fn game_dir() -> Option<PathBuf> {
     std::env::var_os("BGI_GAME_DIR").map(PathBuf::from)
@@ -196,4 +198,72 @@ fn compressed_programs() {
 #[test]
 fn compressed_system_files() {
     check_dsc("system.arc", 24);
+}
+
+/// Gives the unpacked members of a group of packs to `check`, which counts
+/// those it looks at.
+fn check_members(prefixes: &[&str], members: usize, check: impl Fn(&str, &[u8]) -> bool + Sync) {
+    let Some(dir) = game_dir() else { return };
+    let mut jobs = Vec::new();
+    for item in std::fs::read_dir(dir).unwrap() {
+        let path = item.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_lowercase();
+        if name.ends_with(".arc") && prefixes.iter().any(|p| name.starts_with(p)) {
+            let entries = Arc::open(&path).unwrap().entries().to_vec();
+            jobs.extend(entries.into_iter().map(|entry| (path.clone(), entry)));
+        }
+    }
+    let next = AtomicUsize::new(0);
+    let count = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                let mut pack: Option<(&PathBuf, Arc<_>)> = None;
+                while let Some((path, entry)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if pack.as_ref().is_none_or(|(open, _)| *open != path) {
+                        pack = Some((path, Arc::open(path).unwrap()));
+                    }
+                    let (_, pack) = pack.as_mut().unwrap();
+                    let data = pack.read_stored(entry).unwrap();
+                    if check(&entry.name, &unpack(&data).unwrap()) {
+                        count.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+    });
+    assert_eq!(count.into_inner(), members);
+}
+
+#[test]
+fn every_picture_decodes() {
+    let prefixes = ["data02", "data1000", "sysgrp"];
+    check_members(&prefixes, 9119 + 647, |name, data| {
+        let kind = Kind::detect(&data[..32]);
+        if !kind.is_picture() {
+            return false;
+        }
+        let info = PictureInfo::read(data).unwrap();
+        let picture = Picture::decode(data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((picture.width, picture.height), (info.width, info.height));
+        // Those of 32 bits all have their alpha channel.
+        assert_eq!(picture.channels as u32 * 8, info.bits, "{name}");
+        if kind == Kind::Picture {
+            assert!(picture.to_raw().unwrap() == data, "{name}");
+        }
+        true
+    });
+}
+
+#[test]
+fn every_sound_reads_back() {
+    let prefixes = ["data03", "data04", "data05", "data1000", "system"];
+    check_members(&prefixes, 30_747 + 23, |name, data| {
+        if Kind::detect(&data[..32]) != Kind::Sound {
+            return false;
+        }
+        let ogg = sound::ogg(data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(sound::from_ogg(ogg, None).unwrap() == data, "{name}");
+        true
+    });
 }

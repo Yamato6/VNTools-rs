@@ -127,3 +127,139 @@ number it gives:
 `swap` exchanges the two halves. Each of 64 rounds takes four numbers: the
 place (modulo 64, moving on to the next one not yet done), the shift (modulo
 8), the direction (right if even) and the byte to subtract before rotating.
+
+## Raw pictures
+
+647 members of `sysgrp`, all in DSC, and the loose pictures of the English
+patch: 638 of 32 bits, 3 of 24 and 6 of 8.
+
+| Offset | Type | Field |
+|--------|------|-------|
+| 0x00 | i16, i16 | width, height |
+| 0x04 | i16 | bits per pixel: 8 (grey), 24 (BGR) or 32 (BGRA) |
+| 0x06 | i16 | 1 if the pixels are scrambled; no game at hand has them, and they are not read |
+| 0x08 | u8[8] | zeros |
+| 0x10 | u8[] | pixels, from the top line down, without padding |
+
+Edited pictures are written in this form, in DSC, whatever the original was.
+
+## CompressedBG
+
+All the other pictures, 9 119.
+
+| Offset | Type | Field |
+|--------|------|-------|
+| 0x00 | char[16] | `CompressedBG___\0` |
+| 0x10 | u16, u16 | width, height |
+| 0x14 | u32 | bits per pixel: 8, 24 or 32 |
+| 0x18 | u8[8] | zeros |
+| 0x20 | u32 | version 1: size of the runs; version 2: 0 |
+| 0x24 | u32 | key of the generator, with `magic` 0 |
+| 0x28 | u32 | size of the table |
+| 0x2C | u8, u8 | sum and xor of the table's bytes |
+| 0x2E | u16 | version: 1 or 2 |
+| 0x30 | u8[] | table, each byte plus one of the generator |
+
+| | 8 bits | 24 bits | 32 bits |
+|---|---|---|---|
+| version 1 | 69 | 668 | 43 |
+| version 2 | none | 1 638 | 6 701 |
+
+Numbers of variable size have seven bits per byte, the lowest first; the high
+bit tells that more follow. Bits are read from the highest of each byte.
+
+The Huffman codes are given by the weights of their symbols. Until one node
+is left, the two lightest ones, the first ones among equals, become the
+branches (0, then 1) of a new node at the end of the list. In version 2, if
+node 0 is still free when the second is chosen, node 1 is not looked at.
+
+### Version 1
+
+The table has 256 weights, as numbers of variable size. The data are the
+codes of as many bytes as 0x20 says: runs, each with its length as a number
+of variable size. The first is of bytes, the next of zeros (with nothing
+after the length), and so on. What is left of the picture is zeros.
+
+Each byte is then added to the mean, rounded down, of the same channel of the
+pixels at its left and above it, or to the only one there is.
+
+### Version 2
+
+Blocks of 8x8 pixels, as in JPEG, in planes Y, Cb and Cr, all of full size
+(with 8 bits, only one). The table is two quantisation tables of 64 bytes,
+line by line: that of Y and that of the colours. After it:
+
+| Type | Field |
+|------|-------|
+| number[16] | weights of the code of the first coefficients |
+| number[176] | weights of the code of the others |
+| u32[rows] | offset of each row of blocks, from the first weight |
+| u32 | offset of the alpha channel; only with 32 bits |
+
+A row has a bit per block, all set in this game and not looked at, then the
+number of coefficients (64 per block and plane) as a number of variable size,
+and the coefficients of the blocks of each plane:
+
+- The first of every block: the code of a size, and so many bits with the
+  difference with that of the block before, also between planes. As in JPEG,
+  a number that starts with a 0 bit is negative: `n - 2^size + 1`.
+- From the next whole byte, the others of every block, in zigzag order. The
+  code 0 ends the block and 0x0F skips 16 places; in the rest the low four
+  bits are places to skip and the high four the size of the number.
+
+Every row ends exactly with its last block, in all 8 339 pictures.
+
+Coefficients are multiplied by the quantisation table and go through the
+inverse DCT of Arai, Agui and Nakajima, first by columns and then by lines,
+in 32-bit floats. A level is `128 + (v >> 3)`, with `v` cut to an integer;
+below 0 it is 0, from 256 to 383 it is 255, and above it is 0. The colours:
+
+```text
+R = Y + 1.402 Cr - 178.956
+G = Y - 0.34414 Cb - 0.71414 Cr + 135.95984
+B = Y + 1.772 Cb - 226.316
+```
+
+The alpha channel starts with a u32, 1; with another value the picture has
+none (all of this game's have it). Then it is packed, one byte per pixel of
+the whole blocks. A control byte goes before every eight items, for them from
+its lowest bit: 0 is a byte as it is and 1 a copy, in a u16:
+
+| Bits | Field |
+|------|-------|
+| 0 to 5 | pixels to the right, signed |
+| 6 to 8 | lines up, as a negative number of three bits; 0 is the same line |
+| 9 to 15 | length minus 3 |
+
+### Differences with the Python tool
+
+Its pixels are the same but for two faults (it decodes version 2 as GARbro
+does):
+
+- It stops reading a row once its last byte is taken, and loses the
+  coefficients that are left in it. About one picture in seven has a block
+  that differs, by little.
+- It takes the table of offsets for one longer than it is with 24 bits, so in
+  pictures up to 192 pixels wide it starts the first row before the data. 28
+  thumbnails of `data02810` come out with their first 8 lines grey or not at
+  all.
+
+## Sound
+
+`bw`: all the voices, effects and music, 30 770 members, 23 of them (in
+`system`) in DSC.
+
+| Offset | Type | Field |
+|--------|------|-------|
+| 0x00 | u32 | size of the header, 0x40 |
+| 0x04 | char[4] | `bw  ` |
+| 0x08 | u32 | size of the Ogg file |
+| 0x0C | u32 | samples: the position of its last page |
+| 0x10 | u32 | sampling rate |
+| 0x14 | u32 | channels |
+| 0x18 | u8[0x28] | zeros, but for a 3 at 0x30 |
+| 0x40 | u8[] | an Ogg Vorbis file |
+
+The header made from each Ogg file is the game's in all of them. Music tracks
+are in two members, `NAME_head`, which plays once, and `NAME_loop`, which
+repeats.

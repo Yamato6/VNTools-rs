@@ -203,3 +203,11 @@ size). `buriko-bgi` looks for copies and builds a Huffman code: its output is
 a little smaller than the game's own. `pack --like` compresses the members
 that the original has compressed, and copies the original's bytes for those
 that were not edited, so an unedited folder gives the same pack.
+
+**D35. CompressedBG pictures are read to the end of every row.** The Python
+tool, as GARbro, drops the coefficients in the last byte of a row of blocks,
+and damages the first row of narrow 24-bit pictures. `buriko-bgi` reads them
+all, so some pictures differ from the Python tool's in a few pixels. Every row
+of the game's 8 339 pictures of version 2 ends exactly where this reading
+does, and a copy of the Python tool without the first fault gives the same
+pixels, so rows that end early or late are errors.
