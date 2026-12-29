@@ -1,7 +1,7 @@
 // Names the functions of マジこい！ まじこい.exe (1 566 208 bytes, SHA-256
 // 92bb353f…5d9d7f) that giga-nexas/FORMATS.md refers to: how the packs are
-// opened and their members found. Keeping the names here means a lost
-// Ghidra project can be named again in one run.
+// opened and their members found, and how messages are laid out. Keeping the
+// names here means a lost Ghidra project can be named again in one run.
 //
 // A function that does not exist yet is created. One that already has a
 // non-default name keeps it, unless "overwrite" is answered yes.
@@ -22,13 +22,30 @@ public class NexasNameFunctions extends GhidraScript {
     private static final Object[][] FUNCTIONS = {
         {0x401fe0L, "Config_Load"},
         {0x411d60L, "Config_ReadSystem"},
+        {0x424c60L, "Voice_Construct"},
         {0x436d00L, "Pack_OpenAll"},
         {0x4388c0L, "Disc_FindByLabel"},
+        {0x43a090L, "Message_Wait"},
+        {0x43a500L, "Message_Show"},
+        {0x43bef0L, "Voice_Position"},
+        {0x43d620L, "Script_CallFunction"},
+        {0x445600L, "Cmd_Message"},
+        {0x445900L, "Cmd_MessageAdd"},
+        {0x4671c0L, "Char_Construct"},
+        {0x467380L, "Char_Update"},
+        {0x467540L, "Char_DrawGlyph"},
+        {0x468d30L, "Text_Construct"},
+        {0x469c00L, "Text_Continue"},
+        {0x469ca0L, "Text_Layout"},
+        {0x46b380L, "Text_AddChar"},
+        {0x46b7f0L, "Text_WrapLine"},
+        {0x46b8d0L, "Text_NewLine"},
+        {0x46c200L, "Text_CentreLine"},
         {0x4992d0L, "MemberMap_Insert"},
         {0x4997f0L, "MemberMap_NameLess"},
         {0x5246f0L, "Pack_OpenMember"},
-        {0x5287c0L, "Pack_AddLooseFile"},
         {0x528090L, "Pack_FindMember"},
+        {0x5287c0L, "Pack_AddLooseFile"},
         {0x528960L, "Pack_Open"},
         {0x529020L, "Pack_AddFolder"},
     };

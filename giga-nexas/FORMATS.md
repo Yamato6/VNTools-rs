@@ -253,7 +253,7 @@ Functions with text or file names (argument from 0):
 
 | Function | マジこい！ |
 |---|---|
-| 0x159 | message: 2 speaker (93 415, empty in 16 819), 3 text |
+| 0x159 | message: 0 speaker's row in `Char.dat`, 1 face's row in `Stand.dat` (−1 none), 2 name shown (93 415, empty in 16 819), 3 text |
 | 0x15A | 0: text added to the message (140) |
 | 0xA8 | 1: choice (452) |
 | 0x21 | 0: scene title (27) |
@@ -265,19 +265,52 @@ Functions with text or file names (argument from 0):
 0x5D (argument 3) text; 0x56 (1) choice; 0x6A, 0x62, 0x0F, 0x11 and 0x1D (1)
 notices.
 
-**Codes in messages**, from the 93 555 of this game:
+**Speakers.** The game never looks a speaker up by name: the row of
+`Char.dat` says who speaks, and the name is only drawn (75 953 of the 93 415
+messages show the name of that row, the others another one, such as
+「？　？　？」, or none). Names can be translated freely. The second column of
+`Char.dat` seems to be the row of `FontColor.dat` with the text's colour 🔶.
+
+**Codes in messages.** `Text_Layout` (0x469CA0) reads them. This game's
+93 555 messages only use `@v`, `@n`, `@h`, `@H`, `@s`, `@w`, `@k`, `@e` and
+`@a`. A digit below is a decimal digit that must be there: the game does not
+check.
 
 | Code | Meaning |
 |---|---|
-| `@v` + name | the message's voice, `@vA00010001`: up to three letters, eight digits and at times a letter more; nearly always at the start |
-| `@n` | line break; messages have up to three lines, almost all within 54 bytes |
-| `@h`, `@H` + name | face shown, `@hS25_TETSU_0_00A_05_00_N` |
-| `@s`, `@w` + 4 digits | not known (speed and wait, by their letters) |
-| `@k`, `@e`, `@a` | not known |
+| `@v` + name | play this voice (`@vA00010001` plays `A00010001.ogg`, or `.wav`) |
+| `@h` + name | show this face in the message window, by its name in `Stand.dat`, and change the character's sprite to it |
+| `@H` + name | the face only |
+| `@n` | line break; ignored if the line was just broken for being full |
+| `@k` | when the message ends the script goes on at once, without waiting for a click |
+| `@e` | the script goes on when the voice ends or, without voice, when the text is all shown |
+| `@a` | the message ends by itself after a while, as in auto mode |
+| `@p` | wait for a click, then go on with the text |
+| `@t` + 4 digits | wait until the voice gets to that time, in hundredths of a second |
+| `@w` + 4 digits | pause that long, in hundredths of a second (at 60 frames per second) |
+| `@s` + 4 digits | character size: two digits of width and two of height, in pixels; `@s00` + 2 digits, a size of `System.dat` |
+| `@m` + 2 digits | text speed: a wide character takes (32 − n) ÷ 8 frames |
+| `@f` + 2 digits | frames each character takes to appear: 10 × the first digit + 3⁄5 of the second |
+| `@i` + 2 digits | text colour, that of a row of `Char.dat` |
+| `@o` + 3 digits | a number given to the voices that follow, by its use their volume 🔶 |
+| `@l` | the voices that follow are played with −1 in place of the speaker; effect not known |
+| `@c` | centre the lines |
+| `@d` | the text that follows takes its place but is not drawn |
+| `@g` + character | draw it from the mask `Gaiji<character><width><height>.fil` (none in this game) |
+| `@r` + text + `@` + reading + `@` | the text with its reading above |
+| `@@` | an `@` |
 
-How the game finds the end of a name is not known. In the shipped texts a
-Japanese character or another code always follows, so a translation should
-not put a Latin letter or a digit right after one.
+Any other letter is text, `@` included.
+
+A name goes on while there are ASCII letters, digits or `_`. A translation
+must not put one of those right after it: `@v00250003Hello` looks for the
+voice `00250003Hello`. A quote, a space or another code ends the name.
+
+**Lines.** `Text_WrapLine` (0x46B7F0) breaks a line where the next character
+does not fit. It knows the Japanese rules on what may not begin a line, but
+nothing of words: a translation in a Latin script has to break its lines
+with `@n`. With the sizes in `System.dat` a line of the window is 616 pixels
+wide and a character 22, or 11 for the narrow ones: 56 narrow characters.
 
 `ReplaySeen.bin` repeats scenes of the other scripts: their texts have to be
 translated there too.

@@ -87,6 +87,13 @@ for others (`ñ`, `á`…) give a font that draws them and `--charmap` with one
 original changed, and `@` codes that differ (but for `@n`, the line break);
 `apply` keeps the original of what cannot be written.
 
+The game breaks a full line at any letter, not between words: break the lines
+with `@n`, at 56 narrow characters or fewer. After a voice or face code
+(`@v00250003`, `@h…`) do not start with a Latin letter, a digit or `_`, or the
+game takes it for part of the name; `check` reports it as a code that
+differs. Speakers' names can be translated freely. The codes are listed in
+[FORMATS.md](FORMATS.md).
+
 A patch pack goes in the game folder as `Update.pac` to `Update5.pac`: take a
 number that is free. Its members replace those of the same name in any other
 pack, except `Voice2` to `Voice4`, and the highest number wins. The game has

@@ -225,25 +225,47 @@ fn is_identifier(text: &str) -> bool {
 }
 
 /// The `@` codes of a text in order, but for `@n`, since a translation may
-/// break its lines elsewhere. `@v`, `@h` and `@H` go on with a name (ASCII
-/// letters, digits and `_`), `@s` and `@w` with four digits.
+/// break its lines elsewhere. They are read as the game does (0x469CA0):
+/// a letter it does not know is text, and so is `@@`, an `@`. Of the ruby
+/// code, `@rtext@reading@`, only `@r` is given: the rest is to translate.
 pub fn codes(text: &str) -> Vec<&str> {
+    let digits = |tail: &str, most: usize| {
+        let digits = tail.bytes().take(most);
+        digits.take_while(u8::is_ascii_digit).count()
+    };
     let mut out = Vec::new();
-    for (at, _) in text.match_indices('@') {
-        let rest = &text[at + 1..];
-        let Some(letter) = rest.chars().next().filter(char::is_ascii_alphabetic) else {
-            continue;
+    let mut at = 0;
+    while let Some(found) = text[at..].find('@') {
+        let start = at + found;
+        at = start + 1;
+        let Some(letter) = text[at..].chars().next() else {
+            break;
         };
-        let tail = rest[1..].bytes();
+        let tail = &text[at + letter.len_utf8()..];
+        // How far the code goes on after its letter.
         let len = match letter {
-            'n' => continue,
+            '@' | 'n' => {
+                at += 1;
+                continue;
+            }
             'v' | 'h' | 'H' => tail
+                .bytes()
                 .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
                 .count(),
-            's' | 'w' => tail.take(4).take_while(u8::is_ascii_digit).count(),
-            _ => 0,
+            's' | 't' | 'w' => digits(tail, 4),
+            'o' => digits(tail, 3),
+            'f' | 'i' | 'm' => digits(tail, 2),
+            'g' => tail.chars().next().map_or(0, char::len_utf8),
+            'a' | 'c' | 'd' | 'e' | 'k' | 'l' | 'p' | 'r' => 0,
+            _ => continue,
         };
-        out.push(&text[at..at + 2 + len]);
+        at += 1 + len;
+        out.push(&text[start..at]);
+        if letter == 'r' {
+            // Past the two `@` that end the text and its reading.
+            let ends = text[at..].match_indices('@').nth(1);
+            at = ends.map_or(text.len(), |(end, _)| at + end + 1);
+        }
     }
     out
 }
@@ -760,6 +782,13 @@ mod tests {
             codes("@vA00010001_a@HS17_N「x」@n@s50501@kend@w05 @ @あ@a"),
             ["@vA00010001_a", "@HS17_N", "@s5050", "@k", "@w05", "@a"]
         );
+        // `@@` and unknown letters are text; `@r` holds two texts.
+        assert_eq!(
+            codes("@@k@x@i25@t01234@o1005@m161@g外@r夢@k@あ@e@"),
+            ["@i25", "@t0123", "@o100", "@m16", "@g外", "@r", "@e"]
+        );
+        // A Latin letter right after a name becomes part of it.
+        assert_eq!(codes("@v00250003Hello"), ["@v00250003Hello"]);
     }
 
     /// The export of `document` with some messages translated.
