@@ -151,7 +151,7 @@ when a step is done.
 - [x] Inventory: 64 `.arc` packs with 40 897 members (CompressedBG v1 and v2, raw BGI pictures, `bw` sound, scripts); script instructions walked to their exact end in all 232 scripts, which finds 482 text lines the Python tool misses
 - [x] `.arc` packs, DSC compression and BSE encryption: list, extract, pack (64 packs rebuilt byte for byte; no data here for `BURIKO ARC20` or BSE)
 - [x] Pictures (CompressedBG, raw BGI) to PNG and back, `bw` sound to Ogg and back; repack edited members; loose files of a patch; join music loops. All 9 766 pictures and 30 770 sounds read; pixels equal to the Python tool's, but for two faults of it (D35)
-- [ ] Scripts: parse, list; text for translation: PO export, check, apply, character map, reference text, import of the Python `.txt` files
+- [x] Scripts (read instruction by instruction, listing); text as PO: export, check, apply, character map, reference text, import of the Python `.txt` files. The whole English patch, imported and applied, gives the Python tool's scripts byte for byte but for the names of one (D36, D37)
 - [ ] Movies and parity with the Python tool's commands
 - [ ] Fuzz targets, crate README and FORMATS.md
 - [ ] See a translated scene in the running game

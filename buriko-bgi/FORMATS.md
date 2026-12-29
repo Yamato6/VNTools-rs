@@ -263,3 +263,70 @@ does):
 The header made from each Ogg file is the game's in all of them. Music tracks
 are in two members, `NAME_head`, which plays once, and `NAME_loop`, which
 repeats.
+
+## Scripts
+
+`BurikoCompiledScriptVer1.00`: the 232 members of `data01000`, all in DSC.
+
+| Offset | Type | Field |
+|--------|------|-------|
+| 0x00 | char[0x1C] | `BurikoCompiledScriptVer1.00\0` |
+| 0x1C | u32 | size of the header, from here to the code |
+| 0x20 | u32 | 0 |
+| 0x24 | u32 | function count |
+| 0x28 | | for each function, its name, a NUL and the u32 offset of its code |
+| | u8[] | zeros up to the code |
+| | u32[] | instructions |
+| | | strings, Shift-JIS with a NUL each, in any order |
+
+Offsets of code and strings are from the start of the code. An instruction is
+the word of its operation and its operands:
+
+| Operation | Operands | Use |
+|-----------|----------|-----|
+| 0x00 | 1 | pushes a number |
+| 0x01 | 1 | pushes the offset of an instruction |
+| 0x03 | 1 | pushes the string at an offset |
+| 0x02, 0x08, 0x09, 0x0A, 0x19 | 1 | |
+| 0x7E | 1 | the name of the function called next, for debugging |
+| 0x7F | 2 | the name of the source file and the line, for debugging |
+| 0x140 | 0 | shows a message |
+| 0x17, 0x3F; 0x7B 🔶 | 1; 3 | from prior work, not in this game |
+| others | 0 | |
+
+Nothing tells where the instructions end: the strings start at the lowest
+offset that an instruction uses. With this table every script's instructions
+end exactly there, and so do those of the English patch's 218 loose scripts.
+In 21 of those some 0x7E point past the end of the file, and they run anyway,
+so only strings that are pushed have to be there.
+
+Strings are numbered by the instructions that push them (0x03), from 0. A
+translated script keeps the numbers.
+
+### Text
+
+| Instructions | Text |
+|--------------|------|
+| `03 text`, `140` | a message |
+| `03 name`, `03 text`, `140` | a message and the name of its speaker |
+| `03 text`, `09 2` | a choice, if it is not ASCII (else it is a file) |
+| `7E PrintMultiMessage` and, for each speaker, `03 text`, `03 name`, `00 n` | a line said by several at once |
+| `7E Voice`, `03 file` | the voice of the next message |
+
+The game has 69 148 messages, 41 276 names and 125 choices, up to 140 bytes
+long. The patch has texts of 171 bytes, so there is no limit there. Two marks
+are in them: `<R reading>word</R>`, a reading over a word (55 messages; the
+patch has none), and `&` as the last character of 41 messages, whose meaning
+was not looked for; the patch leaves it out in 3 of them.
+
+`vntools bgi text apply` adds the new strings at the end of the file and
+changes the operands of their 0x03, as the Python tool does. If the first
+string of all is no longer used, all the strings are written again, or the end
+of the instructions would be lost.
+
+### Differences with the Python tool
+
+It looks for the word 3 instead of reading the instructions, so a number 3
+before the right word passes for a string. In `tos30025` and `tos31205` it
+takes one for the start of the strings and loses 482 of their messages; it
+sees the text of the others whole, with the same numbers.

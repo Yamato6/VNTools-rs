@@ -211,3 +211,14 @@ all, so some pictures differ from the Python tool's in a few pixels. Every row
 of the game's 8 339 pictures of version 2 ends exactly where this reading
 does, and a copy of the Python tool without the first fault gives the same
 pixels, so rows that end early or late are errors.
+
+**D36. BGI speakers' names are one message per script.** As in D32: 41 276
+name lines come down to 1 365 messages, and the English patch gives no name
+two translations in a script. Importing the Python tool's text files takes the
+first translation of a name and warns of others.
+
+**D37. BGI scripts are read instruction by instruction.** The end of the
+instructions has to be the first string, or the script is refused. The Python
+tool searches for the word that pushes a string and loses the text of two
+scripts. The names that only serve for debugging may point outside the file,
+as they do in the English patch.

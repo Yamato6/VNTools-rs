@@ -388,19 +388,19 @@ fn write_member(
 }
 
 /// Where a new pack takes a member's bytes from.
-enum Source {
+pub(super) enum Source {
     File(PathBuf),
     /// The pack to follow.
     Original(Entry),
     Data(Vec<u8>),
 }
 
-struct Member {
+pub(super) struct Member {
     /// The member it replaces.
-    entry: Option<Entry>,
+    pub entry: Option<Entry>,
     /// Of a new one.
-    name: String,
-    source: Source,
+    pub name: String,
+    pub source: Source,
 }
 
 /// The pixels of an RGBA picture with this depth: grey as Pillow's
@@ -548,7 +548,11 @@ fn encode(path: &Path, encoding: Encoding) -> Result<Source, String> {
 }
 
 /// Writes a pack. The output may be the original.
-fn write_pack(mut original: Option<Pack>, members: &[Member], output: &Path) -> Result<(), String> {
+pub(super) fn write_pack(
+    mut original: Option<Pack>,
+    members: &[Member],
+    output: &Path,
+) -> Result<(), String> {
     let version = original.as_ref().map_or(Version::V1, Arc::version);
     let mut table = Vec::with_capacity(members.len());
     for Member {

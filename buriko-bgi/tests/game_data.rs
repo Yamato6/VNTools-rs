@@ -9,8 +9,10 @@ use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use buriko_bgi::text::TextKind;
 use buriko_bgi::{
-    Arc, ArcWriter, Kind, NewMember, Picture, PictureInfo, Version, dsc, sound, unpack, unpack_head,
+    Arc, ArcWriter, Kind, NewMember, Picture, PictureInfo, Script, Version, dsc, sound, text,
+    unpack, unpack_head,
 };
 
 fn game_dir() -> Option<PathBuf> {
@@ -266,4 +268,68 @@ fn every_sound_reads_back() {
         assert!(sound::from_ogg(ogg, None).unwrap() == data, "{name}");
         true
     });
+}
+
+/// Every script reads to its end, its text can be written back, and a script
+/// with other text reads again.
+#[test]
+fn every_script_reads_and_takes_a_translation() {
+    let texts = AtomicUsize::new(0);
+    let kinds = std::sync::Mutex::new(std::collections::HashMap::new());
+    check_members(&["data01000"], 232, |name, data| {
+        let script = Script::parse(data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(script.as_bytes(), data);
+        assert!(!script.functions().is_empty(), "{name}");
+        let entries = text::entries(&script);
+        texts.fetch_add(entries.len(), Ordering::Relaxed);
+        let mut strings = std::collections::BTreeMap::new();
+        for entry in &entries {
+            let (bytes, _) = text::encode(&entry.text, None).unwrap();
+            strings.extend(entry.numbers.iter().map(|&n| (n, bytes.clone())));
+            *kinds.lock().unwrap().entry(entry.kind).or_insert(0) += entry.numbers.len();
+        }
+        assert_eq!(script.with_strings(&strings), script, "{name}");
+        for bytes in strings.values_mut() {
+            bytes.extend(b" (new)");
+        }
+        let new = script.with_strings(&strings);
+        assert_eq!(Script::parse(new.as_bytes()).as_ref(), Ok(&new), "{name}");
+        let found: usize = text::entries(&new).iter().map(|e| e.numbers.len()).sum();
+        assert_eq!(found, strings.len(), "{name}");
+        true
+    });
+    if game_dir().is_some() {
+        let kinds = kinds.into_inner().unwrap();
+        println!("{} texts, {kinds:?}", texts.into_inner());
+        assert_eq!(kinds[&TextKind::Message], 69_121 + 27);
+        assert_eq!(kinds[&TextKind::Choice], 125);
+        assert_eq!(kinds.get(&TextKind::Other), None);
+    }
+}
+
+/// The loose scripts of the English patch, where it is installed, were
+/// written by another tool.
+#[test]
+fn loose_scripts_read() {
+    let Some(dir) = game_dir() else { return };
+    let mut read = 0;
+    for item in std::fs::read_dir(dir).unwrap() {
+        let path = item.unwrap().path();
+        if path.extension().is_some() || !path.is_file() {
+            continue;
+        }
+        let data = std::fs::read(&path).unwrap();
+        let data = unpack(&data).unwrap();
+        if data.len() < 32 || Kind::detect(&data[..32]) != Kind::Script {
+            continue;
+        }
+        let name = path.display();
+        let script = Script::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        // Its first string is a text: a new one has to be readable too.
+        let strings = (0..script.pushes().len()).map(|n| (n, b"new".to_vec()));
+        let new = script.with_strings(&strings.collect());
+        assert_eq!(Script::parse(new.as_bytes()).as_ref(), Ok(&new), "{name}");
+        read += 1;
+    }
+    println!("{read} loose scripts");
 }

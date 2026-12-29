@@ -1,5 +1,5 @@
-//! Reader and writer for the `.arc` packs, pictures and sounds of BGI /
-//! Ethornell (Buriko General Interpreter), the engine of August's
+//! Reader and writer for the `.arc` packs, pictures, sounds and scripts of
+//! BGI / Ethornell (Buriko General Interpreter), the engine of August's
 //! 大図書館の羊飼い and many other games.
 //!
 //! Format notes live in `FORMATS.md` next to this crate.
@@ -11,7 +11,9 @@ pub mod dsc;
 mod keys;
 mod kind;
 mod picture;
+pub mod script;
 pub mod sound;
+pub mod text;
 
 use std::borrow::Cow;
 
@@ -19,6 +21,7 @@ pub use arc::{Arc, ArcError, ArcWriter, Entry, NewMember, Version};
 pub use dsc::DscError;
 pub use kind::Kind;
 pub use picture::{MAX_PIXELS, Picture, PictureError, PictureInfo};
+pub use script::{Script, ScriptError};
 pub use sound::SoundError;
 
 /// A member's contents: its bytes without the BSE and DSC layers, where it
