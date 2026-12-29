@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 
 use super::view::decode_picture;
 use super::{Category, Engine, Frame, Member, Pack, View, extension, files_with, find_in};
+use super::{loose, older};
 
 pub const ALL: &[Engine] = &[
     Engine {
         name: "AdvHD",
+        loose: loose::none,
         extension: "arc",
         open: |path| {
             let arc = willplus_advhd::arc::Arc::open(path).map_err(text)?;
@@ -20,6 +22,7 @@ pub const ALL: &[Engine] = &[
     },
     Engine {
         name: "BGI / Ethornell",
+        loose: loose::bgi,
         extension: "arc",
         open: |path| {
             let arc = buriko_bgi::Arc::open(path).map_err(text)?;
@@ -29,12 +32,14 @@ pub const ALL: &[Engine] = &[
     },
     Engine {
         name: "CatSystem2",
+        loose: loose::cs2,
         extension: "int",
         open: open_cs2,
         find: |folder| files_with(folder, "int"),
     },
     Engine {
         name: "FS",
+        loose: loose::movies,
         extension: "pd",
         open: |path| {
             let pack = flyingshine_fs::pack::Pack::open(path).map_err(text)?;
@@ -44,6 +49,7 @@ pub const ALL: &[Engine] = &[
     },
     Engine {
         name: "FVP",
+        loose: loose::fvp,
         extension: "bin",
         open: |path| {
             let pack = favorite_fvp::pack::Pack::open(path).map_err(text)?;
@@ -53,6 +59,7 @@ pub const ALL: &[Engine] = &[
     },
     Engine {
         name: "KiriKiri 2",
+        loose: loose::none,
         extension: "xp3",
         open: |path| {
             let pack = kirikiri::Xp3::open(path).map_err(text)?;
@@ -61,7 +68,15 @@ pub const ALL: &[Engine] = &[
         find: find_krkr,
     },
     Engine {
+        name: "Large PonPon",
+        loose: loose::none,
+        extension: "dat",
+        open: older::open_lpp,
+        find: |folder| older::find(folder, "dat"),
+    },
+    Engine {
         name: "NeXAS",
+        loose: loose::movies,
         extension: "pac",
         open: |path| {
             let pack = giga_nexas::pac::Pac::open(path).map_err(text)?;
@@ -70,13 +85,43 @@ pub const ALL: &[Engine] = &[
         find: |folder| files_with(folder, "pac"),
     },
     Engine {
+        name: "Overflow MainSystem",
+        loose: loose::movies,
+        extension: "cmp",
+        open: older::open_mainsystem,
+        find: |folder| older::find(folder, "cmp"),
+    },
+    Engine {
+        name: "OverflowADV2",
+        loose: loose::adv2,
+        extension: "dat",
+        open: older::open_adv2,
+        find: |folder| older::find(folder, "dat"),
+    },
+    Engine {
+        name: "OverflowADV3",
+        loose: loose::none,
+        extension: "dat",
+        open: older::open_adv3,
+        find: |folder| older::find(folder, "dat"),
+    },
+    Engine {
         name: "SiglusEngine",
+        loose: loose::none,
         extension: "pck",
         open: open_siglus,
         find: find_siglus,
     },
     Engine {
+        name: "TOPCAT TCD3",
+        loose: loose::tcd3,
+        extension: "tcd",
+        open: older::open_tcd3,
+        find: |folder| files_with(folder, "tcd"),
+    },
+    Engine {
         name: "Yeti / Regista",
+        loose: loose::yeti,
         extension: "cpk",
         open: |path| {
             let pack = criware::cpk::Cpk::open(path).map_err(text)?;
@@ -92,9 +137,9 @@ pub const ALL: &[Engine] = &[
     },
 ];
 
-type Reader = BufReader<File>;
+pub type Reader = BufReader<File>;
 
-fn text(e: impl std::fmt::Display) -> String {
+pub fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
@@ -108,7 +153,7 @@ fn number(index: usize, count: usize) -> String {
 }
 
 /// The member with this index, copied so that its pack can be read.
-fn at<T: Clone>(entries: &[T], index: usize) -> Result<T, String> {
+pub fn at<T: Clone>(entries: &[T], index: usize) -> Result<T, String> {
     entries
         .get(index)
         .cloned()
@@ -199,6 +244,31 @@ impl Pack for Advhd {
     }
 }
 
+pub fn bgi_category(kind: buriko_bgi::Kind) -> Category {
+    use buriko_bgi::Kind;
+    match kind {
+        Kind::CompressedBg | Kind::Picture | Kind::Png | Kind::Bmp => Category::Picture,
+        Kind::Sound | Kind::Ogg => Category::Sound,
+        Kind::Mpeg | Kind::Mp4 | Kind::Animation => Category::Movie,
+        Kind::Script => Category::Script,
+        Kind::Program | Kind::OpenType | Kind::TrueType | Kind::Other => Category::Other,
+    }
+}
+
+/// Of a file without its compression.
+pub fn bgi_view(name: &str, data: Vec<u8>) -> Result<View, String> {
+    use buriko_bgi::{Kind, Picture, Script};
+    match Kind::detect(data.get(..32).unwrap_or(&data)) {
+        Kind::CompressedBg | Kind::Picture => {
+            let p = Picture::decode(&data).map_err(text)?;
+            let frame = Frame::new(String::new(), p.width, p.height, p.channels, p.pixels);
+            Ok(View::pictures(vec![frame]))
+        }
+        Kind::Script => Ok(View::text(Script::parse(&data).map_err(text)?.listing())),
+        _ => View::of_file(name, data),
+    }
+}
+
 struct Bgi(buriko_bgi::Arc<Reader>);
 
 impl Pack for Bgi {
@@ -214,15 +284,7 @@ impl Pack for Bgi {
             Ok(Member {
                 name: entry.name,
                 size: entry.size.into(),
-                category: match kind {
-                    Kind::CompressedBg | Kind::Picture | Kind::Png | Kind::Bmp => Category::Picture,
-                    Kind::Sound | Kind::Ogg => Category::Sound,
-                    Kind::Mpeg | Kind::Mp4 | Kind::Animation => Category::Movie,
-                    Kind::Script => Category::Script,
-                    Kind::Program | Kind::OpenType | Kind::TrueType | Kind::Other => {
-                        Category::Other
-                    }
-                },
+                category: bgi_category(kind),
             })
         });
         members.collect()
@@ -235,17 +297,28 @@ impl Pack for Bgi {
     }
 
     fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
-        use buriko_bgi::{Kind, Picture, Script};
-        let data = self.read(index)?;
-        match Kind::detect(data.get(..32).unwrap_or(&data)) {
-            Kind::CompressedBg | Kind::Picture => {
-                let p = Picture::decode(&data).map_err(text)?;
-                let frame = Frame::new(String::new(), p.width, p.height, p.channels, p.pixels);
-                Ok(View::pictures(vec![frame]))
-            }
-            Kind::Script => Ok(View::text(Script::parse(&data).map_err(text)?.listing())),
-            _ => View::of_file(name, data),
+        bgi_view(name, self.read(index)?)
+    }
+}
+
+pub fn cs2_view(name: &str, data: Vec<u8>) -> Result<View, String> {
+    match extension(name).as_str() {
+        "hg3" => {
+            let hg3 = ares_cs2::hg3::Hg3::parse(&data).map_err(text)?;
+            let count = hg3.frames.len();
+            let frames = hg3.frames.iter().enumerate().map(|(i, frame)| {
+                let info = frame.info().map_err(text)?;
+                let pixels = frame.decode().map_err(text)?;
+                let label = number(i, count);
+                Ok(Frame::new(label, info.width, info.height, 4, pixels))
+            });
+            Ok(View::pictures(frames.collect::<Result<_, String>>()?))
         }
+        "cst" => {
+            let script = ares_cs2::cst::Cst::parse(&data).map_err(text)?;
+            Ok(View::text(script.listing()))
+        }
+        _ => View::of_file(name, data),
     }
 }
 
@@ -287,25 +360,7 @@ impl Pack for Cs2 {
     }
 
     fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
-        let data = self.read(index)?;
-        match extension(name).as_str() {
-            "hg3" => {
-                let hg3 = ares_cs2::hg3::Hg3::parse(&data).map_err(text)?;
-                let count = hg3.frames.len();
-                let frames = hg3.frames.iter().enumerate().map(|(i, frame)| {
-                    let info = frame.info().map_err(text)?;
-                    let pixels = frame.decode().map_err(text)?;
-                    let label = number(i, count);
-                    Ok(Frame::new(label, info.width, info.height, 4, pixels))
-                });
-                Ok(View::pictures(frames.collect::<Result<_, String>>()?))
-            }
-            "cst" => {
-                let script = ares_cs2::cst::Cst::parse(&data).map_err(text)?;
-                Ok(View::text(script.listing()))
-            }
-            _ => View::of_file(name, data),
-        }
+        cs2_view(name, self.read(index)?)
     }
 }
 

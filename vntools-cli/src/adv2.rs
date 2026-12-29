@@ -5,12 +5,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use overflow_adv2::graphic::{self, Picture};
 use overflow_adv2::pack::Layout;
 use overflow_adv2::text::{self, Library, Translation};
-use overflow_adv2::{Entry, Image, Pack, PixelFormat, Script, audio, lzfile, pmc, script};
+use overflow_adv2::{Entry, Pack, Script, audio, lzfile, pmc, script};
 
-use crate::{safe_file_name, wav};
+use crate::members::{MemberOptions, Members};
+use crate::pictures::{self, Engine, Picture};
+use crate::{progress, safe_file_name, wav};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -34,9 +35,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only extract members whose name contains this text (case-insensitive).
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Write members as stored, without LZSS decompression.
         #[arg(long, conflicts_with_all = ["png", "wav"])]
         raw: bool,
@@ -136,11 +136,11 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             pack,
             output,
-            filter,
+            members,
             raw,
             png,
             wav,
-        } => extract(&pack, &output, filter.as_deref(), raw, Targets { png, wav }),
+        } => extract(&pack, &output, &members.read()?, raw, Targets { png, wav }),
         Command::Convert {
             files,
             output,
@@ -243,7 +243,8 @@ impl Targets {
     };
 
     fn wants(self, name: &str) -> bool {
-        (self.png && graphic::is_graphic(name)) || (self.wav && (is_audio(name) || is_midi(name)))
+        (self.png && Engine::Adv2.is_picture(name))
+            || (self.wav && (is_audio(name) || is_midi(name)))
     }
 }
 
@@ -259,7 +260,7 @@ fn is_midi(name: &str) -> bool {
 fn extract(
     path: &Path,
     output: &Path,
-    filter: Option<&str>,
+    members: &Members,
     raw: bool,
     targets: Targets,
 ) -> Result<(), String> {
@@ -270,14 +271,15 @@ fn extract(
     let selected: Vec<Entry> = pack
         .entries()
         .iter()
-        .filter(|e| matches(e, filter))
+        .filter(|e| members.has(&e.name))
         .cloned()
         .collect();
     let mut written = 0usize;
     let mut skipped = 0usize;
     let mut converted = 0usize;
     let mut failed = 0usize;
-    for entry in &selected {
+    for (i, entry) in selected.iter().enumerate() {
+        progress::report(i, selected.len());
         let Some(name) = safe_file_name(&entry.name) else {
             eprintln!("skipping unsafe member name {:?}", entry.name);
             skipped += 1;
@@ -447,38 +449,13 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
         Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     issues.extend(translation.unknown_scripts(scripts.iter().map(|(n, _)| n.as_str())));
 
-    let (mut total, mut translated) = (0, 0);
     let mut rows = Vec::new();
     for (name, script) in &mut scripts {
         let (progress, found) = translation.apply(name, script, &library);
-        total += progress.total;
-        translated += progress.translated;
-        if progress.translated > 0 {
-            rows.push((text::script_key(name), progress));
-        }
+        rows.push((text::script_key(name), progress.translated, progress.total));
         issues.extend(found);
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
-    for (key, p) in &rows {
-        println!(
-            "{key:<12} {:>5} / {:<5} {:>3}%",
-            p.translated,
-            p.total,
-            percent(p.translated, p.total)
-        );
-    }
-    println!(
-        "translated {translated} of {total} texts ({}%) in {} scripts",
-        percent(translated, total),
-        rows.len()
-    );
-    if issues.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{} problems found", issues.len()))
-    }
+    crate::report_check(&rows, &issues)
 }
 
 pub(crate) fn percent(part: usize, whole: usize) -> usize {
@@ -497,8 +474,7 @@ fn pmc_unpack(files: &[PathBuf], output: &Path) -> Result<(), String> {
             .unwrap_or_default();
         let dir = output.join(&stem);
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        write_png(&dir.join("picture.png"), &character.picture, None)
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        Picture::from(character.picture.clone()).write(&dir.join("picture.png"))?;
         let mut listing = format!("name\t{}\n", character.name);
         let mut voices = 0usize;
         for line in &character.lines {
@@ -544,8 +520,7 @@ fn convert_one(output: &Path, name: &str, data: &[u8], rate: u32) -> Result<(), 
     } else if is_audio(name) {
         write_audio(output, name, data, rate)
     } else {
-        let pictures = graphic::decode(name, data).map_err(|e| e.to_string())?;
-        write_pictures(output, name, &pictures)
+        pictures::write_all(output, name, &Engine::Adv2.decode(name, data)?)
     }
 }
 
@@ -573,55 +548,6 @@ pub(crate) fn write_audio(output: &Path, name: &str, data: &[u8], rate: u32) -> 
     wav::write(&mut out, &samples, channels, rate, sample_loop)
         .and_then(|()| std::io::Write::flush(&mut out))
         .map_err(|e| format!("{}: {e}", target.display()))
-}
-
-/// Writes `<name>.png`, or `<name>.<label>.png` for each animation frame.
-/// The original extension stays in the name because several formats share
-/// a stem (`HIRO03_1.cgg`, `HIRO03_1.cgm`, `HIRO03_1.CRGB`, ...).
-pub(crate) fn write_pictures(
-    output: &Path,
-    name: &str,
-    pictures: &[Picture],
-) -> Result<(), String> {
-    for picture in pictures {
-        let file = if picture.label.is_empty() {
-            format!("{name}.png")
-        } else {
-            format!("{name}.{}.png", picture.label)
-        };
-        let target = output.join(file);
-        write_png(&target, &picture.image, picture.position)
-            .map_err(|e| format!("{}: {e}", target.display()))?;
-    }
-    Ok(())
-}
-
-/// Encodes `image` as an 8-bit PNG. A screen position, when known, is
-/// stored in a `vntools:position` text chunk as `x,y`.
-pub(crate) fn write_png(
-    path: &Path,
-    image: &Image,
-    position: Option<(u32, u32)>,
-) -> Result<(), String> {
-    let file = fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), image.width, image.height);
-    encoder.set_color(match image.format {
-        PixelFormat::Rgb8 => png::ColorType::Rgb,
-        PixelFormat::Rgba8 => png::ColorType::Rgba,
-        PixelFormat::Gray8 => png::ColorType::Grayscale,
-    });
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    if let Some((x, y)) = position {
-        encoder
-            .add_text_chunk("vntools:position".into(), format!("{x},{y}"))
-            .map_err(|e| e.to_string())?;
-    }
-    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-    writer
-        .write_image_data(&image.pixels)
-        .map_err(|e| e.to_string())?;
-    writer.finish().map_err(|e| e.to_string())
 }
 
 /// Reads a file of the SAVE folder; `None` if it is not there.

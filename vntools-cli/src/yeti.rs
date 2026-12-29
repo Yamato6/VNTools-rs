@@ -15,6 +15,13 @@ use crate::{finish_temporary, progress, safe_member_path, write_temporary};
 mod images;
 mod scripts;
 
+/// The scripts of a `sn.bin`, by their names.
+pub fn scripts(path: &Path) -> Result<Vec<(String, yeti_regista::script::Script)>, String> {
+    let scripts = scripts::read_sn(path)?.scripts.into_iter();
+    let name = yeti_regista::text::script_name;
+    Ok(scripts.map(|(i, script)| (name(i), script)).collect())
+}
+
 #[derive(Subcommand)]
 pub enum Command {
     /// List the members of a .cpk pack with their sizes.

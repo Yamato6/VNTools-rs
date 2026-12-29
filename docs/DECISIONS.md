@@ -318,3 +318,15 @@ and how much of each script is translated (`progress.rs`). The selection of the 
 in a file for `extract --members`, as names do not fit in a command line. The
 window refuses to write in the game's folder, and a test compares its options
 with those of the commands, so that a new one is not forgotten.
+
+**D50. The window takes from `vntools-cli` what only it can decode.** Which
+decoder each extension of Overflow's engines and TOPCAT's needs was written in
+the commands; it is now in `pictures.rs`, public, and the window uses it, as it
+does the listings in `views`. The packs of OverflowADV2 and ADV3 have the same
+container: the extensions of their files, or their first script, tell which it
+is, and one with only sound is what the others in its folder are.
+
+**D51. Loose files are only looked at.** The files that a game has beside its
+packs are shown after them, but the tasks leave them out and say so: they can
+be copied from the folder as they are, and the names of a selection could be
+those of a pack's files too.

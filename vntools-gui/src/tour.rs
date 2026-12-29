@@ -133,6 +133,13 @@ fn interface_tour() {
         ("NEXAS_GAME_DIR", Some("Visual.pac"), 9),
         ("SIGLUS_GAME_DIR", Some("g00"), 1500),
         ("YETI_GAME_DIR", Some("bg.cpk"), 40),
+        ("ADV2_GAME_DIR", Some("GRAPHIC.DAT"), 700),
+        ("PBOX_GAME_DIR", Some(""), 3),
+        ("ADV3_GAME_DIR", Some("GRAPHIC.DAT"), 9),
+        ("LPP_GAME_DIR", Some("GRAPHIC.DAT"), 200),
+        ("MAINSYSTEM_GAME_DIR", Some("EVDATA.cmp"), 9),
+        ("SUMMER_RADISH_GAME_DIR", Some("GRAPHIC.cmp"), 200),
+        ("TCD3_GAME_DIR", Some("DATA.TCD"), 100),
     ] {
         let Some(game) = std::env::var_os(variable) else {
             continue;

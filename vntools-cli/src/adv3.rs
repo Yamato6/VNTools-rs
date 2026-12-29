@@ -8,15 +8,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use overflow_adv2::graphic::{self as adv2_graphic, Picture};
 use overflow_adv2::text::script_key;
-use overflow_adv3::graphic as adv3_graphic;
 use overflow_adv3::script::{self, Script};
 use overflow_adv3::text::{self, Library, Role, Translation};
 use vntools_po::{Catalog, Message};
 
-use crate::adv2::{self, extension, is_audio, matches, open};
-use crate::safe_file_name;
+use crate::adv2::{self, extension, is_audio, open};
+use crate::members::{MemberOptions, Members};
+use crate::pictures::{self, Engine};
+use crate::{progress, safe_file_name};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -40,9 +40,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only extract members whose name contains this text (case-insensitive).
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Write members as stored, without LZSS decompression.
         #[arg(long, conflicts_with_all = ["png", "wav"])]
         raw: bool,
@@ -111,11 +110,11 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             pack,
             output,
-            filter,
+            members,
             raw,
             png,
             wav,
-        } => extract(&pack, &output, filter.as_deref(), raw, Targets { png, wav }),
+        } => extract(&pack, &output, &members.read()?, raw, Targets { png, wav }),
         Command::Convert { files, output } => convert(&files, &output),
         Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
         Command::Text(TextCommand::Export {
@@ -137,30 +136,8 @@ struct Targets {
 
 impl Targets {
     fn wants(self, name: &str) -> bool {
-        (self.png && is_picture(name)) || (self.wav && is_audio(name))
+        (self.png && Engine::Adv3.is_picture(name)) || (self.wav && is_audio(name))
     }
-}
-
-/// Whether `name` is a picture this crate decodes: the ADV3 formats, then
-/// the ADV2 ones (the packs mix both).
-fn is_picture(name: &str) -> bool {
-    matches!(extension(name).as_str(), "evd" | "img" | "chd") || adv2_graphic::is_graphic(name)
-}
-
-/// Decodes a picture: ADV3 formats first, then ADV2's.
-fn decode_picture(name: &str, data: &[u8]) -> Result<Vec<Picture>, String> {
-    let image = match extension(name).as_str() {
-        "evd" => adv3_graphic::decode_evd(data),
-        "img" => adv3_graphic::decode_img(data),
-        "chd" => adv3_graphic::decode_sprite(data),
-        _ => return adv2_graphic::decode(name, data).map_err(|e| e.to_string()),
-    }
-    .map_err(|e| e.to_string())?;
-    Ok(vec![Picture {
-        label: String::new(),
-        position: None,
-        image,
-    }])
 }
 
 /// Converts one picture or audio file into `output`.
@@ -169,15 +146,14 @@ fn convert_one(output: &Path, name: &str, data: &[u8]) -> Result<(), String> {
         // The ADV2 decoders, but OF_ADV3.EXE plays at 22 050 Hz.
         adv2::write_audio(output, name, data, overflow_adv3::SAMPLE_RATE)
     } else {
-        let pictures = decode_picture(name, data)?;
-        adv2::write_pictures(output, name, &pictures)
+        pictures::write_all(output, name, &Engine::Adv3.decode(name, data)?)
     }
 }
 
 fn extract(
     path: &Path,
     output: &Path,
-    filter: Option<&str>,
+    members: &Members,
     raw: bool,
     targets: Targets,
 ) -> Result<(), String> {
@@ -187,11 +163,12 @@ fn extract(
     let selected: Vec<_> = pack
         .entries()
         .iter()
-        .filter(|e| matches(e, filter))
+        .filter(|e| members.has(&e.name))
         .cloned()
         .collect();
     let (mut written, mut skipped, mut converted, mut failed) = (0usize, 0usize, 0usize, 0usize);
-    for entry in &selected {
+    for (i, entry) in selected.iter().enumerate() {
+        progress::report(i, selected.len());
         let Some(name) = safe_file_name(&entry.name) else {
             eprintln!("skipping unsafe member name {:?}", entry.name);
             skipped += 1;
@@ -401,36 +378,11 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
             .map(ToString::to_string),
     );
 
-    let (mut total, mut translated) = (0, 0);
     let mut rows = Vec::new();
     for (name, script) in &scripts {
         let (progress, found) = translation.check(name, script, &library);
-        total += progress.total;
-        translated += progress.translated;
-        if progress.translated > 0 {
-            rows.push((script_key(name), progress));
-        }
+        rows.push((script_key(name), progress.translated, progress.total));
         issues.extend(found.iter().map(ToString::to_string));
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
-    for (key, p) in &rows {
-        println!(
-            "{key:<12} {:>5} / {:<5} {:>3}%",
-            p.translated,
-            p.total,
-            adv2::percent(p.translated, p.total)
-        );
-    }
-    println!(
-        "translated {translated} of {total} texts ({}%) in {} scripts",
-        adv2::percent(translated, total),
-        rows.len()
-    );
-    if issues.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{} problems found", issues.len()))
-    }
+    crate::report_check(&rows, &issues)
 }

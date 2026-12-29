@@ -2,6 +2,8 @@
 //! each member. One module per family of engines implements [`Pack`].
 
 mod engines;
+mod loose;
+mod older;
 mod view;
 
 use std::fs;
@@ -37,7 +39,7 @@ impl Category {
         match extension(name).as_str() {
             "png" | "bmp" | "jpg" | "jpeg" => Category::Picture,
             "ogg" | "wav" | "mp3" | "hca" => Category::Sound,
-            "mpg" | "mpeg" | "wmv" | "avi" | "mp4" => Category::Movie,
+            "mpg" | "mpeg" | "wmv" | "avi" | "mp4" | "vob" => Category::Movie,
             _ => Category::Other,
         }
     }
@@ -72,12 +74,16 @@ struct Engine {
     open: Open,
     /// The packs of a game folder and how they are called.
     find: fn(&Path) -> Vec<(String, PathBuf)>,
+    /// What the game has beside its packs.
+    loose: fn(&Path) -> Vec<loose::Found>,
 }
 
 pub struct OpenPack {
     pub name: String,
     pub path: PathBuf,
     pub members: Vec<Member>,
+    /// Not a pack: files of the game folder, which the tasks do not take.
+    pub is_loose: bool,
     reader: Box<dyn Pack>,
 }
 
@@ -127,6 +133,7 @@ impl Game {
                         name,
                         path,
                         members,
+                        is_loose: false,
                         reader,
                     }),
                     Err(e) => game.warnings.push(format!("{name}: {e}")),
@@ -138,10 +145,37 @@ impl Game {
                 best = Some(game);
             }
         }
-        best.ok_or_else(|| match failure {
+        let mut game = best.ok_or_else(|| match failure {
             Some(failure) => failure,
             None => format!("{}: no packs of a known engine", path.display()),
-        })
+        })?;
+        if !is_file {
+            game.add_loose(path);
+        }
+        Ok(game)
+    }
+
+    /// What the game has beside its packs, after them. The files without a
+    /// pack have no name, for the window to give them one.
+    fn add_loose(&mut self, path: &Path) {
+        let engine = engines::ALL.iter().find(|e| e.name == self.engine);
+        for found in engine.into_iter().flat_map(|e| (e.loose)(path)) {
+            let name = found.name.unwrap_or_default();
+            let opened = found.pack.and_then(|mut reader| {
+                let members = reader.members()?;
+                Ok((reader, members))
+            });
+            match opened {
+                Ok((reader, members)) => self.packs.push(OpenPack {
+                    name,
+                    path: found.path,
+                    members,
+                    is_loose: true,
+                    reader,
+                }),
+                Err(e) => self.warnings.push(format!("{name}: {e}")),
+            }
+        }
     }
 
     pub fn view(&mut self, pack: usize, member: usize) -> Result<View, String> {
@@ -226,6 +260,13 @@ mod tests {
         };
         let mut game = Game::open(Path::new(&folder)).unwrap();
         assert_eq!(game.engine, engine);
+        for pack in &game.packs {
+            println!("{:?}: {} files", pack.name, pack.members.len());
+            // A pack alone is of the same engine.
+            if !pack.is_loose && pack.path.is_file() {
+                assert_eq!(Game::open(&pack.path).unwrap().engine, engine);
+            }
+        }
         assert!(game.warnings.is_empty(), "{:?}", game.warnings);
         let (mut pictures, mut texts, mut failures) = (0, 0, Vec::new());
         for pack in 0..game.packs.len() {
@@ -276,5 +317,12 @@ mod tests {
         game_nexas "NEXAS_GAME_DIR" "NeXAS";
         game_siglus "SIGLUS_GAME_DIR" "SiglusEngine";
         game_yeti "YETI_GAME_DIR" "Yeti / Regista";
+        game_adv2 "ADV2_GAME_DIR" "OverflowADV2";
+        game_adv3 "ADV3_GAME_DIR" "OverflowADV3";
+        game_lpp "LPP_GAME_DIR" "Large PonPon";
+        game_mainsystem "MAINSYSTEM_GAME_DIR" "Overflow MainSystem";
+        game_pbox "PBOX_GAME_DIR" "OverflowADV2";
+        game_summer_radish "SUMMER_RADISH_GAME_DIR" "Overflow MainSystem";
+        game_tcd3 "TCD3_GAME_DIR" "TOPCAT TCD3";
     }
 }

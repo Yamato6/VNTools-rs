@@ -25,6 +25,7 @@ mod mainsystem;
 mod members;
 mod mpeg;
 mod nexas;
+pub mod pictures;
 pub mod progress;
 mod sha1;
 mod siglus;
@@ -95,6 +96,15 @@ enum Engine {
     /// .cpk packs and Yeti LZSS.
     #[command(subcommand)]
     Yeti(yeti::Command),
+}
+
+/// What other programs show as the commands write it.
+pub mod views {
+    pub use crate::bgi::loose_files as bgi_loose_files;
+    pub use crate::fvp::hcb_listing;
+    pub use crate::mainsystem::profile_text;
+    pub use crate::tcd3::listing as tcd3_listing;
+    pub use crate::yeti::scripts as yeti_scripts;
 }
 
 /// The commands and their options, to check calls to [`run`].
@@ -175,6 +185,38 @@ pub(crate) fn write_catalogs(
         output.display()
     );
     Ok(())
+}
+
+/// Tells how a translation is: the problems found and, for each script, its
+/// name with the texts translated and all of them.
+pub(crate) fn report_check(
+    scripts: &[(String, usize, usize)],
+    issues: &[impl std::fmt::Display],
+) -> Result<(), String> {
+    progress::problems(issues);
+    let started = scripts.iter().filter(|(_, translated, _)| *translated > 0);
+    for (name, translated, total) in started.clone() {
+        // A program that runs the command has them from `progress::script`.
+        if !progress::is_on() {
+            let percent = adv2::percent(*translated, *total);
+            println!("{name:<20} {translated:>5} / {total:<5} {percent:>3}%");
+        }
+    }
+    for (name, translated, total) in scripts {
+        progress::script(name, *translated, *total);
+    }
+    let translated = scripts.iter().map(|(_, translated, _)| translated).sum();
+    let total = scripts.iter().map(|(_, _, total)| total).sum();
+    println!(
+        "translated {translated} of {total} texts ({}%) in {} scripts",
+        adv2::percent(translated, total),
+        started.count()
+    );
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} problems found", issues.len()))
+    }
 }
 
 /// Half the processor cores: leaves the rest of the machine free.

@@ -159,7 +159,11 @@ pub fn extract(source: &Path, output: &Path, options: &ExtractOptions) -> Result
         extract_group(Some(&path), items, &folder, options, &mut totals)?;
     }
     if options.loose && source.is_dir() {
-        let items = find_loose(source)?;
+        let items = loose_files(source)?;
+        let items = items.into_iter();
+        let items: Vec<_> = items
+            .map(|(name, path, _)| (name, Item::Loose(path)))
+            .collect();
         let folder = output.join(LOOSE_FOLDER);
         extract_group(None, items, &folder, options, &mut totals)?;
     }
@@ -175,7 +179,7 @@ pub fn extract(source: &Path, output: &Path, options: &ExtractOptions) -> Result
 
 /// The files beside the packs that the engine reads: scripts, pictures,
 /// sounds, programs and fonts.
-fn find_loose(folder: &Path) -> Result<Vec<(String, Item)>, String> {
+pub fn loose_files(folder: &Path) -> Result<Vec<(String, PathBuf, Kind)>, String> {
     const OTHERS: [&str; 7] = ["arc", "exe", "dll", "ico", "hvl", "txt", "ini"];
     let error = |e: std::io::Error| format!("{}: {e}", folder.display());
     let mut loose = Vec::new();
@@ -209,11 +213,12 @@ fn find_loose(folder: &Path) -> Result<Vec<(String, Item)>, String> {
                     | Kind::TrueType
             )
         };
-        if dsc::is_dsc(&head) || unpack_head(&head, 32).is_ok_and(|h| is_used(Kind::detect(&h))) {
-            loose.push((name.to_owned(), Item::Loose(path)));
+        let kind = unpack_head(&head, 32).map_or(Kind::Other, |h| Kind::detect(&h));
+        if dsc::is_dsc(&head) || is_used(kind) {
+            loose.push((name.to_owned(), path, kind));
         }
     }
-    loose.sort_by(|(a, _), (b, _)| a.cmp(b));
+    loose.sort_by(|(a, ..), (b, ..)| a.cmp(b));
     Ok(loose)
 }
 

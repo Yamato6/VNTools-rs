@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use overflow_mainsystem::graphic::{SeqOp, decode_alp, decode_texb, parse_anim};
+use overflow_mainsystem::graphic::SeqOp;
 use overflow_mainsystem::ini::{self, WorkFile};
 use overflow_mainsystem::save::{Flags, History, HistoryKind, Save, SavedHistory};
 use overflow_mainsystem::text::{self, Translation};
@@ -13,10 +13,12 @@ use overflow_mainsystem::xml_save::{
     GLOBAL_MARK, GlobalData, LOCAL_MARK, LocalData, Record as XmlRecord, Value as XmlValue,
     XmlSaveError,
 };
-use overflow_mainsystem::{Bgd, Cgd, Chr, Cmap, Entry, Image, Manp, Pack, Script, XmlScript};
+use overflow_mainsystem::{Entry, Manp, Pack, Script, XmlScript};
 use vntools_po::Catalog;
 
-use crate::{safe_file_name, safe_member_path};
+use crate::members::{MemberOptions, Members};
+use crate::pictures::Engine;
+use crate::{progress, safe_file_name, safe_member_path};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -40,9 +42,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only extract members whose name contains this text (case-insensitive).
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Convert pictures (.BGD, .CGD, .CHR, .TEXB, .ALP, .MANP, .CMAP) to
         /// PNG, with the mouth frames of .CGD/.CHR and a text listing of each
         /// .MANP's animation; other members are written unpacked. When
@@ -119,9 +120,9 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             pack,
             output,
-            filter,
+            members,
             convert,
-        } => extract(&pack, &output, filter.as_deref(), convert),
+        } => extract(&pack, &output, &members.read()?, convert),
         Command::Disasm { inputs, output } => disasm(&inputs, output.as_deref()),
         Command::Text(TextCommand::Export {
             pack,
@@ -166,6 +167,25 @@ fn print_flags(flags: &[u8]) {
     println!("choices picked: {}", ranges(&f.choices_seen()));
 }
 
+/// A profile as the engine reads it: its sections and their keys.
+pub fn profile_text(data: &[u8]) -> Result<String, String> {
+    let profile = ini::read_profile(data).map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    for section in profile.sections() {
+        out.push_str(&format!("[{}]\n", section.name));
+        for (key, value) in &section.entries {
+            out.push_str(&format!("{key} = {value}\n"));
+        }
+    }
+    if profile.odd_lines() > 0 {
+        out.push_str(&format!(
+            "# {} lines with no '=': the engine reads them into the next key\n",
+            profile.odd_lines()
+        ));
+    }
+    Ok(out)
+}
+
 fn ini_info(path: &Path) -> Result<(), String> {
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if WorkFile::is_work_file(&data) {
@@ -180,19 +200,10 @@ fn ini_info(path: &Path) -> Result<(), String> {
             work.data.len()
         );
     }
-    let profile = ini::read_profile(&data).map_err(|e| format!("{}: {e}", path.display()))?;
-    for section in profile.sections() {
-        println!("[{}]", section.name);
-        for (key, value) in &section.entries {
-            println!("{key} = {value}");
-        }
-    }
-    if profile.odd_lines() > 0 {
-        println!(
-            "# {} lines with no '=': the engine reads them into the next key",
-            profile.odd_lines()
-        );
-    }
+    print!(
+        "{}",
+        profile_text(&data).map_err(|e| format!("{}: {e}", path.display()))?
+    );
     Ok(())
 }
 
@@ -446,41 +457,16 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
             .map(ToString::to_string),
     );
 
-    let (mut total, mut translated) = (0, 0);
     let mut rows = Vec::new();
     for (name, script) in &scripts {
         let (progress, found) = match script {
             AnyScript::Scr(s) => translation.check(name, s),
             AnyScript::Xml(s) => translation.check_xml(name, s),
         };
-        total += progress.total;
-        translated += progress.translated;
-        if progress.translated > 0 {
-            rows.push((text::script_key(name), progress));
-        }
+        rows.push((text::script_key(name), progress.translated, progress.total));
         issues.extend(found.iter().map(ToString::to_string));
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
-    for (key, p) in &rows {
-        println!(
-            "{key:<20} {:>5} / {:<5} {:>3}%",
-            p.translated,
-            p.total,
-            crate::adv2::percent(p.translated, p.total)
-        );
-    }
-    println!(
-        "translated {translated} of {total} texts ({}%) in {} scripts",
-        crate::adv2::percent(translated, total),
-        rows.len()
-    );
-    if issues.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{} problems found", issues.len()))
-    }
+    crate::report_check(&rows, &issues)
 }
 
 fn disasm(inputs: &[PathBuf], output: Option<&Path>) -> Result<(), String> {
@@ -604,17 +590,18 @@ fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> Result<(), String> {
+fn extract(path: &Path, output: &Path, members: &Members, convert: bool) -> Result<(), String> {
     let mut pack = open(path)?;
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
     let shared = shared_stems(pack.entries().iter().map(|e| e.name.as_str()));
     let entries: Vec<Entry> = pack
         .entries()
         .iter()
-        .filter(|e| matches(e, filter))
+        .filter(|e| members.has(&e.name))
         .cloned()
         .collect();
-    for entry in &entries {
+    for (i, entry) in entries.iter().enumerate() {
+        progress::report(i, entries.len());
         let (dirs, name) = safe_member_path(&entry.name)
             .ok_or_else(|| format!("refusing unsafe member name {:?}", entry.name))?;
         let dir = dirs.iter().fold(output.to_path_buf(), |dir, d| dir.join(d));
@@ -622,8 +609,9 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
         let data = pack
             .read(entry)
             .map_err(|e| format!("{}: {e}", entry.name))?;
-        let pictures = if convert {
-            pictures(name, &data).map_err(|e| format!("{}: {e}", entry.name))?
+        let pictures = if convert && Engine::MainSystem.is_picture(name) {
+            let pictures = Engine::MainSystem.decode(name, &data);
+            Some(pictures.map_err(|e| format!("{}: {e}", entry.name))?)
         } else {
             None
         };
@@ -641,10 +629,12 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
                     fs::write(&target, manp_listing(&manp))
                         .map_err(|e| format!("{}: {e}", target.display()))?;
                 }
-                for (suffix, image, position) in pictures {
-                    let target = dir.join(format!("{stem}{suffix}.png"));
-                    write_png(&target, &image, position)
-                        .map_err(|e| format!("{}: {e}", target.display()))?;
+                for picture in pictures {
+                    let file = match &picture.label[..] {
+                        "" => format!("{stem}.png"),
+                        label => format!("{stem}_{label}.png"),
+                    };
+                    picture.write(&dir.join(file))?;
                 }
             }
             None => {
@@ -659,73 +649,6 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
         output.display()
     );
     Ok(())
-}
-
-/// A decoded picture, the suffix that tells it apart from its siblings and
-/// its screen position, if it has one.
-type Picture = (String, Image, Option<(i32, i32)>);
-
-/// Decodes a member to pictures, or `None` if it is not a picture.
-fn pictures(name: &str, data: &[u8]) -> Result<Option<Vec<Picture>>, String> {
-    let one = |image| Ok(Some(vec![(String::new(), image, None)]));
-    let sprite = |data: &[u8]| -> Result<(Image, Option<(i32, i32)>), String> {
-        let header = Chr::parse(data).map_err(|e| e.to_string())?;
-        let (image, _) = Chr::decode(data).map_err(|e| e.to_string())?;
-        Ok((image, Some((header.x, header.y))))
-    };
-    match extension(name).as_str() {
-        "bgd" => one(Bgd::decode(data).map_err(|e| e.to_string())?),
-        "cgd" => {
-            let header = Cgd::parse(data).map_err(|e| e.to_string())?;
-            let (image, _) = Cgd::decode(data).map_err(|e| e.to_string())?;
-            let mut pictures = vec![(String::new(), image, None)];
-            if let Some(block) = header.anim_block(data).map_err(|e| e.to_string())? {
-                pictures.extend(part_frames(block)?);
-            }
-            Ok(Some(pictures))
-        }
-        "texb" => one(decode_texb(data).map_err(|e| e.to_string())?),
-        "alp" => one(decode_alp(data).map_err(|e| e.to_string())?),
-        "cmap" => one(Cmap::parse(data).map_err(|e| e.to_string())?.to_image()),
-        "chr" => {
-            let (image, position) = sprite(data)?;
-            let header = Chr::parse(data).map_err(|e| e.to_string())?;
-            let mut pictures = vec![(String::new(), image, position)];
-            pictures.extend(part_frames(
-                header.anim_block(data).map_err(|e| e.to_string())?,
-            )?);
-            Ok(Some(pictures))
-        }
-        "manp" => {
-            let manp = Manp::parse(data).map_err(|e| e.to_string())?;
-            manp.frames
-                .iter()
-                .map(|&(id, frame)| {
-                    let (image, position) = sprite(frame)?;
-                    Ok((format!("_{id:02}"), image, position))
-                })
-                .collect::<Result<Vec<_>, String>>()
-                .map(Some)
-        }
-        _ => Ok(None),
-    }
-}
-
-/// The frames of the animated parts (mouths) of a `.CGD` or `.CHR`, as
-/// `_mouth<part>_<frame>` pictures placed where the engine draws them (the
-/// same coordinates as a sprite's position).
-fn part_frames(block: &[u8]) -> Result<Vec<Picture>, String> {
-    let (parts, _) = parse_anim(block).map_err(|e| e.to_string())?;
-    let mut pictures = Vec::new();
-    for (k, part) in parts.iter().enumerate() {
-        for f in 0..usize::from(part.frame_count) {
-            if let Some(image) = part.frame(f) {
-                let position = (i32::from(part.x), i32::from(part.y));
-                pictures.push((format!("_mouth{k}_{f}"), image, Some(position)));
-            }
-        }
-    }
-    Ok(pictures)
 }
 
 /// A text listing of a `.MANP`'s animation sequences.
@@ -752,26 +675,6 @@ fn manp_listing(manp: &Manp) -> String {
         }
     }
     out
-}
-
-/// Writes an RGBA picture; a screen position goes in a `vntools:position`
-/// text chunk, as for the other engines.
-fn write_png(path: &Path, image: &Image, position: Option<(i32, i32)>) -> Result<(), String> {
-    let file = fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    if let Some((x, y)) = position {
-        encoder
-            .add_text_chunk("vntools:position".into(), format!("{x},{y}"))
-            .map_err(|e| e.to_string())?;
-    }
-    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-    writer
-        .write_image_data(&image.rgba)
-        .map_err(|e| e.to_string())?;
-    writer.finish().map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

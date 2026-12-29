@@ -909,6 +909,11 @@ fn quoted(payload: &[u8], charmap: Option<&CharMap>) -> String {
     out
 }
 
+/// The listing of a `.hcb` script.
+pub fn hcb_listing(data: &[u8]) -> Result<String, String> {
+    Ok(listing(&Hcb::parse(data).map_err(|e| e.to_string())?, None))
+}
+
 /// The listing of the Python VNTools' `hcb-decode` (functions numbered in
 /// order, `label_xxxxxxxx` for other jump targets, `[STR_nnnn]` after each
 /// string), with syscall names and the sysdesc at the top.

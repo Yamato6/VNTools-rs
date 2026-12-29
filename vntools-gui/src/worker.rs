@@ -17,6 +17,8 @@ pub struct PackInfo {
     pub name: String,
     pub path: PathBuf,
     pub members: Vec<Member>,
+    /// As in [`crate::browse::OpenPack`].
+    pub is_loose: bool,
 }
 
 pub struct GameInfo {
@@ -32,6 +34,7 @@ impl GameInfo {
             name: pack.name.clone(),
             path: pack.path.clone(),
             members: pack.members.clone(),
+            is_loose: pack.is_loose,
         });
         GameInfo {
             path,

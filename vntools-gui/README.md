@@ -22,12 +22,24 @@ read the most of them.
 | FS | `.pd` | pictures, scripts |
 | FVP | `.bin` | NVSG pictures with all their frames |
 | KiriKiri 2 | `.xp3`, in the order that the game loads them | TLG pictures, scripts |
+| Large PonPon | `.DAT` | every picture format with its frames, scripts |
 | NeXAS | `.pac` | masks, sprites, pictures, tables, scripts |
+| Overflow MainSystem | `.cmp` | pictures with their mouths and frames, both kinds of scripts, profiles |
+| OverflowADV2 | `.DAT`, also of build 201 (Pleasure Box) | every picture format with its frames, scripts |
+| OverflowADV3 | `.DAT` | `.evd`, `.img`, `.chd` and ADV2's pictures, scripts |
 | SiglusEngine | `Scene.pck` and the folders of loose files | G00 pictures with all their parts, scenes, tables, lists of voices |
+| TOPCAT TCD3 | `.TCD` | SPD pictures, scripts |
 | Yeti / Regista | `.cpk` | XTX textures with all the parts of a member |
 
 Any PNG, BMP, JPEG or text is shown too, and the first bytes of what has no
 better view.
+
+After the packs come the files that some games have beside them: the scripts,
+pictures and sound of a patch (BGI), the script (`.hcb` of FVP, `sn.bin` of
+Yeti with each of its scripts), the font of Yeti, the extras of Pure Mail and
+Pleasure Box (`.LZ` pictures, `.pmc` characters), and movies, of which only
+the size is told. They are already files, so a selection of them is not
+extracted; BGI's are, with the whole game.
 
 A click on a file only shows it: the selection stays, also when searching or
 going to another pack.
@@ -48,7 +60,8 @@ stopped.
   the game's.
 - FVP's edited pictures take two steps: the PNG back to pictures of the game,
   and then the folder to a pack.
-
+- Overflow's engines and TOPCAT's have no repacking, nor a translation to
+  apply: VNRevival reads their translations as PO files.
 - **Text** exports the text of the scripts as PO files, checks and applies a
   translation, turns the text files of the Python VNTools into PO files, and
   writes the scripts as listings (not KiriKiri's). The pack or file with the

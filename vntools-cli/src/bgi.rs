@@ -14,6 +14,7 @@ mod files;
 mod scripts;
 
 use files::ExtractOptions;
+pub use files::loose_files;
 
 #[derive(Subcommand)]
 pub enum Command {

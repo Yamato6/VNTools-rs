@@ -105,6 +105,21 @@ const ADD_NEW: Setting = check("--add-new", |t| t.add_new);
 const PATCH: Setting = check("--patch", |t| t.patch);
 const ALLOW_RESIZE: Setting = check("--allow-resize", |t| t.allow_resize);
 const NO_COMPOSED: Setting = check("--no-composed", |t| t.no_composed);
+const CONVERT: Setting = Setting {
+    flag: "--convert",
+    name: |t| t.convert,
+    control: Control::Checked,
+};
+const PNG: Setting = Setting {
+    flag: "--png",
+    name: |t| t.png_instead,
+    control: Control::Checked,
+};
+const WAV: Setting = Setting {
+    flag: "--wav",
+    name: |t| t.wav,
+    control: Control::Checked,
+};
 const WORKERS: Setting = Setting {
     flag: "--workers",
     name: |t| t.workers,
@@ -725,6 +740,121 @@ const ALL: &[Operation] = &[
         command: &["yeti", "disasm"],
         ..LISTING
     },
+    Operation {
+        engine: "Large PonPon",
+        command: &["lpp", "extract"],
+        inputs: &[Input::Pack],
+        settings: &[CONVERT],
+        ..EXTRACT
+    },
+    Operation {
+        engine: "Large PonPon",
+        command: &["lpp", "text", "export"],
+        settings: &[LANG, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "Large PonPon",
+        command: &["lpp", "text", "check"],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "Large PonPon",
+        command: &["lpp", "disasm"],
+        ..LISTING
+    },
+    Operation {
+        engine: "Overflow MainSystem",
+        command: &["mainsystem", "extract"],
+        inputs: &[Input::Pack],
+        settings: &[CONVERT],
+        ..EXTRACT
+    },
+    Operation {
+        engine: "Overflow MainSystem",
+        command: &["mainsystem", "text", "export"],
+        settings: &[LANG, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "Overflow MainSystem",
+        command: &["mainsystem", "text", "check"],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "Overflow MainSystem",
+        command: &["mainsystem", "disasm"],
+        ..LISTING
+    },
+    Operation {
+        engine: "OverflowADV2",
+        command: &["adv2", "extract"],
+        inputs: &[Input::Pack],
+        settings: &[PNG, WAV],
+        ..EXTRACT
+    },
+    Operation {
+        engine: "OverflowADV2",
+        command: &["adv2", "text", "export"],
+        settings: &[LANG, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "OverflowADV2",
+        command: &["adv2", "text", "check"],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "OverflowADV2",
+        command: &["adv2", "disasm"],
+        ..LISTING
+    },
+    Operation {
+        engine: "OverflowADV3",
+        command: &["adv3", "extract"],
+        inputs: &[Input::Pack],
+        settings: &[PNG, WAV],
+        ..EXTRACT
+    },
+    Operation {
+        engine: "OverflowADV3",
+        command: &["adv3", "text", "export"],
+        settings: &[LANG, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "OverflowADV3",
+        command: &["adv3", "text", "check"],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "OverflowADV3",
+        command: &["adv3", "disasm"],
+        ..LISTING
+    },
+    Operation {
+        engine: "TOPCAT TCD3",
+        command: &["tcd3", "extract"],
+        inputs: &[Input::Pack],
+        settings: &[CONVERT],
+        ..EXTRACT
+    },
+    Operation {
+        engine: "TOPCAT TCD3",
+        command: &["tcd3", "text", "export"],
+        settings: &[LANG, REPLACE_PO],
+        ..TEXT_EXPORT
+    },
+    Operation {
+        engine: "TOPCAT TCD3",
+        command: &["tcd3", "text", "check"],
+        ..TEXT_CHECK
+    },
+    Operation {
+        engine: "TOPCAT TCD3",
+        command: &["tcd3", "disasm"],
+        ..LISTING
+    },
 ];
 
 /// The operations of an engine, the main one first.
@@ -862,7 +992,8 @@ pub fn text_sources(game: &GameInfo) -> Vec<PathBuf> {
                 let members = pack.members.iter();
                 members.filter(|m| m.category == Category::Script).count()
             };
-            let packs = game.packs.iter().map(|pack| (scripts(pack), pack));
+            let packs = game.packs.iter().filter(|pack| !pack.is_loose);
+            let packs = packs.map(|pack| (scripts(pack), pack));
             let mut packs: Vec<_> = packs.filter(|&(count, _)| count > 0).collect();
             // The game's own first, and then those that may be a translation's.
             let main = [
@@ -883,7 +1014,8 @@ pub fn text_sources(game: &GameInfo) -> Vec<PathBuf> {
 
 /// The folder that has the packs, if it is one.
 pub fn packs_folder(game: &GameInfo) -> Option<&Path> {
-    let mut parents = game.packs.iter().map(|pack| pack.path.parent());
+    let packs = game.packs.iter().filter(|pack| !pack.is_loose);
+    let mut parents = packs.map(|pack| pack.path.parent());
     let first = parents.next()??;
     parents.all(|parent| parent == Some(first)).then_some(first)
 }
@@ -911,6 +1043,12 @@ fn is_in_game(path: &Path, game: &GameInfo) -> bool {
 impl Task<'_> {
     /// The packs to go through, each with the names of the members chosen.
     fn packs(&self) -> Vec<(&PackInfo, Option<Vec<String>>)> {
+        let mut packs = self.all_packs();
+        packs.retain(|(pack, _)| !pack.is_loose);
+        packs
+    }
+
+    fn all_packs(&self) -> Vec<(&PackInfo, Option<Vec<String>>)> {
         match self.scope {
             Scope::Game => self.game.packs.iter().map(|pack| (pack, None)).collect(),
             Scope::Pack(pack) => (self.game.packs.get(pack).into_iter())
@@ -983,6 +1121,14 @@ impl Task<'_> {
             members,
             file: matches!(self.operation.writes, Writes::File(_)).then(|| output.to_owned()),
         };
+        let nothing = || {
+            let text = if self.all_packs().iter().any(|(pack, _)| pack.is_loose) {
+                texts.only_loose
+            } else {
+                texts.nothing_to_extract
+            };
+            Err(text.to_owned())
+        };
         let game = || packs_folder(self.game).unwrap_or(&self.game.path);
         let calls: Vec<Call> = match self.operation.inputs {
             [Input::Game] => match packs_folder(self.game) {
@@ -1009,7 +1155,7 @@ impl Task<'_> {
                     }
                 }
                 if wanted.is_empty() {
-                    return Err(texts.nothing_to_extract.to_owned());
+                    return nothing();
                 }
                 let names = (self.scope != Scope::Game).then_some(wanted);
                 vec![call(vec![game().into()], &output, names)]
@@ -1034,7 +1180,7 @@ impl Task<'_> {
             }
         };
         if calls.is_empty() {
-            return Err(texts.nothing_to_extract.to_owned());
+            return nothing();
         }
         for call in &calls {
             let args = [OsString::from("vntools")];
@@ -1064,6 +1210,7 @@ mod tests {
                     category: Category::Other,
                 })
                 .collect(),
+            is_loose: false,
         });
         GameInfo {
             path: root.to_owned(),
@@ -1096,13 +1243,15 @@ mod tests {
         }
     }
 
-    /// Every engine has both actions, and the commands take the settings.
+    /// Every engine extracts and has text, and the commands take the settings.
     #[test]
     fn commands_take_their_settings() {
         for engine in browse::engine_names() {
             assert!(!of(engine, Action::Extract).is_empty(), "{engine}");
-            assert!(!of(engine, Action::Repack).is_empty(), "{engine}");
-            assert!(of(engine, Action::Text).len() >= 4, "{engine}");
+            // VNRevival reads the translations of the oldest ones as they are.
+            let only_reads = of(engine, Action::Repack).is_empty();
+            let texts = if only_reads { 3 } else { 4 };
+            assert!(of(engine, Action::Text).len() >= texts, "{engine}");
         }
         let chosen = BTreeSet::new();
         for operation in ALL {
@@ -1145,6 +1294,8 @@ mod tests {
             "filter", "members", "only", "ids", "output", "help", // For one picture.
             "log", "x", "y", "count", "format",
         ];
+        // Of no use to look at, or for a script without its pack.
+        let left_out_of = [("adv2", "raw"), ("adv3", "raw"), ("adv2", "build-201")];
         // Those of a command that has an operation for one of its options.
         let path = |operation: &Operation| -> Vec<&str> {
             let words = operation.command.iter().copied();
@@ -1162,7 +1313,9 @@ mod tests {
                     o.command.contains(&&flag[..]) || o.settings.iter().any(|s| s.flag == flag)
                 });
                 assert!(
-                    is_here || left_out.contains(&long),
+                    is_here
+                        || left_out.contains(&long)
+                        || left_out_of.contains(&(operation.command[0], long)),
                     "{:?} {flag}",
                     operation.command
                 );
@@ -1220,6 +1373,20 @@ mod tests {
         );
         wanted.scope = Scope::Pack(0);
         assert!(wanted.calls(texts()).is_err());
+
+        // Loose files are left out, and told if there is nothing else.
+        let mut bgi = bgi;
+        bgi.packs[1].is_loose = true;
+        bgi.packs[1].path = root.clone();
+        let operation = of(bgi.engine, Action::Extract)[0];
+        let values = operation.defaults();
+        let mut wanted = task(operation, &bgi, &chosen, &values);
+        assert_eq!(wanted.calls(texts()).unwrap()[0].args[2], root.as_os_str());
+        wanted.scope = Scope::Chosen;
+        assert_eq!(names(&wanted.calls(texts()).unwrap()), [list(&["2"])]);
+        let loose = BTreeSet::from([(1, 0)]);
+        wanted.chosen = &loose;
+        assert_eq!(wanted.calls(texts()).unwrap_err(), texts().only_loose);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1255,6 +1422,9 @@ mod tests {
         for (i, operation) in of(game.engine, Action::Extract).into_iter().enumerate() {
             let mut chosen = BTreeSet::new();
             for (p, pack) in game.packs.iter().enumerate() {
+                if pack.is_loose {
+                    continue;
+                }
                 let small = pack.members.iter().enumerate();
                 let small = small.filter(|(_, m)| operation.is_for(m.category) && m.size < 1 << 22);
                 let small: Vec<usize> = small.map(|(i, _)| i).collect();
@@ -1317,5 +1487,12 @@ mod tests {
         extract_nexas "NEXAS_GAME_DIR";
         extract_siglus "SIGLUS_GAME_DIR";
         extract_yeti "YETI_GAME_DIR";
+        extract_adv2 "ADV2_GAME_DIR";
+        extract_adv3 "ADV3_GAME_DIR";
+        extract_lpp "LPP_GAME_DIR";
+        extract_mainsystem "MAINSYSTEM_GAME_DIR";
+        extract_pbox "PBOX_GAME_DIR";
+        extract_summer_radish "SUMMER_RADISH_GAME_DIR";
+        extract_tcd3 "TCD3_GAME_DIR";
     }
 }

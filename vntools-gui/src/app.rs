@@ -9,9 +9,10 @@ use crate::browse::{self, Category};
 use crate::dialog::{Dialog, Start, Wish};
 use crate::job::Job;
 use crate::list::{List, Order};
-use crate::operations::Action;
+use crate::operations::{self, Action};
 use crate::preview::Preview;
 use crate::settings::{Recent, Settings};
+use crate::texts::Texts;
 use crate::theme::{self, Look};
 use crate::worker::{Event, GameInfo, Request, Worker};
 
@@ -71,10 +72,19 @@ fn format_count(count: usize) -> String {
     out
 }
 
-/// What a game is called: its folder, without a last one like `data`.
+/// What a game is called: its folder.
 fn title(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()
+}
+
+/// Loose files have no name of their own.
+fn pack_name<'a>(name: &'a str, texts: &Texts) -> &'a str {
+    if name.is_empty() {
+        texts.loose_files
+    } else {
+        name
+    }
 }
 
 impl App {
@@ -375,7 +385,8 @@ impl App {
                     let total = game.packs.iter().map(|pack| pack.members.len()).sum();
                     let all = std::iter::once((None, texts.all_packs, total));
                     let packs = game.packs.iter().enumerate();
-                    let packs = packs.map(|(i, p)| (Some(i), &p.name[..], p.members.len()));
+                    let packs =
+                        packs.map(|(i, p)| (Some(i), pack_name(&p.name, texts), p.members.len()));
                     for (pack, name, count) in all.chain(packs) {
                         if pack_row(ui, name, count, self.list.pack == pack) {
                             wanted = Some(pack);
@@ -400,6 +411,10 @@ impl App {
                 (texts.repack, Look::Plain, Action::Repack),
                 (texts.text, Look::Plain, Action::Text),
             ] {
+                // Not every engine has all of them.
+                if operations::of(game.engine, one).is_empty() {
+                    continue;
+                }
                 if theme::wide_button(ui, name, look).clicked() {
                     action = Some(one);
                 }
@@ -564,7 +579,12 @@ impl App {
                 let small = theme::font(theme::SMALL_SIZE);
                 if shows_pack {
                     let width = size_at - 80.0 - pack_at;
-                    let name = theme::fit(painter, &pack.name, theme::SMALL_SIZE, width);
+                    let name = theme::fit(
+                        painter,
+                        pack_name(&pack.name, texts),
+                        theme::SMALL_SIZE,
+                        width,
+                    );
                     let at = pos2(pack_at, rect.center().y);
                     painter.text(at, Align2::LEFT_CENTER, name, small.clone(), quiet);
                 }

@@ -165,6 +165,7 @@ mod tests {
                     category,
                 })
                 .collect(),
+            is_loose: false,
         };
         vec![
             pack(

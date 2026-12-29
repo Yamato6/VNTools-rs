@@ -156,6 +156,11 @@ pub struct Texts {
     pub missing: &'static str,
     pub output_in_game: &'static str,
     pub nothing_to_extract: &'static str,
+    pub loose_files: &'static str,
+    pub convert: &'static str,
+    pub wav: &'static str,
+    pub only_loose: &'static str,
+    pub loose_left_out: &'static str,
 }
 
 impl Texts {
@@ -276,6 +281,11 @@ const ENGLISH: Texts = Texts {
     missing: "Missing",
     output_in_game: "Nothing is written in the game’s folder: choose another one.",
     nothing_to_extract: "There are no files to extract here.",
+    loose_files: "Loose files",
+    convert: "Convert pictures and sound to common formats",
+    wav: "Sound as WAV and MIDI",
+    only_loose: "These are files of the game’s folder already, not of a pack.",
+    loose_left_out: "Loose files of the selection that are left out, as they are not in a pack",
 };
 
 const SPANISH: Texts = Texts {
@@ -384,6 +394,11 @@ const SPANISH: Texts = Texts {
     missing: "Falta",
     output_in_game: "No se escribe nada en la carpeta del juego: elige otra.",
     nothing_to_extract: "Aquí no hay archivos que extraer.",
+    loose_files: "Archivos sueltos",
+    convert: "Convertir imágenes y sonido a formatos comunes",
+    wav: "Sonido como WAV y MIDI",
+    only_loose: "Estos ya son archivos de la carpeta del juego, no de un paquete.",
+    loose_left_out: "Archivos sueltos de la selección que se omiten, por no estar en un paquete",
 };
 
 const JAPANESE: Texts = Texts {
@@ -492,4 +507,9 @@ const JAPANESE: Texts = Texts {
     missing: "未指定",
     output_in_game: "ゲームのフォルダーには書き込みません。別の場所を選んでください。",
     nothing_to_extract: "展開できるファイルがありません。",
+    loose_files: "個別ファイル",
+    convert: "画像と音声を一般的な形式に変換",
+    wav: "音声をWAVとMIDIで",
+    only_loose: "これらはパック内ではなく、すでにゲームフォルダーにあるファイルです。",
+    loose_left_out: "パック内にないため除外される個別ファイル",
 };

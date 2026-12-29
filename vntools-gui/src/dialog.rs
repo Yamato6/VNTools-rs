@@ -82,7 +82,9 @@ fn game_name(game: &GameInfo) -> String {
     let folder = operations::packs_folder(game).unwrap_or(&game.path);
     let names = folder.ancestors().filter_map(Path::file_name);
     let names: Vec<_> = names.map(|name| name.to_string_lossy()).collect();
-    let name = names.iter().find(|name| !name.eq_ignore_ascii_case("data"));
+    let name = names
+        .iter()
+        .find(|name| !(name.eq_ignore_ascii_case("data") || name.eq_ignore_ascii_case("pack")));
     name.map_or_else(|| "game".to_owned(), |name| name.clone().into_owned())
 }
 
@@ -106,8 +108,8 @@ impl Dialog {
             .or(all.first())?;
         let scope = match list.pack {
             _ if !list.chosen.is_empty() => Scope::Chosen,
-            Some(pack) => Scope::Pack(pack),
-            None => Scope::Game,
+            Some(pack) if !game.packs[pack].is_loose => Scope::Pack(pack),
+            _ => Scope::Game,
         };
         let sources = match action {
             Action::Text => operations::text_sources(game),
@@ -122,7 +124,11 @@ impl Dialog {
             operation,
             values: Values::new(),
             scope,
-            original: list.pack.or(list.current.map(|(pack, _)| pack)).or(Some(0)),
+            original: [list.pack, list.current.map(|(pack, _)| pack)]
+                .into_iter()
+                .flatten()
+                .find(|&pack| !game.packs[pack].is_loose)
+                .or(Some(0)),
             source,
             sources,
             translations: settings.translations.clone(),
@@ -427,7 +433,7 @@ impl Form {
             label(ui, texts.what);
             ui.horizontal_wrapped(|ui| {
                 let mut scopes = vec![(Scope::Game, texts.whole_game.to_owned())];
-                if let Some(pack) = list.pack {
+                if let Some(pack) = list.pack.filter(|&pack| !game.packs[pack].is_loose) {
                     scopes.push((Scope::Pack(pack), game.packs[pack].name.clone()));
                 }
                 if !list.chosen.is_empty() {
@@ -442,6 +448,12 @@ impl Form {
                     }
                 }
             });
+            let is_loose = |&&(pack, _): &&(usize, usize)| game.packs[pack].is_loose;
+            let loose = list.chosen.iter().filter(is_loose).count();
+            if self.scope == Scope::Chosen && loose > 0 {
+                let note = format!("{} ({loose})", texts.loose_left_out);
+                ui.label(RichText::new(note).size(13.0).color(theme::ACCENT));
+            }
         } else if self.action == Action::Text {
             self.text_source(ui, texts, game);
         } else {
@@ -518,7 +530,7 @@ impl Form {
                 .width(300.0)
                 .selected_text(self.original.map_or("", name))
                 .show_ui(ui, |ui| {
-                    for pack in 0..game.packs.len() {
+                    for pack in (0..game.packs.len()).filter(|&p| !game.packs[p].is_loose) {
                         let value = ui.selectable_value(&mut self.original, Some(pack), name(pack));
                         changed |= value.changed();
                     }
@@ -832,6 +844,7 @@ mod tests {
         );
         let is_picture = |c: Category| c == Category::Picture;
         let pack = (0..game.packs.len())
+            .filter(|&p| !game.packs[p].is_loose)
             .filter(|&p| game.packs[p].members.iter().any(|m| is_picture(m.category)))
             .min_by_key(|&p| game.packs[p].members.iter().map(|m| m.size).sum::<u64>())
             .unwrap();
@@ -1060,6 +1073,13 @@ mod tests {
         text_nexas "NEXAS_GAME_DIR";
         text_siglus "SIGLUS_GAME_DIR";
         text_yeti "YETI_GAME_DIR";
+        text_adv2 "ADV2_GAME_DIR";
+        text_adv3 "ADV3_GAME_DIR";
+        text_lpp "LPP_GAME_DIR";
+        text_mainsystem "MAINSYSTEM_GAME_DIR";
+        text_pbox "PBOX_GAME_DIR";
+        text_summer_radish "SUMMER_RADISH_GAME_DIR";
+        text_tcd3 "TCD3_GAME_DIR";
     }
 
     /// The folder of PO files is the same for every task with a text, and so
@@ -1076,6 +1096,7 @@ mod tests {
                     category: Category::Script,
                 })
                 .collect(),
+            is_loose: false,
         };
         let game = GameInfo {
             path: "no-such-game".into(),

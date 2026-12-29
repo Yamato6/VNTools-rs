@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use clap::Subcommand;
 use topcat_tcd3::script::{self, Body, Chunk, Folder, Names};
 use topcat_tcd3::text::{self, Translation};
-use topcat_tcd3::{Entry, Kind, Pack, Script, save, spd, tct};
+use topcat_tcd3::{Entry, Kind, Labels, Pack, Script, save, spd, tct};
 
-use crate::adv2::{percent, write_png};
-use crate::safe_file_name;
+use crate::members::{MemberOptions, Members};
+use crate::pictures::Picture;
+use crate::{progress, safe_file_name};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -35,9 +36,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only extract members whose name contains this text (case-insensitive).
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Convert instead of copying: .SPD images to PNG, .TCT scripts
         /// to their unpacked bytecode (.bin).
         #[arg(short, long)]
@@ -115,9 +115,9 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             pack,
             output,
-            filter,
+            members,
             convert,
-        } => extract(&pack, &output, filter.as_deref(), convert),
+        } => extract(&pack, &output, &members.read()?, convert),
         Command::Disasm { pack, output } => disasm(&pack, &output),
         Command::Text(TextCommand::Export {
             pack,
@@ -194,15 +194,16 @@ fn member_dir(output: &Path, entry: &Entry) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> Result<(), String> {
+fn extract(path: &Path, output: &Path, members: &Members, convert: bool) -> Result<(), String> {
     let mut pack = open(path)?;
     let entries: Vec<Entry> = pack
         .entries()
         .iter()
-        .filter(|e| matches(e, filter))
+        .filter(|e| members.has(&e.name))
         .cloned()
         .collect();
-    for entry in &entries {
+    for (i, entry) in entries.iter().enumerate() {
+        progress::report(i, entries.len());
         let dir = member_dir(output, entry)?;
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let stem = safe_file_name(&entry.stem)
@@ -212,8 +213,7 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>, convert: bool) -> R
             .map_err(|e| format!("{}: {e}", entry.name))?;
         if convert && entry.kind == Kind::Spd {
             let image = spd::decode(&data).map_err(|e| format!("{}: {e}", entry.name))?;
-            write_png(&dir.join(format!("{stem}.png")), &image, None)
-                .map_err(|e| format!("{}: {e}", entry.name))?;
+            Picture::from(image).write(&dir.join(format!("{stem}.png")))?;
         } else if convert && entry.kind == Kind::Tct {
             let code = tct::unpack(&data).map_err(|e| format!("{}: {e}", entry.name))?;
             let target = dir.join(format!("{stem}.bin"));
@@ -255,6 +255,26 @@ fn read_scripts(path: &Path) -> Result<Scripts, String> {
     Ok((pack, scripts))
 }
 
+/// A script as text, with the names of the variables that `INIT` declares
+/// and the labels of its pack.
+pub fn listing(entry: &Entry, script: &Script, variables: &[String], labels: &Labels) -> String {
+    let names = Names {
+        variables,
+        labels: &labels.names,
+    };
+    let mut text = String::new();
+    for record in &script.records {
+        for (label, offset) in labels.of_script(entry.index as usize) {
+            if offset as usize == record.offset {
+                text.push_str(&format!("*{label}\n"));
+            }
+        }
+        text.push_str(&record.disassemble(&names));
+        text.push('\n');
+    }
+    text
+}
+
 fn disasm(path: &Path, output: &Path) -> Result<(), String> {
     let (pack, scripts) = read_scripts(path)?;
     let variables = scripts
@@ -263,24 +283,11 @@ fn disasm(path: &Path, output: &Path) -> Result<(), String> {
         .map(|(_, s)| s.variable_names())
         .unwrap_or_default();
     let labels = pack.labels().cloned().unwrap_or_default();
-    let names = Names {
-        variables: &variables,
-        labels: &labels.names,
-    };
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
     for (entry, script) in &scripts {
         let stem = safe_file_name(&entry.stem)
             .ok_or_else(|| format!("refusing unsafe member name {:?}", entry.name))?;
-        let mut text = String::new();
-        for record in &script.records {
-            for (label, offset) in labels.of_script(entry.index as usize) {
-                if offset as usize == record.offset {
-                    text.push_str(&format!("*{label}\n"));
-                }
-            }
-            text.push_str(&record.disassemble(&names));
-            text.push('\n');
-        }
+        let text = listing(entry, script, &variables, &labels);
         let target = output.join(format!("{stem}.txt"));
         fs::write(&target, text).map_err(|e| format!("{}: {e}", target.display()))?;
     }
@@ -317,38 +324,17 @@ fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
         Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     issues.extend(translation.unknown_scripts(scripts.iter().map(|(e, _)| e.name.as_str())));
 
-    let (mut total, mut translated) = (0, 0);
     let mut rows = Vec::new();
     for (entry, script) in &scripts {
         let (_, progress, found) = translation.apply(&entry.name, script, &speakers);
-        total += progress.total;
-        translated += progress.translated;
-        if progress.translated > 0 {
-            rows.push((text::script_key(&entry.name), progress));
-        }
+        rows.push((
+            text::script_key(&entry.name),
+            progress.translated,
+            progress.total,
+        ));
         issues.extend(found);
     }
-    for issue in &issues {
-        eprintln!("{issue}");
-    }
-    for (key, p) in &rows {
-        println!(
-            "{key:<12} {:>5} / {:<5} {:>3}%",
-            p.translated,
-            p.total,
-            percent(p.translated, p.total)
-        );
-    }
-    println!(
-        "translated {translated} of {total} texts ({}%) in {} scripts",
-        percent(translated, total),
-        rows.len()
-    );
-    if issues.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{} problems found", issues.len()))
-    }
+    crate::report_check(&rows, &issues)
 }
 
 fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
@@ -486,7 +472,7 @@ fn save_info(path: &Path, thumbnail: Option<&Path>) -> Result<(), String> {
             format: overflow_adv2::PixelFormat::Rgb8,
             pixels,
         };
-        write_png(out, &image, None)?;
+        Picture::from(image).write(out)?;
         println!("thumbnail written to {}", out.display());
     }
     Ok(())
