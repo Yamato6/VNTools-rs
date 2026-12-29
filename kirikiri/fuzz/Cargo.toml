@@ -1,0 +1,57 @@
+[package]
+name = "kirikiri-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+kirikiri = { path = ".." }
+
+# Not part of the main workspace: it needs a nightly toolchain.
+[workspace]
+
+[[bin]]
+name = "xp3"
+path = "fuzz_targets/xp3.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tlg"
+path = "fuzz_targets/tlg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "psb"
+path = "fuzz_targets/psb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sprite"
+path = "fuzz_targets/sprite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sqlite"
+path = "fuzz_targets/sqlite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "text"
+path = "fuzz_targets/text.rs"
+test = false
+doc = false
+bench = false

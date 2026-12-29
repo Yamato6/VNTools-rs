@@ -164,7 +164,7 @@ when a step is done.
 - [x] TLG pictures, composed sprites, PSB to JSON; edited files as a patch pack (same pixels and JSON as the Python tool; TLG6 only tested with made-up pictures)
 - [x] Text for translation: PO export (`--reference`), check, apply as a patch, import of the Python `.txt` files (D41, D42). The same translations applied by both tools give the same rows in every table, with and without the English patch
 - [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same). The whole game (45 194 files and 142 composed sprites) extracted by both gives the same files and pixels, and each tool takes the other's extraction
-- [ ] Fuzz targets; crate README and FORMATS.md
+- [x] Fuzz targets (`xp3`, `tlg`, `psb`, `sprite`, `sqlite`, `text`); crate README and FORMATS.md
 - [ ] See a translated scene in the running game
 
 ### Movies
@@ -174,6 +174,6 @@ when a step is done.
 
 ## Next
 
-- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2 and BGI engines done
+- [ ] Port the remaining engines of the Python VNTools at parity (D20); FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI and KiriKiri 2 engines done
 - [ ] One graphical launcher for every engine, rewritten from scratch (the Python tools' interfaces are not ported)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)

@@ -224,7 +224,12 @@ fn read_lines(
     let mut read: BTreeMap<i64, Vec<Line>> = BTreeMap::new();
     for row in &table.rows {
         let get = |column| table.get(row, column);
-        let (Some(scene), Some(index)) = (get(scene).as_integer(), get(index).as_integer()) else {
+        let Some(scene) = get(scene).as_integer() else {
+            continue;
+        };
+        // Any row of a scene hides the lines it had.
+        let lines = read.entry(scene).or_default();
+        let Some(index) = get(index).as_integer() else {
             continue;
         };
         let voice = match get(voice) {
@@ -232,7 +237,7 @@ fn read_lines(
             // The files of several voices, among other data.
             _ => None,
         };
-        read.entry(scene).or_default().push(Line {
+        lines.push(Line {
             index,
             name: get(name).as_integer().unwrap_or(0),
             shown: get(shown).to_text().filter(|shown| !shown.is_empty()),
@@ -256,11 +261,14 @@ fn read_choices(
     let mut read: BTreeMap<i64, Choices> = BTreeMap::new();
     for row in &table.rows {
         let get = |column| table.get(row, column);
-        let (Some(scene), Some(index)) = (get(scene).as_integer(), get(index).as_integer()) else {
+        let Some(scene) = get(scene).as_integer() else {
             continue;
         };
         // A scene without choices here hides those it had, too.
         let choices = read.entry(scene).or_default();
+        let Some(index) = get(index).as_integer() else {
+            continue;
+        };
         choices.extend(get(text).to_text().map(|text| (index, text)));
     }
     for choices in read.values_mut() {
@@ -1031,6 +1039,23 @@ mod tests {
                 ("b", vec![("T2.0", "new")]),
             ]
         );
+    }
+
+    #[test]
+    fn a_damaged_row_of_the_patch_hides_its_scene() {
+        let mut dbs = game();
+        let patch = dbs.patch.as_mut().unwrap();
+        line(patch, 1, 0, 1, "", "lost");
+        choice(patch, 1, 0, Some("lost"));
+        for name in ["text", "next"] {
+            let table = patch.table_mut(name).unwrap();
+            let (row, index) = (table.rows.len() - 1, table.column("idx").unwrap());
+            table.set(row, index, text("?"));
+        }
+        // As the game does, which looks for the scene and not for its lines.
+        let game = GameText::new(&dbs).unwrap();
+        let mut keys = game.entries().flat_map(|entry| &entry.keys);
+        assert!(!keys.any(|key| key.id == 1 && key.kind.is_in_scene()));
     }
 
     #[test]
