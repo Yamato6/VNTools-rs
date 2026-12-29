@@ -6,7 +6,7 @@ use std::path::Path;
 use ares_cs2::Cst;
 use ares_cs2::text::{self, Progress, Translation};
 
-use super::files::{New, write_edited};
+use super::files::{New, check_patch, write_edited};
 use super::{KeyOption, Pack, TextOutput, TextSource, matches, open};
 use crate::adv2::percent;
 use crate::{read_charmap, read_file, read_text, text_file, write_atomic};
@@ -157,8 +157,19 @@ pub fn text_check(source: &TextSource, dir: &Path) -> Result<(), String> {
     }
 }
 
-pub fn text_apply(source: &TextSource, dir: &Path, output: &Path) -> Result<(), String> {
+pub fn text_apply(
+    source: &TextSource,
+    dir: &Path,
+    output: &Path,
+    patch: bool,
+) -> Result<(), String> {
+    if patch {
+        check_patch(&source.source, output)?;
+    }
     let Source { pack, scripts } = read_scripts(&source.source, None, &source.key)?;
+    if patch && pack.is_none() {
+        return Err("--patch needs a pack as the source".to_owned());
+    }
     let (changed, issues) = translate(&scripts, source, dir)?;
     if issues > 0 {
         println!("{issues} problems (see above)");
@@ -168,7 +179,7 @@ pub fn text_apply(source: &TextSource, dir: &Path, output: &Path) -> Result<(), 
         return Ok(());
     }
     if let Some(pack) = pack {
-        return write_edited(pack, &changed, &[], output);
+        return write_edited(pack, &changed, &[], patch, output);
     }
     for new in changed.values() {
         if let New::Data(data) = new {
@@ -240,9 +251,21 @@ mod tests {
         assert!(text_export(&source("scene.int"), None, &output).is_err());
         text_check(&source("scene.int"), &po).unwrap();
 
-        // Over the original.
-        text_apply(&source("scene.int"), &po, &file("scene.int")).unwrap();
         let key = KeyOption { passphrase: None };
+        let apply = |from: &str, to: &str, patch| text_apply(&source(from), &po, &file(to), patch);
+        apply("scene.int", "update50.int", true).unwrap();
+        let mut patch = open(&file("update50.int"), &key).unwrap();
+        let only = patch.entries().to_vec();
+        assert_eq!(only.len(), 1);
+        assert_eq!(only[0].name, "a.cst");
+        let translated = Cst::parse(&patch.read(&only[0]).unwrap()).unwrap();
+        assert_eq!(translated, script(["one", "dos"]));
+        drop(patch);
+        assert!(apply("scene.int", "scene.int", true).is_err());
+        assert!(apply("a.cst", "update51.int", true).is_err());
+
+        // Over the original.
+        apply("scene.int", "scene.int", false).unwrap();
         let mut pack = open(&file("scene.int"), &key).unwrap();
         let entries = pack.entries().to_vec();
         let edited = Cst::parse(&pack.read(&entries[0]).unwrap()).unwrap();
@@ -251,7 +274,7 @@ mod tests {
             assert_eq!(pack.read(&entries[i]).unwrap(), members[i].1);
         }
 
-        text_apply(&source("a.cst"), &po, &file("new.cst")).unwrap();
+        apply("a.cst", "new.cst", false).unwrap();
         let new = fs::read(file("new.cst")).unwrap();
         assert_eq!(Cst::parse(&new).unwrap(), edited);
 

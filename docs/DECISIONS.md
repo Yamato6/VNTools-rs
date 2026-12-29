@@ -190,3 +190,9 @@ name once per script, at its first line, and the translation goes to all its
 lines; that leaves 67 543 messages instead of 106 534. The Python tool's text
 files have every line: importing them takes the first translation of a name
 and warns of others. A script can no longer give one name two translations.
+
+**D33. CatSystem2 patch packs are not encrypted.** The program opens
+`update??.int` either way. The one patch pack at hand, made for this game, is
+plain, so that form is known to work, and any tool can read it without the
+game's passphrase. Copies of whole packs are still encrypted like the
+original.

@@ -143,6 +143,7 @@ when a step is done.
 - [x] How the program reads titles and choices: split at spaces unless written as `(:The text)`; `text check` and `apply` warn of those the game would cut, and of texts longer than its buffers
 - [x] Movies (the 6 `.mpg` of `movie.int`): plain MPEG-1, read by `mpeg1`; every frame and sample matches FFmpeg (IDCT rounding aside). The 7 `.wmv` are plain Windows Media, left as they are
 - [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same; `text --reverse` is `text export --charmap`)
+- [x] Patch packs: `repack --patch` and `text apply --patch` write only what changed; the program loads every `update??.int` before its own packs, the highest number first
 - [ ] Fuzz targets, crate README and FORMATS.md
 - [ ] See a translated scene in the running game
 

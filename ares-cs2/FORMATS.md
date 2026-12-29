@@ -26,7 +26,7 @@ All values are little-endian; names are Shift-JIS.
 | `export.int` | 81 `.zt` |
 | `kcs.int`, `mot.int`, `ptcl.int` | 18, 55 and 13 `.kcs` |
 | `fes.int`, `kx2.int` | 40 `.fes`, 3 `.kx2` |
-| `update??.int` | none shipped; patches use the name (the uninstaller deletes them) |
+| `update??.int` | none shipped; [patch packs](#patch-packs) (the uninstaller deletes them) |
 
 All 28 shipped packs are encrypted. The English patch adds `update90.int`,
 which is not, with changed members of `scene`, `image01` to `image04`, `fes`
@@ -88,6 +88,23 @@ This game's passphrase is `FW-XGHSGKCJ`, key 0xFFE695D1. It is in:
   The key is the resource `KEY_CODE/KEY` with every byte XOR 0xCD, or
   `windmill` without it;
 - `config\startup.xml`, element `<v_code>`.
+
+### Patch packs
+
+At startup, `App_Run` (0x43c2b0) opens the packs that the settings name and
+then every `update??.INT` of the game folder (`Files_OpenUpdate`, 0x4dbbc0).
+The two characters are a number: 90 for `update90.int`, and 0 if the first
+one is not a digit. The list is kept sorted, the highest number first.
+
+`Files_Open` (0x4dc450) looks in the patch packs (`Files_FindUpdate`,
+0x4dcd60) before any other pack or folder, and takes the first one with a
+member of that name. So:
+
+- a patch pack may have members of any pack, and only the changed ones;
+- it replaces the name in every pack: the two voices whose name is in two
+  packs with different contents cannot be told apart in it;
+- it may be encrypted or not: `Int_Open` (0x4de8e0) looks at the first
+  record, as with any pack.
 
 ## HG-3 pictures (`.hg3`) 🔶
 

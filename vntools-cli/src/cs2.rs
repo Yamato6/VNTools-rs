@@ -73,9 +73,14 @@ pub enum Command {
         original: PathBuf,
         /// The folder `extract` wrote, or the one of the pack inside it.
         folder: PathBuf,
-        /// The .int pack to write. It may be the original.
+        /// The .int pack to write. It may be the original, without --patch.
         #[arg(short, long)]
         output: PathBuf,
+        /// Write only the changed and added members, not encrypted, for a patch
+        /// pack. The game loads every update??.int (update00 to update99)
+        /// beside it before its own packs; the highest number wins.
+        #[arg(long)]
+        patch: bool,
         /// Add the files of the folder that are not in the pack.
         #[arg(long)]
         add_new: bool,
@@ -180,9 +185,14 @@ pub enum TextCommand {
         source: TextSource,
         /// Folder with the translated PO files.
         translation: PathBuf,
-        /// The file to write. It may be the original.
+        /// The file to write. It may be the original, without --patch.
         #[arg(short, long)]
         output: PathBuf,
+        /// Write only the changed members, not encrypted, for a patch
+        /// pack. The game loads every update??.int (update00 to update99)
+        /// beside it before its own packs; the highest number wins.
+        #[arg(long)]
+        patch: bool,
     },
 }
 
@@ -221,9 +231,10 @@ pub fn run(command: Command) -> Result<(), String> {
             original,
             folder,
             output,
+            patch,
             add_new,
             key,
-        } => files::repack(&original, &folder, &output, add_new, &key),
+        } => files::repack(&original, &folder, &output, patch, add_new, &key),
         Command::Pack {
             folder,
             output,
@@ -251,7 +262,8 @@ pub fn run(command: Command) -> Result<(), String> {
                 source,
                 translation,
                 output,
-            } => scripts::text_apply(&source, &translation, &output),
+                patch,
+            } => scripts::text_apply(&source, &translation, &output, patch),
         },
     }
 }

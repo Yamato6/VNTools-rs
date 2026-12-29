@@ -1,7 +1,7 @@
 // Names the functions of グリザイアの果実 Grisaia.exe (6 036 992 bytes, SHA-256
-// c315f0d9…edcbd03) that ares-cs2/FORMATS.md refers to: how scripts are read,
-// their commands split into arguments, and the compiled scripts run. Keeping
-// the names here means a lost Ghidra project can be named again in one run.
+// c315f0d9…edcbd03) that ares-cs2/FORMATS.md refers to: how packs
+// are found, scripts read, their commands split into arguments, and the
+// compiled scripts run. Keeping the names here means a lost Ghidra project can be named again in one run.
 //
 // A function that does not exist yet is created. One that already has a
 // non-default name keeps it, unless "overwrite" is answered yes.
@@ -20,6 +20,13 @@ import ghidra.program.model.symbol.SourceType;
 public class Cs2NameFunctions extends GhidraScript {
 
     private static final Object[][] FUNCTIONS = {
+        {0x43c2b0L, "App_Run"},
+        {0x4db640L, "Files_OpenPack"},
+        {0x4dbbc0L, "Files_OpenUpdate"},
+        {0x4dc450L, "Files_Open"},
+        {0x4dcd60L, "Files_FindUpdate"},
+        {0x4de680L, "Int_Contains"},
+        {0x4de8e0L, "Int_Open"},
         {0x544e90L, "Kcs_ReplaceAll"},
         {0x5450d0L, "Kcs_SplitArguments"},
         {0x545120L, "Kcs_SplitPlain"},

@@ -531,11 +531,15 @@ pub fn repack(
     original: &Path,
     folder: &Path,
     output: &Path,
+    patch: bool,
     add_new: bool,
     key: &KeyOption,
 ) -> Result<(), String> {
     let folder = find_files_folder(folder, original)?;
     check_output(output, &folder)?;
+    if patch {
+        check_patch(original, output)?;
+    }
     let records = read_records(&folder)?;
     let mut pack = open(original, key)?;
     let entries = pack.entries().to_vec();
@@ -582,21 +586,52 @@ pub fn repack(
         return Ok(());
     }
 
-    write_edited(pack, &replaced, &added, output)
+    write_edited(pack, &replaced, &added, patch, output)
+}
+
+/// A patch pack only holds what changed, so it must not be the original; and
+/// the game only looks for `update??.int`.
+pub fn check_patch(original: &Path, output: &Path) -> Result<(), String> {
+    let same_file = matches!(
+        (original.canonicalize(), output.canonicalize()),
+        (Ok(a), Ok(b)) if a == b
+    );
+    if same_file {
+        return Err("a patch pack cannot replace the original".to_owned());
+    }
+    if !is_patch_name(output) {
+        eprintln!(
+            "warning: {}: the game only loads patch packs named update00.int to update99.int",
+            output.display()
+        );
+    }
+    Ok(())
+}
+
+fn is_patch_name(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.to_lowercase();
+    name.strip_prefix("update")
+        .and_then(|rest| rest.strip_suffix(".int"))
+        .is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Writes a copy of the pack with some members replaced, by their place, and
-/// new ones at the end. The output may be the original.
+/// new ones at the end; or, as a `patch`, only those, not encrypted. The
+/// output of a copy may be the original.
 pub fn write_edited(
     mut pack: Pack,
     replaced: &HashMap<usize, New>,
     added: &[(String, New)],
+    patch: bool,
     output: &Path,
 ) -> Result<(), String> {
-    let entries = pack.entries().to_vec();
+    let entries: Vec<(usize, Entry)> = (pack.entries().iter().cloned().enumerate())
+        .filter(|(i, _)| !patch || replaced.contains_key(i))
+        .collect();
     let mut members = Vec::with_capacity(entries.len() + added.len());
-    for (i, entry) in entries.iter().enumerate() {
-        let size = match replaced.get(&i) {
+    for (i, entry) in &entries {
+        let size = match replaced.get(i) {
             Some(new) => new.size()?,
             None => entry.size,
         };
@@ -605,12 +640,12 @@ pub fn write_edited(
     for (name, new) in added {
         members.push((encode_name(name).map_err(|e| e.to_string())?, new.size()?));
     }
-    let encryption = pack.encryption().cloned();
+    let encryption = pack.encryption().filter(|_| !patch).cloned();
     let temporary = write_temporary(output, |out| {
         let mut writer =
             IntWriter::new(out, &members, encryption.as_ref()).map_err(|e| e.to_string())?;
-        for (i, entry) in entries.iter().enumerate() {
-            let written = if let Some(new) = replaced.get(&i) {
+        for (i, entry) in &entries {
+            let written = if let Some(new) = replaced.get(i) {
                 println!("  replaced: {}", entry.name);
                 writer.write(new.open()?)
             } else {
@@ -734,7 +769,7 @@ mod tests {
         );
         assert!(refuse_converted(&files).is_err());
 
-        let run = |add_new| repack(&original, &folder, &output, add_new, &NO_KEY);
+        let run = |add_new| repack(&original, &folder, &output, false, add_new, &NO_KEY);
         run(false).unwrap();
         assert!(!output.exists(), "nothing was edited");
 
@@ -759,6 +794,13 @@ mod tests {
         expected.push(("b.txt".to_owned(), b"new".to_vec()));
         assert_eq!(read_pack(&output), expected);
 
+        // A patch pack has only the two edited members and the new one.
+        let update = folder.join("update10.int");
+        repack(&original, &folder, &update, true, true, &NO_KEY).unwrap();
+        let changed = [1, 5, 6].map(|i| expected[i].clone());
+        assert_eq!(read_pack(&update), changed);
+        assert!(repack(&original, &folder, &original, true, true, &NO_KEY).is_err());
+
         fs::remove_file(&output).unwrap();
         let wide = encode_png(3, 1, 4, &[9; 12], 6);
         fs::write(files.join("one.png"), wide).unwrap();
@@ -782,6 +824,15 @@ mod tests {
         assert_eq!(fs::read(raw.join("dir/two.hg3")).unwrap(), two);
         refuse_converted(&raw).unwrap();
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn patch_packs_have_two_digits() {
+        let is_patch = |name| is_patch_name(Path::new(name));
+        assert!(is_patch("game/update90.int") && is_patch("UPDATE05.INT"));
+        for name in ["update5.int", "updateab.int", "update100.int", "scene.int"] {
+            assert!(!is_patch(name), "{name}");
+        }
     }
 
     #[test]
