@@ -1,5 +1,5 @@
 // Names the functions of グリザイアの果実 Grisaia.exe (6 036 992 bytes, SHA-256
-// c315f0d9…edcbd03) that ares-cs2/FORMATS.md refers to: how packs
+// c315f0d9…edcbd03) that engines/ares-cs2/FORMATS.md refers to: how packs
 // are found, scripts read, their commands split into arguments, and the
 // compiled scripts run. Keeping the names here means a lost Ghidra project can be named again in one run.
 //

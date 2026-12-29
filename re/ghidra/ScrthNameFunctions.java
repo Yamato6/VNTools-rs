@@ -1,5 +1,5 @@
 // Names the functions of Imouto de Ikou's module\scrth.dll (Overflow
-// MainSystem, 2002) that overflow-mainsystem/FORMATS.md refers to. The script
+// MainSystem, 2002) that engines/overflow-mainsystem/FORMATS.md refers to. The script
 // commands are read from the dll's own table at 0x10041ca0, (name pointer,
 // handler pointer) pairs ended by a null name, and each handler is named
 // func_<command> after the dll's error strings ("ERROR(func_Setmes)").

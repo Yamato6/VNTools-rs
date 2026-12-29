@@ -1,5 +1,5 @@
 // Names the functions of サマー・ラディッシュ・バケーション！！ Ver1.1's modules
-// that overflow-mainsystem/FORMATS.md refers to in "XML scripts". The game
+// that engines/overflow-mainsystem/FORMATS.md refers to in "XML scripts". The game
 // splits its engine into many modules; this script holds one table per
 // module and picks it by the SHA-256 of the open program, so a module of
 // another build (D16) is refused instead of named at the wrong addresses.

@@ -351,3 +351,10 @@ which is not heard, and without the encoder's delay. TOPCAT's Ogg files have
 one page with a wrong checksum, which is computed again before decoding.
 MIDI music is told, not played: it would need a synthesizer and its
 instruments.
+
+**D54. The crates are in `engines/`, `codecs/` and `tools/`.** Twenty folders
+in the root hid the few that matter first. A crate goes in `engines/` when it
+reads the formats of one engine, in `codecs/` when several engines or other
+programs share the format, and in `tools/` when people run it or it is about
+translations. The names of the crates do not change, so a git dependency, which
+finds them by name, does not either.

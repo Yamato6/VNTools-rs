@@ -1,5 +1,5 @@
 // Names the functions of マジこい！ まじこい.exe (1 566 208 bytes, SHA-256
-// 92bb353f…5d9d7f) that giga-nexas/FORMATS.md refers to: how the packs are
+// 92bb353f…5d9d7f) that engines/giga-nexas/FORMATS.md refers to: how the packs are
 // opened and their members found, and how messages are laid out. Keeping the
 // names here means a lost Ghidra project can be named again in one run.
 //

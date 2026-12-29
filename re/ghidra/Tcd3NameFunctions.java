@@ -1,6 +1,6 @@
 // Names the functions of 果てしなく青い、この空の下で… [完全版] AO_VO.exe
 // (fix 1.00 of 2009-11-02, SHA-256 464d456b…f3e64837) that
-// topcat-tcd3/FORMATS.md refers to: the TCD3 packs, SPD and script
+// engines/topcat-tcd3/FORMATS.md refers to: the TCD3 packs, SPD and script
 // loaders, the script interpreter (Vm_*) and its command handlers (Cmd_*),
 // the message window (Msg_*) and sound. Keeping the names here means a
 // lost Ghidra project can be named again in one run.

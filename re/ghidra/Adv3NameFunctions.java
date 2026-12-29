@@ -1,5 +1,5 @@
 // Names the functions of Snow Radish Vacation's OF_ADV3.EXE (OverflowADV3,
-// 2001) that overflow-adv3/FORMATS.md refers to: the sys handler table
+// 2001) that engines/overflow-adv3/FORMATS.md refers to: the sys handler table
 // (sys_*), the script VM (vm_*), the choice, text and stage code, the
 // scene snapshot, the audio channels and the window code. Keeping the names
 // here means a lost Ghidra project can be named again in one run.

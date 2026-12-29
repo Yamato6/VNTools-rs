@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["ares-cs2", "buriko-bgi", "criware", "favorite-fvp", "flyingshine-fs", "giga-nexas", "indeo", "kirikiri", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "visualarts-siglus", "vntools-cli", "vntools-gui", "vntools-po", "willplus-advhd", "yeti-regista"]
+members = ["codecs/*", "engines/*", "tools/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,25 +11,25 @@ license = "MIT"
 repository = "https://github.com/Yamato6/VNTools-rs"
 
 [workspace.dependencies]
-ares-cs2 = { path = "ares-cs2" }
-buriko-bgi = { path = "buriko-bgi" }
-criware = { path = "criware" }
-favorite-fvp = { path = "favorite-fvp" }
-flyingshine-fs = { path = "flyingshine-fs" }
-giga-nexas = { path = "giga-nexas" }
-indeo = { path = "indeo" }
-kirikiri = { path = "kirikiri" }
-mpeg1 = { path = "mpeg1" }
-overflow-adv2 = { path = "overflow-adv2" }
-overflow-adv3 = { path = "overflow-adv3" }
-overflow-lpp = { path = "overflow-lpp" }
-overflow-mainsystem = { path = "overflow-mainsystem" }
-topcat-tcd3 = { path = "topcat-tcd3" }
-visualarts-siglus = { path = "visualarts-siglus" }
-vntools-cli = { path = "vntools-cli" }
-vntools-po = { path = "vntools-po" }
-willplus-advhd = { path = "willplus-advhd" }
-yeti-regista = { path = "yeti-regista" }
+ares-cs2 = { path = "engines/ares-cs2" }
+buriko-bgi = { path = "engines/buriko-bgi" }
+criware = { path = "codecs/criware" }
+favorite-fvp = { path = "engines/favorite-fvp" }
+flyingshine-fs = { path = "engines/flyingshine-fs" }
+giga-nexas = { path = "engines/giga-nexas" }
+indeo = { path = "codecs/indeo" }
+kirikiri = { path = "engines/kirikiri" }
+mpeg1 = { path = "codecs/mpeg1" }
+overflow-adv2 = { path = "engines/overflow-adv2" }
+overflow-adv3 = { path = "engines/overflow-adv3" }
+overflow-lpp = { path = "engines/overflow-lpp" }
+overflow-mainsystem = { path = "engines/overflow-mainsystem" }
+topcat-tcd3 = { path = "engines/topcat-tcd3" }
+visualarts-siglus = { path = "engines/visualarts-siglus" }
+vntools-cli = { path = "tools/vntools-cli" }
+vntools-po = { path = "tools/vntools-po" }
+willplus-advhd = { path = "engines/willplus-advhd" }
+yeti-regista = { path = "engines/yeti-regista" }
 blowfish = "0.10"
 clap = { version = "4.5", features = ["derive"] }
 encoding_rs = "0.8"

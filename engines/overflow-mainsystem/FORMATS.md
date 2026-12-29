@@ -1,0 +1,1882 @@
+# Overflow MainSystem formats
+
+Notes on the data of 妹でいこう！ (Imouto de Ikou!, Overflow / PlentyOfPretty,
+2002). Each field gives its source: a function address in one of the
+engine's modules, or "inferred" when it comes only from the data.
+
+The last section, "Summer Radish Vacation!!", covers the later XML-script
+generation of the engine. Its modules differ from 妹でいこう！'s, so the
+addresses in the other sections do not apply to it.
+
+## Install layout
+
+```text
+MainSystem.exe   loader: reads PROPERTY.CNF, loads module\*.mod and *.dll
+PROPERTY.CNF     Shift-JIS key = value file (title, window size, pack folders,
+                 extra modules: Detail.dll, runscrmod.dll, scrth.dll)
+GAME.INI         [INTEGER] user settings (text speed, font colours, volumes)
+Splash.dll       splash screen; also holds the pack key (see below)
+OPEN.avi         opening movie
+SAVE\SYSTEM.BIN  system save
+module\          one DLL per subsystem (FileSystem.mod, ScriptSystem.mod,
+                 GObj_BGData.mod, GObj_CGData.mod, GObj_CHRData.mod, ...)
+pack\*.CMP       data packs
+```
+
+Modules export `InitModule`, `ExitModule`, `GetModuleVersion` and one
+obfuscated name with every character shifted up by one
+(`_HfuNpevmfMjtu_m1` is `GetModuleList_l0`).
+
+## `.CMP` packs (`FileSystem.mod`)
+
+| Pack          | Members | Contents                                         |
+|---------------|--------:|--------------------------------------------------|
+| `BGDATA.CMP`  |     178 | 149 `.BGD` backgrounds, 29 `.ALP` wipe masks     |
+| `BGMDATA.cmp` |      29 | `.ogg` music                                     |
+| `CHRDATA.cmp` |     326 | `.CHR` sprites                                   |
+| `EVDATA.cmp`  |     291 | `.CGD` event pictures                            |
+| `SCRIPT.cmp`  |     166 | `.scr` compiled scripts                          |
+| `SEDATA.cmp`  |     458 | `.ogg` sound effects                             |
+| `SYSDAT.cmp`  |     193 | `.TEXB`, `.MANP`, `.CHR`, `.CGD`, `.CMAP`, `.ogg`|
+| `VDATA.cmp`   |  22 711 | `.ogg` voices, plus a stray `makeogg.rb`         |
+
+Every pack begins with the same UPX-packed Delphi DLL (`0x6400` bytes). The
+engine never runs it: `FUN_100013d0` reads the pack from its end.
+
+```text
+0x6400   members, back to back, at absolute offsets
+index    u32  unpacked size
+         ...  LZ stream, each byte XORed with KEY[i % 16]
+footer   u8[4] "PACK" XORed with KEY[0..4]         (FUN_100013d0)
+         u32   offset of the index                  (FUN_100013d0)
+```
+
+`KEY` = `0f 25 3e 5c 2a 4b 77 90 05 8a 8e 46 eb 3d 11 43`, the first 16
+bytes of a `"Binary"` resource of `Splash.dll` (file offset `0x17fa8`; its id
+is word 6 of the table `GetResouceNo` returns). `MainSystem.exe` copies it
+in `FUN_004010c0` to `DAT_0040ecec` and hands it to `FileSystem.mod` as
+module message `0x19` (`FUN_004032e0`), before loading the other modules.
+`FileSystem.mod` stores it in `DAT_10011cc0` (`FUN_100013a0`).
+
+Unpacked index entries (walked by `FUN_10001a50`/`FUN_10001a90`, read by
+`FUN_100016c0`):
+
+| Offset | Type    | Meaning                                                   |
+|--------|---------|-----------------------------------------------------------|
+| +0     | u32     | member offset from the start of the pack                  |
+| +4     | u8      | name length in UTF-16 units; 0 ends the list              |
+| +5     | u8      | flags; bit 0 = compressed (`FUN_10004c00`)                |
+| +6     | u32     | copied to the open file at `+0x218`, never read; 0 here   |
+| +10    | u16[n]  | name, UTF-16LE, no terminator                             |
+
+A member's stored size is the next entry's offset minus its own
+(`FUN_10001ab0`); the closing entry holds the index offset. A compressed
+member is `u32 unpacked size` + LZ stream, without XOR (`FUN_10004b20`,
+`FUN_10004ba0`, `FUN_10001080`).
+
+Names are compared after folding `a..=z` to uppercase (`FUN_10001ac0`; the
+pack object is built with folding on by `FUN_10001340(this, 1)`, which also
+folds the stored names, `FUN_10001a60`).
+
+`FUN_100043e0` opens a pack by name. It first looks for patch packs
+`<name>099.CMP` down to `<name>000.CMP` (or `.COM`), then `<name>.CMP` (or
+`.COM`), first in `WorkDirectory` + `PackFolder`, then in `CurrentDirectory` +
+`CurrentPackFolder` (the disc). No patch pack ships with this install.
+
+Checked on all 24 669 members (`tests/game_data.rs`): members are contiguous
+from `0x6400` to the index, flags are 0 or 1, the `+6` word is always 0, and
+every LZ stream ends exactly at its member's end.
+
+### LZ (`FUN_10001000`)
+
+```text
+0x00..=0x7F  n       literal run of n + 1 bytes
+0x80..=0xFF  b0 b1   w = b0 << 8 | b1
+                     length   = ((w >> 10) & 0x1E) + 2   (even, 2..=32)
+                     distance = (w & 0x7FF) + 1           (1..=2048)
+```
+
+The decoder stops at the requested size and cuts the last token short.
+
+`lz::compress` writes streams this decoder reads back, but not the same bytes
+as the shipped ones: on Summer Radish Vacation!! 58 of 418 compressed members
+and three of five indexes come out identical, the rest a few bytes longer.
+
+## Pictures
+
+Rows are bottom-up (DIB order) and pixels BGR in every format. Field-level
+layouts are in the rustdoc of `src/graphic.rs`; this is the summary.
+
+| Ext    | Module             | Decoder        | Header (u32 words)                              |
+|--------|--------------------|----------------|-------------------------------------------------|
+| `BGD`  | `GObj_BGData.mod`  | `FUN_10001000` | data size, width, height, 0                     |
+| `CGD`  | `GObj_CGData.mod`  | `FUN_10001060` | size, width, height, animation block offset     |
+| `CHR`  | `GObj_CHRData.mod` | `FUN_10001300` | size, rows end, width, height, x, y, 0, 0       |
+| `TEXB` | `Texture.mod`      | `FUN_10001140` | width, height                                   |
+| `ALP`  | `Wipe_AlphaFade.mod` | `FUN_10001070` | width, height                                 |
+| `MANP` | `GObj_Manpu.mod`   | `FUN_10001680` | chunks "PICT", "SEQS", "ENDE" (tag, u32 size)    |
+
+- `BGD`: 3 bytes per pixel pair; each channel is an adaptive 4-bit delta
+  coder with three states (`DAT_1000a040` deltas, `DAT_1000a100` next state),
+  running across the whole picture from value 0, state 1.
+- `CGD`: byte codes with the previous pixel as predictor: `00..7F` a
+  big-endian word of three signed 5-bit deltas, `80..BF` repeat, `C0..FE`
+  literal BGR pixels, `FF` end. The stream is padded to 4 bytes; the
+  animation block (if any) follows. When the block offset is 0 (34 of 379
+  pictures), word 0 counts the size without the 16-byte header.
+- `CHR`: per row, `00..7E` one translucent pixel of straight colour
+  (loading multiplies it by `(c + 1) / 128`, `FUN_10001050`; drawing blends
+  `dst * (254 - 2c) / 256 + colour`; checked against a screenshot of Summer
+  Radish Vacation!!), `7F..9E` an opaque run,
+  `9F..FE` a transparent skip, `FF` end of row (the rest of the row is
+  transparent). Rows end at word 1 rounded up to 4; the animation block
+  starts there (first word 0 when empty).
+- `TEXB`: straight BGRA; `Texture.mod` premultiplies it into 7-bit alpha.
+- `ALP`: one byte per pixel, bottom-up rows like the rest. `FUN_10001070`
+  scales each byte to 0..128 (`v * 128 / 255`); `FUN_10001110` requires
+  the screen to be 4 times the mask in both sides, and `FUN_100011e0` uses
+  one byte for a 4x4 block, starting at the screen's bottom row (all 29
+  masks are 200x150). During the wipe the old and new pictures are mixed
+  with weights from `Wipe_ALPHA64.dll`'s tables at `(m + t) << s`: `t`
+  rises from -128, `s` (0..2) sharpens the edge. The two clock masks
+  (`0023`, `0028`) start at 12 o'clock only when read bottom-up.
+- `MANP`: a list of chunks, each a 4-byte tag and a u32 data size, ended
+  by `ENDE` (size 0). `PICT` holds an `(i32 id, u32 offset)` table ended by
+  id -1, offsets from the chunk data, and one complete `CHR` per frame.
+  `SEQS` holds the animations (below).
+
+Checked on every picture of the game (`tests/game_data.rs`): 149 BGD, 379
+CGD, 338 CHR, 55 MANP (all frames and sequences), 32 TEXB, 29 ALP.
+
+### Mouth animation (`GObj_SubAnime.mod`)
+
+The block after a `CGD`'s or `CHR`'s pixels is a list of parts ended by a
+0 word:
+
+```text
++0x00  u32  size of the part, this word included
++0x04  i16  character (chr_set's first argument: 1 麻由夏, 4 秋帆, 7 母 ...)
++0x06  i16  variant (always 0; scrth.dll asks for 0)
++0x08  i16  frame count (always 3)
++0x0A  i16  unused (0)
++0x0C  i16  x, i16 y, u16 width, u16 height
++0x14  frames of bottom-up BGRA rows, alpha 0 (clear) to 128 (opaque)
+```
+
+`x` and `y` are in the same coordinates as a `CHR`'s position (for a `CGD`,
+its top left). `FUN_10002400` loads a part and premultiplies it by
+`alpha / 128` (`FUN_10002290`, with an optional per-channel tint);
+`FUN_10002530` copies pixels with alpha 128 and up, skips 0, and blends the
+rest as `dst * (256 - 2a) / 256 + colour`, like `CHR`.
+
+The parts are mouths. When a voice starts, `scrth.dll` attaches it to the
+speaking character ("AttachVoiceAnimetion", `FUN_1001fda0`); each tick
+(`FUN_1001b070`, called from `FUN_10009a70` once more than 0x7d ms have
+passed since the last) it reads the voice's level and shows frame 0 when the level
+is within ±0x40, otherwise the next step of the pattern at `DAT_10044a38`
+(`2 1 2 0 1 2 1 0 2 1 2 0 1 0 1 0`, 16 steps), through the interface
+`FUN_10001080` (character, variant, frame). In event pictures (239 parts in
+222 pictures, up to 3 per picture) frame 0 is the picture's own pixels, the
+closed mouth. Sprites (322 parts) leave the part's place clear, so the mouth
+is always drawn; two of them (`STharuru04ac`, `STharuru04bc`) animate a
+whole half body larger than the sprite.
+
+### `MANP` animations (`SEQS`, `FUN_10001680`)
+
+`(i32 id, u32 offset)` pairs ended by id -1, offsets in bytes from the chunk
+data, then instruction words `op << 24 | argument`:
+
+| Op | Meaning                                                              |
+|----|----------------------------------------------------------------------|
+| 00 | end of the sequence: return to the caller of `90`, or stop            |
+| 10 | show frame `n` (a `PICT` id) at the next wait                         |
+| 11 | show nothing                                                          |
+| 20 | wait `n` ms                                                           |
+| 21 | wait `n` ms at a resting point: marks the object idle (`+0x49`), and does not go on while it is held (`+0x4a`) |
+| 80 | loop `n` times (0 forever) up to `81`                                 |
+| 82 | loop until `n` ms have passed, up to `83`                             |
+| 90 | run one of the next `n` words (sequence ids), picked with `rand`, then go on after them |
+
+Waits count from the previous wait's end, so animations do not drift. The
+game's 55 files use 00, 10, 11, 20, 21, 80 and 81, with waits of 41, 83, 125,
+166, 250 and 333 ms; most loop three frames forever or play them once and
+hide. `vntools ms extract --convert` writes them as `<name>.txt`.
+
+### `.CMAP` click maps (`ClickableMap.mod`)
+
+`u32 width`, `u32 height`, then one region id per pixel, 0 for none. Unlike
+the pictures the rows are **top-down**: `FUN_100010e0` widens the ids to
+u16, `FUN_10001130` places the map, and `FUN_10001040` answers a mouse
+position with the id at `width * (y - top) + (x - left)`. `FUN_10001150`
+can also fill a rectangle with an id, for maps built in code.
+
+The one file, `SYSDAT/KaisouMap.CMAP` (800x114), is loaded by `scrth.dll`
+for the recollection screen and placed at (0, 116) over `kaisou.BGD`; its
+regions 1-5 (upper row) and 6-11 (lower row) are the 11 character buttons
+and match the drawn buttons only when read top-down.
+
+## Scripts (`.scr`)
+
+Run by `runscrmod.dll` (`FUN_10004df0`); the commands live in `scrth.dll`
+(`CScrTh`). `ScriptSystem.mod` has a different, unused u16-opcode VM.
+
+```text
+sources    UTF-16LE NUL-terminated strings, ended by an empty string
+variables  same; variable 0x400 + i is name i (below 0x400: system[n])
+strings    same; constants pushed by id
+code       (u32 op, u32 a, u32 b) instructions, right after the strings
+tail       u16 0
+```
+
+| Op | Meaning                                                             |
+|----|---------------------------------------------------------------------|
+| 0  | push variable `a` (`b`: 1 direct, 2 `a + pop()`, else array)        |
+| 1  | push a reference to variable `a` (same modes)                       |
+| 2  | push: `a = 1` integer `b`, `a = 2` string `b`                       |
+| 3  | drop                                                                |
+| 4  | store: pop value, pop reference, push value                         |
+| 5–10 | add, sub, mul, div, mod, neg                                      |
+| 11 | compare, `a`: 0x21 `==`, 0x22 `!=`, 0x23 `<`, 0x24 `<=`, 0x25 `>`, 0x26 `>=` |
+| 12 | end                                                                 |
+| 13 | jump to instruction `a`                                             |
+| 14/15 | pop, jump to `a` if zero / not zero (push 0 / 1 first if `b`)    |
+| 16 | call a command with `a` arguments; the first pushed is its name     |
+| 17 | call through `FUN_100020e0` (unused)                                |
+| 19 | source line `a` (debug output; unused)                              |
+| 20 | sets `+0x40b0`, runs `FUN_100047f0` (unused)                        |
+| 21 | message `a` starts (`FUN_10001f50`)                                 |
+
+All 166 scripts parse and rebuild byte for byte; they hold 366 114 calls
+to 28 commands (`Script::call_heads` finds each call's name by tracking the
+stack): `chr_set`, `Setmes`, `Putmes` (about 113 880 each), `Fade`, `Ldbg`,
+`Cch`, `Ldchr`, `Playbgm`, `Playse`, `Ccc`, `Rch`, `Lch`, `RLdchr`,
+`LLdchr`, `Manpu`, `Ldev`, `BgdXY`, `Change`, `Setsel`, `Wait`, `Getflag`,
+`Setflag`, `Setsysbit`, `Setrcflag`, `Ending`, `Getsysbit`, `EVScr`,
+`Movie`. One call in `729ka.scr` (instruction 5705) has no name: the
+compiler turned an undefined identifier into an array reference that pops
+the pushed "Ldchr".
+
+### Text
+
+Text is passed to commands as string constants, and the compiler gives
+every pushed string its own table entry (checked on all scripts), so
+`text.rs` keys a translation by script and string index and applies it by
+replacing that entry.
+
+| Command   | Arguments after the name           | Text                 |
+|-----------|------------------------------------|----------------------|
+| `chr_set` | face, [name, [mode]]               | name (`【久志】`)    |
+| `Setmes`  | text, [voice, [voice]]             | text                 |
+| `Setsel`  | text, option, [text, option ...]   | every text           |
+
+A `Setmes` follows `message N` (op 21), which numbers the message, and the
+last `chr_set`; a `chr_set` with no name makes the message narration. A
+typical line:
+
+```text
+push "chr_set" / push 1 / push "【麻由夏】" / call 3 / pop
+message 0
+push "Setmes" / push "ＯＫ。目を覚ましたから、解凍成功" / push "711fu_0000" / call 3 / pop
+push "Putmes" / call 1 / pop
+```
+
+The scripts show 113 884 messages, 87 946 speaker names and 290 options
+(202 120 strings). `func_Setmes` hands the text to `FUN_10008b00`, which
+replaces `*1` (239 uses) with the hero's family name (`CScrTh+0x57ce`, 吉住)
+and `*2` (736) with his given name (`+0x57c0`, 久志), both saved with each
+game; then the text goes through the ANSI code page
+(Shift-JIS) and the engine wraps lines itself, so no script has a line
+break. `vtext*.scr` hold what look like writer's notes (`・91ma_endへ`) as
+messages; they are exported like the rest.
+
+### Commands
+
+`scrth.dll` keeps its commands in a table at `0x10041ca0`: (name, handler)
+pairs ended by a null name, registered by `FUN_1000e890`; there are 30, so
+`Scroll` and `Resetflag` exist but no script calls them.
+`re/ghidra/ScrthNameFunctions.java` names each handler `func_<command>`
+after the dll's own error strings (`ERROR(func_Setmes)`). For a call,
+`FUN_1000e960` copies the arguments after the name into three arrays of
+16: the type (`0x10060448`, 1 integer, 2 string), the integer
+(`0x10051a70`) and the string (`0x10058020 + 0x800 * i`, Shift-JIS). An
+argument left out has type 0, and the handlers use a default for it.
+Below, arguments count from 0 after the name. Defaults are in brackets.
+
+Commands that report a result write it to `system[n]` through
+`FUN_10005f20` (`set_system_value`), and the script reads it back with
+`push n / push system[0][+pop]`. Here is every slot the scripts use:
+
+| Slot      | Holds                                                         |
+|-----------|---------------------------------------------------------------|
+| 32        | the picked `Setsel` option, by position from 0 (not its number) |
+| 33        | the result of `Getflag` and `Getsysbit` (0 or 1)              |
+| 100..112, 200..211 | the scripts' own variables (written with `ref`)      |
+
+The screen is built twice. The current screen (`0x10052abc`) shows the
+background and the sprites. Commands that change the scene draw into the
+next screen (`0x10052ac0`), and a `Fade` brings it in. So a scene change
+reads `Ldbg` / `Ccc` / `Ldchr ...` / `Fade 4`. Sprites keep a stack of up
+to 8 (`+0x5720` count, `+0x5724` objects, `+0x8a4` x/y, `+0x8e4` character,
+`+0x4a4` file). A sprite's x of 0 is the centre, -200 the left and 200 the
+right. A missing picture falls back to `BGDATA/NOBG.BGD`,
+`EVDATA/BLACK.CGD` or `CHRDATA/STmayuka01ab.CHR`.
+
+| Command     | Arguments                     | Effect |
+|-------------|-------------------------------|--------|
+| `chr_set`   | character, [name], [mode]     | speaker of the next message (`0x10051a68`), name for the name plate. Mode 1 stops lip sync for this message |
+| `Setmes`    | text, [voice 1], [voice 2]    | prepares the message, plays nothing yet. Names are put in place (`*1`, `*2`), and the voice is loaded from `VDATA/<voice>.ogg` |
+| `Putmes`    | —                             | shows the prepared message and plays its voice. Waits for a click |
+| `Setsel`    | text, option, [text, option] … | choice of up to 16 lines; see below |
+| `Ldbg`      | name, [tint], [x], [y], [layer] | background `BGDATA/<name>.BGD`; see below |
+| `Ldchr`     | name, [character], [x], [y], [keep] | sprite `CHRDATA/<name>.CHR` at (x, y). Unless keep is 1, it replaces the sprite at x 0 |
+| `LLdchr`    | name, [character]             | sprite at x -200. A lone centre sprite moves to 200, and one already at -200 is replaced |
+| `RLdchr`    | name, [character]             | the same on the right: x 200, a centre sprite moves to -200 |
+| `Cch` / `Lch` / `Rch` | name, [character]   | replaces the sprite at x 0 / -200 / 200; the others stay |
+| `Ccc`       | [ignored]                     | empties the sprite stack; the current screen keeps them until the next `Fade` |
+| `Ldev`      | name, [picture], [x], [y], [layer] | event picture `EVDATA/<name>.CGD` (or its `_h` variant, which 39 pictures have, when the setting `+0x12dc→+4` is 1). It clears the sprites, sets flag 0x400 + picture, and starts the picture's mouth parts |
+| `Fade`      | type, [ms]                    | transition to the next screen; see below |
+| `Playbgm`   | mode, [loop], [intro], [ms out], [ms in] | music; see below |
+| `Playse`    | channel, mode, [file or ms]   | sound effects on channels 0..3 (`+0x1d34`). Mode 0 stops. Mode 1 plays `SEDATA/<file>.ogg` once, mode 2 loops it (bit in `+0x12ec`). Mode 3 fades out over ms [2000]. The scripts use modes 0 and 1 on channel 0 |
+| `Wait`      | ms                            | waits; a click ends it early (state 0x78) |
+| `Manpu`     | see below                     | manga symbols (`SYSDAT/<name>.MANP`) |
+| `EVScr`     | dx, dy, steps, ms             | scrolls the event pictures by (dx, dy) per step, one step every ms, until steps (state 0x127; skip jumps to the end) |
+| `Scroll`    | dx, dy, steps, ms             | the same for the backgrounds (state 0x122); unused |
+| `BgdXY`     | x, y, …                       | does nothing (`ret`) |
+| `Setflag` / `Resetflag` / `Getflag` | n  | flag n (< 0x11800) of the game: bit n of the region at 0x80 (`FUN_10007b00`, `FUN_10007a80`) |
+| `Setsysbit` | n, value                      | system bit n (< 0x400), region at 0 of the game buffer |
+| `Getsysbit` | n                             | reads it into `system[33]` |
+| `Setrcflag` | n                             | flag 0x400 + n, as `Ldev` does: the scene counts as seen for the recollection screen |
+| `Change`    | script                        | saves the current script's `.BIT`, runs `SCRIPT/<script>.scr` from its start and loads its `.BIT`. Text after a comma is appended to the path; no script does that |
+| `Movie`     | file                          | plays the video (`FUN_10027280`; `OPEN.avi`) until it ends or is skipped (state 0xfa) |
+| `Ending`    | [1], heroine                  | 1 sets bit 0 of `SYSTEM.BIN`. Then it rolls the staff over heroine 0..10's ending pictures (state 0x212, see "Staff roll" below) |
+
+`chr_set`'s character number picks the voice volume setting (capped at
+19), the lip-synced sprite (the one loaded with the same number) and the
+font of the message (`+0x12d8→+0x288 + 4 × character`, a face from the
+list at `0x10052b38`). The scripts use 0 久志 (the hero), 1 麻由夏, 2 冬乃, 3 春瑠,
+4 秋帆, 5 美織, 6 かづき, 7 母, 8 リコ, 9 エナ, 10 ニナ, 11 ユマ, 12 謙吾,
+13 純一, 14 郁子, 15 父, 17 きのみ, 18 narration (no name) and 19 for minor
+characters. `Ending`'s heroine numbers run 0 mayuka, 1 haruru, 2 akiho,
+3 fuyuno, 4 seika, 5 miori, 6 ikuko, 7 riko, 8 kazuki, 9 ena, 10 yuma.
+
+**Voices.** Voice ids follow the source lines: 31 742 messages
+have none, 24 964 one and 57 178 two (`n`, `n + 2`). Most of these name
+no file: `VDATA.cmp` holds 22 711 voices. The second id matters only for
+messages that name the hero (`*1`/`*2`). 468 of them have both files:
+voice 1 says the default name, and voice 2 is a take without it.
+`FUN_10009070` sets bit 0 of `+0x57bc` while the given name is still 久志
+and bit 1 while both readings are still ひさし / よしずみ (the family name's
+kanji is not checked). It runs when a game starts or is loaded from the
+title (state 0xa0) and after the save/load screen (state 0xdc), but not
+after a load from the right-click menu (`FUN_1000f4d0`, case 0x3f3).
+`Setmes` (`0x1001ce40`) builds the path `VDATA/<voice>.ogg`. With bit 1
+set it uses voice 1 and ignores voice 2. With bit 1 clear it uses voice 2
+whenever the script gives one (argument type 2, `0x10060450`), else voice
+1; a missing voice 2 file plays nothing rather than falling back.
+Bit 0 lets `Putmes` show the hero's name plate as a picture; otherwise it
+draws the typed name. A message plays no voice if that character's voice
+setting (`+0x12e0→+0xa0 + 4 × character`) is off.
+
+The names can never change in the shipped game, so bit 1 is always set
+and voice 2 never plays. Only the constructor (`FUN_1000ecc0`, from the
+defaults at `0x10041778`) and `save_read` write them. `scrth.dll` keeps a
+dialog for them (resource 130, 名前を変更する: family and given name in kanji
+and reading, full-width, at most 6 characters), but it imports neither
+`DialogBoxParam` nor `GetDlgItemText`, and neither right-click menu
+(resources 136, 1007) has an item for it. `Detail.dll`'s option pages have
+no name fields either.
+
+The message history replays a record's voice through `FUN_10018ef0`
+(called from the history screen `FUN_1000bad0`, state 0xc9). It starts
+from voice 1 and copies voice 2 over it only if bit 1 is set *and* bit 1
+of `+0xca8 + 4 × character` is set, the reverse of `Setmes`. It also
+copies from the wrong place (`+0x22 + 4 × voice 1 length` instead of 2 ×).
+Nothing sets the `+0xca8` block: only `save_read` and `save_write` touch
+it, and the prologue saves hold zeros there. So the history always
+replays voice 1. `FUN_10018ef0` also builds a `VDATA2/<voice>.ogg` path
+that it never uses.
+Name plates are pictures, picked by the speaker's place in a table of 80
+names at `0x10041788` (`【かづき】` … `【電話の相手】`), eight to a row of
+`NAME.TEXB`; any other name is written as text.
+
+**Message window.** The name plate sits at (30, 392). The text is 672
+pixels wide at (63, 454), 28 pixels high, in the character's font. While a voice plays, the
+music is lowered (`+0x12e0→+0x140`).
+
+**`Setsel`.** It saves to slot 99 first (`FUN_1000cd60`), unless
+`+0x5d44` says not to. Each option's text may hold up to 63 characters.
+The lines are centred, `(25 - longest) × 16` from the left, at y = 200 +
+64 × line. An option already picked in any game (`FUN_10007b80`, bit
+0x180 + option of the flags) is drawn in a second style. Clicking one
+sets that bit (`FUN_10007bc0`), records it in the history and writes its
+position to `system[32]`.
+
+**`Ldbg`.** Layer 0, the default, is the scene's background. Loading it
+keeps the old one for the transition (two per layer, `+0x570c` picks the
+current one). It also clears the sprites and the event picture. Layers 1
+to 4 draw over it. Tint 1 multiplies the sprites' colours by (1.0, 0.9,
+0.9) and tint 2 by (0.7, 0.7, 1.0) (`FUN_100188c0`). The scripts use 1
+with the evening backgrounds (`bg..b`) and 2 with the night ones (`..c`,
+`..d`). The tint is saved (`+0x12f0`) and lasts until the next `Ldbg`.
+
+**`Fade`.** ms defaults to a setting (`+0x12d4→+0x10`). While
+skipping it is 0, if `+0x12d4→+0x14` allows that.
+
+| Type | Transition |
+|------|------------|
+| 0    | clears the scene (background `BLACK`, no sprites, no event picture) and fades to black |
+| 1    | fades in from black |
+| 2, 3 | the same with white: 2 fades out, 3 fades in |
+| 4    | cross-fade to the next screen (8028 of the 9549 calls) |
+| 5    | drops every sprite with a cross-fade |
+| 6..34 | wipe through a mask, `BGDATA/0001.ALP` … `0030.ALP` in order with `0006` left out (type 11 is `0007`). A missing mask falls back to `0001` |
+
+**`Playbgm`.** There are two players (`+0x1da4`), and `+0x1e14` picks the
+current one. Mode 0 fades the music out over the second argument [1000 ms]
+(or stops it if fades are off). Mode 3 does the same, waits, then frees it.
+Mode 1 fades out the playing track over [ms out], switches players and
+starts `BGMDATA/<loop>.ogg`, fading in over [ms in]. When the third
+argument is a string, `BGMDATA/<intro>.ogg` plays once before the loop,
+and the two times move one place along. Mode 2 starts without fading. An
+integer in place of the loop picks `BGMxxI.ogg` / `BGMxxL.ogg` from a
+table at `0x100449f0`; no script does that. One call in the scripts passes
+a background name (`Playbgm 1, "bg01c", 0`), which plays nothing.
+
+**`Manpu`.** Up to 8 slots (`+0x58e0`) of `MANP` animations, drawn over
+the scene. A string first argument loads, an integer one is an order:
+
+```text
+Manpu name, mode, [slot], [seq], [x], [y]   load SYSDAT/<name>.MANP into slot, placed at (x, -y);
+                                            mode 1 then plays seq and waits for its end,
+                                            mode 2 also takes (n, m) pairs from the 7th argument on
+Manpu 3, slot, seq, x, y       start sequence seq at (x, -y)
+Manpu 4, slot, seq             at the next rest, change to sequence seq; waits for that rest
+Manpu 5, slot                  stop at the next rest and wait for it, then unload
+Manpu 0, slot                  stop and unload
+Manpu 2, slot, x, y, (n, m)…   move the slot and store (n, m) pairs
+```
+
+The scripts only use three, always on slot 0: `Manpu "mp03", 2` loads,
+`Manpu 3, 0, seq, x, y` starts, and `Manpu 5, 0` waits and unloads (136,
+136 and 135 times). Except for `Manpu 0`, nothing happens when the manga symbols
+setting (`+0x12dc→+8`) is off. The slots are saved with the game.
+
+A rest is a sequence's op 0x21: the animation holds there until it is
+told to go on, and an order waiting on the slot sees it as idle.
+
+**States.** Commands that take time set `CScrTh+0x44` (the old value is
+kept at `+0x48`), and the main loop (the state switch in `FUN_1000f4d0`) waits in
+that state until it ends: 0x78 `Wait`, 0xfa `Movie`, 0x122 `Scroll`,
+0x127 `EVScr`, 400 `Setsel`, 0x212 `Ending`.
+
+### Staff roll (state 0x212, `FUN_10002980`)
+
+`func_Ending` keeps the heroine at `+0x5d70`. The roll plays
+`BGMDATA/KOIYORI.ogg` and goes through two tables of `(wchar *file, u32
+ms)`: the heroine's pictures at `0x1003f3c8` (seven per heroine,
+`SYSDAT/<heroine>ED01.CGD` … `ED06.CGD` and a null) and the staff cards
+at `0x1003f6e0` (`SYSDAT/staff01.CHR` … `staff12.CHR`, then a null),
+all 18 250 ms. State 700 loads the next picture and card, 800 the next
+card alone, so a picture stays for two cards. Each step cross-fades over
+2000 ms (`+0x5d6c`, states 100 and 200) inside its 18 250 ms. After the
+last card, state 500 clears the sprites and shows `ED07` and `ED08` from
+the table at `0x1003f630` (`file, ms, file, ms` per heroine, 18 250 ms
+each), then holds the last for 4000 ms; state 0x5a fades to black in
+1000 ms, sets bit 1 of `SYSTEM.BIN` and goes to the logo (state 0x109).
+The player can end the roll at once (`FUN_10005f10`, `FUN_100256b0`: state 0x5a) only when bit 1 was
+already set as it started.
+
+### Title (states 0x109 on)
+
+The logo is `SYSDAT/overflow.BGD`, faded in from black over 1000 ms;
+`SYSDAT/0000.ogg` plays over it once bit 0 of `SYSTEM.BIN` (a heroine's
+ending seen) is set. It stays 3000 ms (a click ends the wait) and fades
+out. The cover, `maintitle.BGD`, fades in over 1000 ms and stays until a
+click, then cross-fades in 500 ms to `title.BGD` with the music `M01`.
+The menu's rows are cut from `menu.TEXB`, 372 × 39 each, plain from
+x = 372 and lit from x = 0, drawn at x = 214, y = 323 + 45 × row:
+はじめから, つづきから (always drawn, picked only when there is a save),
+おぷしょん, おたのしみ (only once bit 0 is set) and しゅうりょう, which
+moves up when おたのしみ is missing. おたのしみ opens a second menu: CG,
+sound, recollection and back.
+
+### Extras tables (`scrth.dll`)
+
+- **CG mode**, `0x1003c328`: eleven lists, one per heroine (秋帆, エナ,
+  冬乃, 春瑠, かづき, 麻由夏, 美織, リコ, 星夏, 郁子, ユマ), 215 pictures
+  in all. Each entry is the flag number n of the picture (seen when flag
+  0x400 + n is set), its `EVDATA` name and an optional variant (another
+  number and name).
+- **Sound mode**, `0x10041718`: 22 tracks (`M10` is there twice), titled
+  by the `SMMENU` pictures. They are all open once bit 0 is set.
+- **Recollection**, `0x1003fd90`: 16-byte records `(u32 flag, char
+  *script, u32 flag, char *script)`, 0x1e0 bytes per heroine in the order
+  麻由夏, 春瑠, 秋帆, 冬乃, 星夏, 美織, 郁子, リコ, かづき, エナ, ユマ,
+  ended by a null script: 29 scenes, opened by `Setrcflag n` (flag
+  0x400 + n). A scene's thumbnail is the k-th 160 × 120 cell of
+  `SYSDAT/LBSAMnn.TEXB` for heroine nn, k counting two cells for a record
+  with a second script (春瑠's first, which names the same scene twice).
+  冬乃 has four scenes and three cells. A scene plays as a game of its own
+  (`+0x5d44`), which ends at the scene's end.
+
+### Slips in the scripts
+
+The engine reads these as written:
+
+- `730mi`: the answer おやすみ on 7/30 sets `system[104]` (郁子's count)
+  to `system[103]` (美織's) plus one. `731mi` offers the choice that
+  leads to 郁子's ending only when `system[104]` is 5 or more.
+- `729ka` at 5704: `Ldchr` takes a variable `%かづき２部屋着１緊張[...]`
+  in place of a quoted name, so the call has no command name.
+- `801ena`: `Ldev "bg27"` names a background; `EVDATA/bg27.CGD` does not
+  exist, and `func_Ldev` falls back to `EVDATA/BLACK.CGD`.
+
+## Saves (`SAVE\`, `scrth.dll`)
+
+Layouts come from the code (`FUN_1000cd60` writes a game, `FUN_1000aec0`
+reads it) and were checked on four real saves made in the prologue
+(`pror1.scr`): each parses whole and rebuilds byte for byte, their system
+bits are the `Setsysbit`s played (135, then 132..134 and 125), the flags
+1475..1477 are the event pictures 451..453 (`mayuka01`, `01a`, `01b`) and
+choice 246 is the option picked. `vntools ms save <file>` shows any of
+them. Slot 99 is written along with a slot save (a copy of the latest).
+
+| File            | Contents                                                    |
+|-----------------|-------------------------------------------------------------|
+| `SYSTEM.BIN`    | the 0x2300-byte flag buffer (`FUN_100070d0` / `FUN_10007160`) |
+| `SISGO<nn>.BIN` | a saved game                                                |
+| `<script>.BIT`  | 0x200 bytes of read-message bits of one script              |
+| `SISGO<nn>.HIS` | `CURRENT.HIS` at the time, `u16 0`, size of the last record (`+0x1ecc`), its sequence number (`+0x1ed0 - 1`) |
+
+### Flags
+
+The game buffer (`+0x56e8`) and the system buffer (`+0x56ec`, saved as
+`SYSTEM.BIN`) are both 0x2300 bytes. Bit `n % 8` of byte `n / 8` of a
+region. Apart from the system bits, the whole buffer is one flag space:
+flag n is bit n of the bytes from 0x80 (`FUN_10007a80` / `FUN_10007b00`).
+Pictures seen and choices picked are flags with fixed numbers.
+
+| Bytes            | Holds                                          | Flags          | Merge  | Game end |
+|------------------|------------------------------------------------|----------------|--------|----------|
+| `0x000..0x080`   | system bits 0..0x3FF (`Setsysbit`, `Getsysbit`) | —              | ORed   | kept |
+| `0x080..0x100`   | the scripts' flags (`Setflag`, `Getflag`, `Resetflag`; 102..180 used) | 0..0x3FF | none | cleared |
+| `0x100..0x180`   | event pictures seen: `Ldev name n` and `Setrcflag n` (n ≤ 930 used) | 0x400 + n | ORed | kept |
+| `0x180..0x280`   | choice options picked, by `Setsel` option number (`FUN_10007bc0`; ≤ 341 used) | 0x800 + n | ORed | kept |
+| `0x280..0x300`   | unused                                         | 0x1000..0x13FF | none   | cleared |
+| `0x300..0x1300`  | unused                                         | 0x1400..0x93FF | copied | kept |
+| `0x1300..0x2300` | unused                                         | 0x9400..0x113FF | none  | cleared |
+
+`FUN_10009390(to, from)` merges one buffer into the other. It ORs the
+rows marked ORed and copies `0x300..0x1300` whole, so the last copy
+wins. The system gets the game's bits when a game is saved, loaded or ended.
+The game gets the system's after loading a save and when a new game starts.
+When a game ends (back to the title, or after an ending), `FUN_10005f50`
+clears the game's rows marked "cleared".
+
+Nothing reads or writes `0x280..0x2300` apart from these copies: no code in
+`scrth.dll` does (the buffers belong to `CScrTh`, and no other module
+names `SYSTEM.BIN`), and the scripts' flags stay below 0x400. A script flag from
+0x1400 to 0x93FF would have been global, kept across games like the
+system bits. `Setflag` accepts flags up to 0x117FF, which reaches 0x80
+bytes past the end of the buffer. The recollection screen reads system
+bits 100..110, one per button (`FUN_10007ac0`).
+
+### `SISGO<nn>.BIN`
+
+Fields follow each other with no padding (`CScrTh` offsets):
+
+```text
+u16[3]      date from _strdate: month, day, year; u16[3] time
+char[14]×4  given name (+0x57c0, *2), family name (+0x57ce, *1) and their
+            readings (+0x57dc, +0x57ea), Shift-JIS: 久志 吉住 ひさし よしずみ
+u32 n, u32 current (+0x570c), n × (i32 x, i32 y, wchar[64] file)   backgrounds, n ≤ 4
+u32 n, u32 current (+0x5764), n × (same)                           event pictures (Ldev), n ≤ 4
+8 × (i32 x, i32 y), u32[8] running, u32[8] sequence, 8 × wchar[64] file   Manpu slots
+u32 n, n × (i32 x, i32 y, wchar[64] file, u32 character)          sprites, n ≤ 8
+wchar[64]×3 the running script (+0x904), Playbgm's intro (+0x984) and loop (+0xa04)
+u32[7] +0xa84..+0xa9c, byte[0x100] +0xaa0, byte[0x100] +0xba0, u32 +0xca4,
+byte[0x100] +0xca8, u32 Ldbg's tint (+0x12f0)
+byte[0x2300] the flags; u32 +0x1304; u32 +0x1318
+u32 n, n × 8 bytes  the script machine's values (+0x1310); value 31's second word is the ip
+u32 n, n × (name bytes, 0, u32 value)   named values (std::map at +0x132c)
+u8 0, u8 0
+```
+
+The `.BIT` saved with a game is named after the running script, its
+directory and extension dropped. `message n` (opcode 21, `runscrmod.dll`
+`FUN_10001f50`) sets bit `n % 8` of byte `n / 8`, and skips numbers past the
+buffer: only the notes scripts (`vtext*.scr`, up to 7000) have any.
+
+### `CURRENT.HIS` (message history)
+
+`CURRENT.HIS` sits in the game folder. The engine appends one record per
+message (`Putmes`, `FUN_1001fe20`) and per picked choice (`FUN_1000f4d0`).
+The history object at `CScrTh+0x1ecc` writes records to disk
+(`FUN_100124e0`). It keeps the last 0x200 in memory and reloads them by
+walking back from the end of the file with each record's previous size
+(`FUN_100126c0`). Records follow each other with no file header:
+
+```text
+u16 size, u16 size of the previous record (0 for the first)
+u32 file offset of this record (-1 in memory until written)
+u16 type, u16 0, u32 sequence number (+0x1ed0, from 0)
+type 1, message:
+  u32 voice 1 length, u32 voice 2 length, u32 speaker length (UTF-16 units)
+  u16 character (global 0x10051a68: chr_set's number, 0 for none; it picks
+      the voice volume slot), u16 0, u16 0
+  at +0x22: voice 1, voice 2, speaker, text, as UTF-16 with no separators,
+  then 4 zero bytes
+type 2, picked choice:
+  u16 0, u16 option index (from 0)
+  at +0x14: the option text, then 16 zero bytes
+```
+
+Voices are ids such as `pror1_0016`; a record keeps both ids of a message
+that has two (`pror1_0432` + `pror1_0434`, see "Voices" under Commands). The speaker keeps its brackets
+(`【久志】`), and the text is stored after substitution (`*1` reads 吉住). The
+game's `current.his` (432 records) and the four saved histories rebuild
+byte for byte. `vntools ms save` prints them.
+
+## Summer Radish Vacation!!
+
+サマー・ラディッシュ・バケーション！！ Ver1.1 (Overflow)
+runs a later MainSystem: scripts are XML read by xerces-c instead of compiled
+`.scr`, and the subsystems are split into `.mod` and `.sdll` modules. None of
+its module files matches 妹でいこう！'s.
+
+### Install layout
+
+```text
+SummerRadish.exe   loader
+MainSystem.dll     engine core
+PROPERTY.CNF       Shift-JIS key = value file: PackFolder = PACK\,
+                   INI-ENGINE = @ENGINE.INI, INI-GRAPHIC/MESSAGE/CONFIG = @INI/*.INI
+ENGINE.INI         profile in a "StackWorkFile1.0" wrapper (see Profiles)
+summer_op.mpg      opening movie, MPEG-1 program stream
+module\            Engine, Graphic, GraphicBase, Message, Sound, Config,
+                   NameEntry, PopupMenu, SummerRadish, EasyTitle, EasySaveLoad,
+                   EasySelect, EasyConfig, EasyOmakeMode (.mod / .sdll),
+                   SCRIPT.mod + xerces-c_2_4_0.dll, ogg.dll, vorbis.dll
+PACK\*.cmp         data packs
+SAVE\              GLOBAL.DAT, LOCALnnnn.DAT, SMRADISH.INI (written on first run)
+```
+
+### Packs
+
+Same `.CMP` layout, key and LZ as above. Checked on all 5 976 members
+(`tests/summer_radish_game_data.rs`):
+
+| Pack          | Members | Contents                                                  |
+|---------------|--------:|-----------------------------------------------------------|
+| `GRAPHIC.cmp` |     379 | 45 `.BGD`, 175 `.CGD`, 136 `.CHR` (stored), 10 `.CMAP`, 13 `.TEXB` |
+| `INI.cmp`     |       8 | `.INI`, UTF-16LE text without BOM                         |
+| `SCRIPT.cmp`  |     167 | `.XML` scripts, UTF-8                                     |
+| `SOUND.cmp`   |     186 | `.ogg` (stored): 160 at the root, 26 under `BGM/`         |
+| `VOICE.cmp`   |    5236 | `.ogg` (stored)                                           |
+
+All members but Ogg and `.CHR` are compressed.
+
+Member names may hold folders, separated by `/`, up to two deep:
+`ADDCHAR/ST_YHK2a.CHR`, `BGM/INTORO/…ogg`. GRAPHIC uses `ADDCHAR` (20
+`.CHR`), `BYTE`, `DATE`, `END`, `MAP`, `MODE`, `TITLE`, `UNIFORM` (`.CGD`,
+plus the `.CMAP`/`.TEXB` of each screen) and `FRAME`; the
+other 297 sit at the root. `vntools ms extract` recreates the folders.
+
+The `+6` word of the index entries is 0 everywhere but in `SCRIPT.cmp`, where
+it is `0x0200000n` with `n` = 0 (157 scripts), 1 (6), 2 (2) or 3 (2). It is
+the version of the script: `SCRIPT.mod` asks for it (`FUN_100147a0`) when it
+loads a file without a given one and writes it into the saves. `pack::write`
+keeps it, so every unpacked index rebuilds byte for byte; members and their
+offsets are contiguous from `0x6400`, and every LZ stream ends at its
+member's end.
+
+### Pictures
+
+Every GRAPHIC member decodes with the 妹でいこう！ decoders above, unchanged,
+and passes the same checks: sizes in the headers, streams that end at the
+4-byte boundary before the animation block, blocks that end at the member's
+end, event frame 0 equal to the picture under it, sprites clear under their
+parts (`tests/summer_radish_game_data.rs`). What differs is how the game uses
+them:
+
+| | 妹でいこう！ | Summer Radish Vacation!! |
+|---|---|---|
+| `.CGD` without an animation block | 34 | none: all 175 carry one, most of them empty |
+| `.CHR` in the pack | compressed | stored |
+| animated parts | 561, mouths of 3 frames, characters 1-17 | 234 (116 in events, 118 in sprites), mouths of 3 frames, characters 2-8 and 14 |
+| sprite parts outside the sprite | 2 | none |
+| `.CMAP` | 1 (recollection screen) | 10: message frame, backlog, maps, CG/recollection/sound modes, uniform choice |
+| `.ALP`, `.MANP` | 29, 55 | none |
+| picture sizes | 800x600 screens | 800x600, but the 5 `BYTE/` scenes are 368x278 |
+
+The folders of GRAPHIC:
+
+| Folder | Holds |
+|---|---|
+| (root) | backgrounds `BGnnn_n.BGD` and plain `白`/`茶`/`黒.BGD`, events `EV_*.CGD`, ending events `ED_*.CGD`, sprites `ST_*.CHR` (116), and `doujin01`-`04`, `pinup`, `shift`, `人物相関図` (`.CGD`) |
+| `ADDCHAR/` | 20 `.CHR` named like a root sprite (`ST_YHK2a`…`ST_YHK5e`): a 23x17 patch of the skin around the mouth, at the same screen position, with a hole and three mouth frames. Most of those sprites have their mouth painted in and no part, so the patch adds the lip movement; where both are opaque the patch equals the sprite (only `ST_YHK4d` has a mouth part of its own, whose hole the patch partly covers). The script picks it with `LOADADDCHAR` (see "Pictures and wipes"). |
+| `BYTE/` | the part-time job (バイト) scenes: `floor`, `misemae`, `opencafe`, `register`, `souko` |
+| `DATE/` | day cards `805`…`818` (August 5 to 18) |
+| `END/` | `END1`…`END7`, staff roll screens |
+| `FRAME/` | message frame, speaker names (`MESSNAME`), backlog and choice buttons (`SELECT`), all `.TEXB`, with the `.CMAP` of their buttons |
+| `MAP/` | the town (day, night) and shop maps (`.CGD`), their buttons (`.CMAP`), place chips and character faces (`.TEXB`) |
+| `MODE/` | CG, recollection (`kaisou`) and sound modes: background, buttons and thumbnails |
+| `TITLE/` | logo, warning, title screen and its menu chips |
+| `UNIFORM/` | the uniform choice screen and its confirmation |
+
+Several screens keep a picture, its button map and its chips under one name
+(`MODE/CG.CGD`, `CG.CMAP`, `CG.TEXB`; also `MAP/tennai.CGD` with
+`TENNAI.TEXB`, which Windows does not tell apart). `vntools ms extract -c`
+then keeps the extension in the file names: `CG.cgd.png`, `CG.cmap.png`,
+`CG.texb.png`.
+
+### Sound
+
+Every member of SOUND and VOICE is a whole Ogg Vorbis file (libVorbis I
+20020717): one logical stream, pages in order with valid checksums up to the
+member's last byte, beginning and end flagged. No member carries loop tags.
+FFmpeg decodes all 5 422 without an error.
+
+| Pack / folder | Files | Channels | Rate |
+|---|--:|--:|--:|
+| `SOUND` root (effects) | 147 / 13 | 1 / 2 | 44 100 |
+| `SOUND/BGM/` | 14 | 2 | 44 100 |
+| `SOUND/BGM/INTORO/` | 12 | 2 | 44 100 |
+| `VOICE` | 5 228 / 8 | 1 / 2 | 44 100 |
+
+`BGM/INTORO/` holds a file named like each track of `BGM/` but the opening
+and ending themes: the opening `Sound.sdll` plays once before the track
+(see "Sound" under "XML scripts").
+
+### Opening movie (`summer_op.mpg`)
+
+A plain MPEG-1 program stream outside the packs, played by `PLAYMOVIE`
+(see "Pictures and wipes" under "XML scripts"). The `mpeg1` crate reads it
+unchanged:
+
+| Stream | Content |
+|---|---|
+| `0xE0` video | 640×480, 29.97 fps, 3 721 pictures (219 I, 1 045 P, 2 457 B) in 219 groups, 124.2 s, 8 Mbit/s |
+| `0xC0` audio | MPEG-1 Layer II, 44 100 Hz stereo, 192 kbit/s |
+| `0xBE` | padding (111 packets) |
+
+63 107 packs, mux rate 1 039 200 bytes/s. Compared with FFmpeg 9.1
+(`-idct int`): 631 071 of 1 714 636 800 picture samples (0.037 %) differ,
+by at most 2, worst frame 76.4 dB; the 10 950 912 sound samples differ by
+at most 7.7·10⁻⁷.
+
+`Graphic.sdll` (`0x10004fa0`) shuts the graphics down and stops the music
+first (`Engine.sdll` `0x10003620`) and brings the graphics back afterwards
+(`0x10003480`), so the music does not go on. `Movie.mod` plays the file with
+DirectShow and the pointer hidden (`0x100014c0`), stretched over the client
+area in full screen and at its size times a whole number, centred on black,
+in a window. Either mouse button and the first two actions of the keyboard
+end it, once it has played for 1 000 ms (`0x10001820`).
+
+Same profile and same IDCT rounding notes as the movie
+in `codecs/mpeg1/FORMATS.md`.
+
+### XML scripts
+
+`SCRIPT.cmp` holds 167 `.xml` members: UTF-8 XML read by `SCRIPT.mod`
+through xerces-c 2.4, not compiled. Every file has the same layout: the
+declaration `<?xml version="1.0"?>`, then one element per line, LF line
+ends, no indentation, no comments, a LF at the end. Empty elements are
+self-closing (`<FUNCTION name="MESSAGE"/>`, `<RETURN/>`). Only `CREATE`
+holds text. `&`, `<` and `>` appear only as `&amp; &lt; &gt;` in `OPERATOR`
+types; text uses the character references `&#xF8F0;` (10) and `&#xF8F1;`
+(356), private-use characters standing for the hero's names (see
+"Messages and choices" below). `overflow_mainsystem::xml_script` reads and
+writes this layout; all 167 come back byte for byte.
+
+`vntools ms disasm` lists them (`.xml` files, or the `.xml` members of a
+pack; `.scr` ones are disassembled as before), one statement per line,
+nested ones indented (`XmlScript::listing`):
+
+```text
+block 昼                         <BLOCK label="昼">
+  NEXTTIME = "day::自室前判定"     OPERATOR =: LOCAL by name, STR quoted
+  if MOVE == 0                   IFBLOCK / IF and its condition
+    PLAYBGM("14マップチョイス")     FUNCTION and its arguments
+    resource 1: 0, gscript:2, "神楽さん、いないのかな？", 0, 1
+    MESSAGE()
+  elif (MOVE == 7) && (DATE == 817)
+    call FILE_寮                   CALL through a LOCAL
+  end                            end of the IFBLOCK
+  jump NEXTTIME
+```
+
+`INT` values are bare, other kinds `global:clear`, `gscript:2`, `bool:TRUE`;
+private-use characters in strings show as `\u{f8f1}`. The listing is for
+reading; it is not parsed back.
+
+The addresses below are for `module\SCRIPT.mod` (SHA-256 `3535d4e0…7615ee`)
+and `module\Message.sdll` (`bb91bf63…c7bddcc`) of Ver1.1; Ghidra names in
+`re/ghidra/SummerRadishNameFunctions.java`. `SCRIPT.mod` parses each file
+with a SAX handler (`Sax_StartElement` `0x1000d690`, `Sax_EndElement`
+`0x1000d3b0`) into a tree of nodes, one class per element, each with an
+`Execute` method.
+
+| Element | Attribute | Children | Count |
+|---|---|---|--:|
+| `SCRIPT` | | `BLOCK`s | 167 |
+| `BLOCK` | `label` (2 without, the first block of `START` and `ENDING`) | statements | 775 |
+| `CREATE` | `type` = `INT STR BOOL GLOBAL LOCAL GSCRIPT` | text | 80 197 |
+| `OPERATOR` | `type` = `= == != < <= > >= + - && \|\| MINUS` | 1 (`MINUS`) or 2 operands | 2 552 |
+| `FUNCTION` | `name` (28 names) | arguments, often none | 17 994 |
+| `RESOURCE` | `no` (decimal) | `CREATE` values only | 11 724 |
+| `IFBLOCK` | | 1 to 14 `IF` | 338 |
+| `IF` | | condition, then at least one statement | 745 |
+| `JUMP`, `CALL` | | 1 target: `STR` or `LOCAL` | 611, 199 |
+| `RETURN`, `GAMESTART`, `GAMEEND` | | none | 444, 1, 1 |
+
+`SCRIPT.mod` also knows `UNTIL`, and `BREAK` and `CONTINUE` with a `label`
+attribute (loops); no shipped script uses them, and `xml_script` does not
+read them. Any other element name stops the parse (「不明なブロック」).
+
+Statements in a block are `FUNCTION`, `RESOURCE`, `OPERATOR` (`=`
+assignments), `IFBLOCK`, `JUMP`, `CALL`, `RETURN`, `GAMEEND` and, once, a
+lone `CREATE type="LOCAL"`.
+
+#### Values and operators
+
+`Create_SetType` (`0x10011740`) maps `type` through a table at `0x10027298`;
+`Create_Evaluate` (`0x10011790`) turns the text into a value:
+
+| No. | Type | Value | Used |
+|--:|---|---|--:|
+| 0 | `NIL` | none | 0 |
+| 1 | `BOOL` | the text (`TRUE`) | yes |
+| 2 | `INT` | decimal integer | yes |
+| 3 | `STR` | the text | yes |
+| 4 | `FLOAT` | decimal number | 0 |
+| 5 | `GLOBAL` | variable named by the text, kept across games (`SAVE\GLOBAL.DAT`) | yes |
+| 6 | `LOCAL` | variable named by the text, saved with the game | yes |
+| 7 | `GSCRIPT` | flag number `n` (decimal) of the current script file, kept across games | yes |
+| 8 | `LSCRIPT` | variable number `n` of the current script file, saved with the game | 0 |
+
+An unknown `type` leaves the number at 0 (`NIL`); `xml_script` rejects it
+instead. Every `GSCRIPT` sits in a `RESOURCE`, and its numbers are unique
+within a file (11 927 in all, up to 1 119): they are the "already read" and
+"already chosen" marks.
+
+`Operator_SetType` (`0x10012580`) uses the table at `0x100272e0`: `=` 1,
+`+` 2, `-` 3, `*` 4, `/` 5, `%` 6, `&` 7, `|` 8, `^` 9, `==` 10, `!=` 11,
+`<` 12, `<=` 13, `>` 14, `>=` 15, `&&` 16, `||` 17, `MINUS` 18, `NOT` 19.
+The scripts use the 12 listed in the table above.
+
+#### Control flow
+
+- `IFBLOCK` runs its `IF`s in order and stops at the first one that ran. An
+  `IF` needs a condition and at least one statement (it stops with an error
+  otherwise); it runs its statements when the condition is true. The 5 `IF`s
+  with condition `INT 1` are the last of their `IFBLOCK`: the `else`.
+- `JUMP` (`Jump_Execute` `0x100122f0`) and `CALL` (`Call_Execute`
+  `0x10011190`) evaluate their child to a string and split it: the file is
+  everything before the first `:`, the label everything after the run of
+  `:` that follows. An empty file means the current one (an empty file and
+  label is an error); an empty label starts at the first block.
+  `LoadScriptFile` (`0x1000fe80`) upper-cases the file and opens
+  `SCRIPT/<FILE>.xml`. `CALL` runs the target and comes back at `RETURN`;
+  `JUMP` throws to the loop that runs blocks.
+
+| Target form | `JUMP` | `CALL` |
+|---|--:|--:|
+| `::label` | 583 | 96 |
+| `FILE::label` | 3 | 80 |
+| `FILE` | 16 | 0 |
+| `LOCAL` variable | 9 | 23 |
+
+Every literal target names a script of the pack and, where it has one, a
+label of that script; no label repeats within a file. `xml_script::Target`
+splits them the same way.
+
+- `RESOURCE` numbers count from 0 in file order and never repeat within a
+  file. Parsing files the resource under its number in the script
+  (`ScriptFile_AddResource` `0x10013c90`). Running one makes it the current
+  resource and records the file and number (`RecordResourcePosition`
+  `0x100047f0`), the position a save restarts from.
+- `FUNCTION` (`Function_Execute` `0x10011ba0`) evaluates its children into an
+  argument list, then looks the name up among the functions the modules
+  registered (`FindScriptFunction` `0x10007fa0`). Functions read the current
+  resource through the engine, not through their arguments.
+
+#### Messages and choices
+
+`Message.sdll` registers `MESSWINDOW`, `MESSAGE`, `SELECT` and
+`ADDVOICEANIMECHAR` (`RegisterMessageFunctions` `0x1000afa0`; the last one is
+unused). Each reads the current `RESOURCE` value by value
+(`Resource_GetValue` `0x1000cca0`). The first value says which reader it is
+for: `INT 0` message, `INT 1` choices. `xml_script::Node::resource_view`
+reads both layouts.
+
+`MESSAGE` takes no arguments (`Message_Show` `0x10004030`):
+
+| Value | Type | Meaning |
+|--:|---|---|
+| 0 | `INT` | 0 |
+| 1 | `GSCRIPT` | "already read" flag (skip) |
+| 2 | `STR` | text; `U+F8F0 + n` becomes the variable `PlayerName0n`, n = 0 to 7 (`ExpandPlayerNames` `0x10003e20`) |
+| 3 | `INT` | name plate: the row of the `NameTexture` picture (`MESSAGE.INI`) drawn over the window; negative for none; 0 is the hero, written from `PlayerName01` instead once he has been renamed (`ChangePlayerName` bit 0) (`Message_DrawNamePlate` `0x10001700`) |
+| 4 | `INT` | low 12 bits: text colour set, one per speaker (font commands 9 and 31 get `n` and `2n + 1`); 3 sung lines also set `0x8000`: the voice plays but moves no mouth |
+| 5 | `STR`, optional | voice file of `VOICE.cmp` (5 012 messages) |
+| 6 | `STR`, optional | voice played instead when the hero has been renamed (`ChangePlayerName` bit 1) and this is not empty: a take that does not say his default name (307) |
+
+Name plates and colours go together: plate 0 (the hero, 5 847 lines)
+almost always has colour 1, plate 12 colour 3, plate 22 colour 5 (inferred
+from the counts).
+
+`SELECT` (`Fn_SELECT` `0x1000ada0`, `Select_Run` `0x10008bd0`) takes the
+variable that receives the result, then one expression per choice that
+enables it; its resource is `INT 1`, then a `GSCRIPT` "already chosen" flag
+and the `STR` text of each choice, at most 32 choices. Choices already taken
+are drawn in the second colour set. The result is the number of the choice,
+from 0; the chosen flag is set. All 132 `SELECT`s have 2 to 4 choices and
+as many enabling arguments (`BOOL TRUE`, or an `OPERATOR` in 12).
+
+`MESSWINDOW` (`Fn_MESSWINDOW` `0x1000ac70`) shows the message window when its
+`INT` argument is not 0, and hides it when it is 0 or missing.
+
+A message shows the window (`0x100038e0`) and nothing but `MESSWINDOW`, a
+`SELECT` and the player hides it (`0x10002ca0`): between two messages it stays,
+with the last name plate and no text, over wipes too.
+
+- Text: from the left of `Area`, in lines `Area` width − 2 wide. `Margin` is
+  the room over and under every line: with 2, lines of 28 pixels are 32 apart
+  and the first starts 2 under the top of `Area`. A text that is higher than
+  `Area` scrolls up while it is written; it does not wait for a click.
+- Name plate: the `NameArea` picture is centred on the `NameBaseArea` one,
+  which goes to `NameBasePos`; a written name is centred in its place.
+- Mark (`0x10002a90`): `Button0` waits for a click, `Button1` in auto mode and
+  `Button2` while skipping; the last two show while the text is written too.
+  Its frame is (ms since it appeared / `ButtonNTime`) mod `ButtonNCount`.
+- Buttons (`0x10002d70`): picture 0 plain, 1 under the pointer; `SKIP`, `AUTO`,
+  `QUICKSAVE` and `QUICKLOAD` add 2 while the mode is on or the action is
+  possible.
+- Choices (`Select_Run`): a disabled one is not shown. All plates are as wide
+  as the widest text + 16, plus `Left` and `Right`, centred on the screen; the
+  middle piece is stretched. Plate `i` of `n` is at y = height / 2 −
+  (`Height` + 8) n / 2 + 4 + (`Height` + 8) i, its text centred.
+
+The player sees only these texts: the scripts hold no speaker names (the
+name plate is a picture) and the other `STR` constants are jump targets,
+picture, sound and INI names. `text.rs` exports 11 592 messages and 335
+choices from 150 of the 167 scripts. The key of each text is the number of
+its `STR` among all the `STR` constants of the file, in file order (D18).
+The PO files write `U+F8F0 + n` as `*n` (`*0` 10 times, `*1` 356 times),
+since no text contains `*`. No text has a line break. A translated text is
+escaped like the rest (`&lt;`, `&amp;`, `&#xF8F1;`), so the script still
+parses (test `summer_radish_text_exports_and_applies`).
+
+#### Pictures and wipes
+
+`Graphic.sdll` (SHA-256 `70d8c577…232d2aa8`) registers `WIPE`, `LOADEVENT`,
+`LOADBACK`, `LOADCHAR`, `LOADADDCHAR`, `ERASECHAR`, `QUAKEX`, `QUAKEY`,
+`SCROLLCG`, `SCROLLBG` and `PLAYMOVIE` (`RegisterGraphicFunctions`
+`0x10006d00`); the scripts never call the quake and scroll ones. A handler
+reads argument `i` through the list's method `+0x1c`, an integer through
+the value's `+0x84` and a string (up to 1 024 characters) through `+0x8c`;
+a missing argument keeps the default below. `xml_script::SIGNATURES` lists
+the parameters.
+
+Picture names are built from a base and an optional `suffix` integer
+(`Graphic_PictureSuffix` `0x10001420`, `xml_script::picture_suffix`):
+
+- bits 12 to 14 give a digit count `n`. With `n` > 0 the low 12 bits are
+  written as a decimal number of `n` digits (`時間` is 4096 to 4098 for
+  morning, day and evening: `BG013_` + `0`, `1`, `2`).
+- with `n` = 0 the low 12 bits `v` give the letter `A` + `v` − 1, and 0 gives
+  nothing (`制服番号` = 2 + the choice: `ST_MAI1` + `B`, `C`, `D`; `EV制服` =
+  24 + the choice: `X`, `Y`, `Z`).
+- bit 16 appends `_H`. The globals `HAIR<name>` passed to `LOADEVENT` are
+  set by `Config.sdll` (its string `HAIR%s`), so the `_h` variants of event
+  pictures follow a per-character option (inferred).
+
+Names are matched without regard to case: backgrounds are `<name>.BGD`,
+event pictures `<name>.CGD`, characters `<name>.CHR` at the top of
+`GRAPHIC.cmp`, added pictures `ADDCHAR/<name>.CHR` (from the members; the
+loader is `0x10003070`). Every name the scripts build from constants is a
+member (2 772); the 445 others depend on a choice or on `HAIR…`, and all
+their possible values are members too.
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `LOADBACK` (`0x10005400`) | `STR` name, `INT` suffix, `INT`, `INT` | background; removes the event picture and every character and added picture (`Graphic_LoadBack` `0x10004f70`, `0x10004d50`) |
+| `LOADEVENT` (`0x10005250`) | same | event picture; removes the background and every character and added picture (`Graphic_LoadEvent` `0x10004f40`) |
+| `LOADCHAR` (`0x100055b0`) | `STR` name, `INT` suffix, `INT` slot [-1], `INT` position [-1], `INT`, `INT` | character in `slot`, replacing the one already there (`Graphic_LoadChar` `0x10004b00`) |
+| `LOADADDCHAR` (`0x100057e0`) | `STR` name, `INT` suffix, `INT` slot [-1] | picture kept in a second list under `slot`, replacing the one already there (`Graphic_LoadAddChar` `0x10004c40`) |
+| `ERASECHAR` (`0x10005950`) | `INT` slot [-1] | removes the character and the added picture of `slot` (`Graphic_EraseChar` `0x10003fd0`) |
+| `WIPE` (`0x10005110`) | `INT` kind [0] | shows the changes made since the last wipe, then waits for the end of the transition |
+| `PLAYMOVIE` (`0x10006260`) | `STR` file | plays a movie; nothing for an empty name (called once, with `summer_op.mpg`, which sits in the game folder) |
+
+The two trailing `INT`s of `LOADBACK`, `LOADEVENT` and `LOADCHAR` are kept
+with the picture (default 0) and never given by the scripts; what they do is
+not traced. The scripts use slots 2 to 8 and 14; `LOADADDCHAR` always uses
+slot 4.
+
+`position` (`Graphic_LayoutChars` `0x10001cc0`): a number `p` puts the
+character at screen position `p`. `0x40000000 | p`
+(`xml_script::POSITION_UNLESS_ALONE`) does the same unless the character is
+alone on screen, where it takes position 0. A negative position keeps the
+place the character had (0 for a new one), position 0 when alone. The
+characters are placed in the order they were loaded; `p` from `PositionMax` up
+counts as 0. When the place is taken by one with a negative position, that one
+moves to the first free place; when it is taken by one placed by number, the
+newcomer keeps the place they had. At the end, if there are two characters and
+the one at 0 has a negative position, it moves to 1, or to 2 if 1 is taken.
+The scripts use 0, 1, 2 and `0x40000001`, `0x40000002`.
+
+`0x10003070` builds the screen in layers, a lower number in front: the
+background is 19990, an event picture 19999, character `i` (in loading order)
+10001 + 10 `i` and the added picture of their slot 10000 + 10 `i`. So the
+first character loaded stands in front of the others. The added picture goes
+with the slot, whatever sprite it holds: scripts that change 踊子's sprite to
+`ST_YHK1` without a new `LOADADDCHAR` show the patch of the sprite before.
+
+Mouths (`0x10001f20`): every 125 ms or more, while a character speaks, all
+animated pictures go one step on in the pattern `2 1 2 0 1 2 1 0 2 1 2 0 1 0 1
+0` (`0x10017040`, which holds two more that are never picked); parts of
+characters who are not speaking stay at frame 0, and so do the others while the
+voice's sample is within ±64. The step starts at 0 after a wipe and goes on
+from line to line. During a wipe nothing moves.
+
+`WIPE` kinds (`Graphic_StartWipe` `0x100035f0`). Durations are scaled by
+(1000 − s) / 500, `s` being a setting that is, by its default, the wipe
+speed (`CONFIG.INI` `WipeSpeed` = 500, so as listed; inferred):
+
+| Kind | Transition | Uses |
+|---|---|--:|
+| 0 | none (also every kind below `0x8000` while another setting is 1000: wipes turned off, inferred) | 2 |
+| 1 | cross-fade, 300 ms | 948 |
+| 2 | cross-fade, 1 000 ms | 1 582 |
+| 3 | white at once, then the new screen fades in, 1 000 ms | 5 |
+| 4 | black at once, then the new screen fades in, 1 000 ms | 4 |
+| 5 | cross-fade, 3 000 ms | 0 |
+| `0x100` to `0x6ff` | mask `ALPMASK<nnnn>.ALP`, `nnnn` = low byte; the high byte picks the mask mode (1, 2, 3), from `0x400` up 3 000 ms instead of 1 000 | 0 |
+| `0x8000` | cross-fade, 4 000 ms, whatever the speed | 8 |
+
+A click or Enter ends a wipe (`Fn_WIPE` asks the engine's top input handler,
+which is the message window's `Message_OnInput` `0x100087e0`).
+
+`WIPE` and `PLAYMOVIE` do nothing when the second value `SCRIPT.mod` passes
+to every handler (not a script argument) is `0x8000` or more. `WIPE` also
+does nothing while the engine's flag at `+0x118` is set.
+
+That value, the mode (`GetFunctionMode` `0x100010e0` in `SCRIPT.mod`), is
+0 while the script runs and `0x8000` while `SCRIPT.mod` replays its
+history. The interpreter records the steps of a game in a list (results
+of choices, resource positions, checkpoints that carry the `LOCAL`s
+changed since the checkpoint before); host message `0x16` (`History_Load` `0x10004e70`) reads that list back
+from a stream, and message `0x18` (`History_ReplayTo` `0x10004930`) goes
+back to step `n`. It drops the later steps, clears the locals, applies
+those of every checkpoint up to `n` in order, sets the mode to `0x8000`
+and restarts the script at the last of them; each recorded step it meets is
+taken from the list instead of the player (`History_StepReplay`
+`0x10001050`), and the mode returns to 0 at step `n`. So a handler with mode `0x8000` rebuilds the
+state it would leave without showing, playing or waiting. `Engine.sdll`
+sends both messages, from `Engine_Run` (see "Save and load dialog").
+
+#### Sound
+
+`Sound.sdll` (SHA-256 `8a431807…ed0692f6`) registers `PLAYBGM`,
+`FADEOUTBGM`, `STOPBGM`, `PLAYSE`, `STOPSE`, `WAITSE`, `PLAYVOICE`,
+`STOPVOICE` and `WAITVOICE` (`RegisterSoundFunctions` `0x10004ac0`); the
+scripts never call the voice ones (message voices go through `MESSAGE`).
+Arguments are read as in `Graphic.sdll`.
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `PLAYBGM` (`0x100041f0`) | `STR` name, `INT` loop [1] | music `name`; nothing if it is already playing |
+| `FADEOUTBGM` (`0x10004360`) | `STR` unless [""], `INT` speed [0] | fades the music out, unless it is `unless` |
+| `STOPBGM` (`0x100044e0`) | none | stops the music at once (`Bgm_Stop` `0x10002580`) |
+| `PLAYSE` (`0x100044f0`) | `STR` name, `INT` [0] | sound effect `SOUND/<name>.ogg` (`Se_SetName` `0x10002e10`, `Se_Start` `0x10002ed0`) |
+| `STOPSE` (`0x10004680`) | none | stops the sound effect (`Se_Stop` `0x100031d0`) |
+| `WAITSE` (`0x10004690`) | `INT` timeout [-1], `INT` flags [0] | waits for the end of the sound effect, then stops it |
+
+Music has two channels that take turns (`+0x48` picks one, 0x38 bytes
+each). `PLAYBGM` (`Bgm_Prepare` `0x10001f50`) compares `name` with the
+playing track without regard to case: the same name changes nothing; another
+one fades the playing track out at speed 1 and moves to the other channel.
+An empty name only does that. `Bgm_Start` (`0x10002120`) opens
+`SOUND/BGM/INTORO/<name>.ogg`, if there is one, ahead of
+`SOUND/BGM/<name>.ogg`: the intro plays once, then the track (looped unless
+`loop` is 0). The scripts call `PLAYBGM` 439 times; all names are members,
+and 438 have an intro: the one without is `ENDING`'s `エンディング`, the
+only call with `loop` 0.
+
+`FADEOUTBGM` (`Bgm_FadeOutUnless` `0x100025e0`) fades over
+`xml_script::BGM_FADE_MS[speed]` (1 000, 500, 2 000 ms; 3 and above count
+as 0) scaled by (1000 − s) / 500, `s` a speed the host reports (as for
+`WIPE`). 26 calls have no argument; one passes `03神楽のテーマ`, so the
+music fades unless that track is playing.
+
+`PLAYSE` plays one effect at a time: a new one stops the playing one
+(inferred from `Se_SetName`). Its
+second `INT` does not reach the player (`Se_SetName` takes it and never
+reads it); it matters only when the handler's mode is `0x8000` or more (see
+below). The scripts call `PLAYSE` 480 times with names only, all members of
+`SOUND.cmp`.
+
+`WAITSE` returns when the effect ends, after `timeout` ms if it is not
+negative, or when one of two host checks (input, inferred) fires, unless bit
+0 of `flags` is set. The scripts call it 5 times with no argument.
+
+With mode `0x8000` or more, `PLAYBGM` sets the track up without starting
+it, `FADEOUTBGM` stops the music at once, `PLAYSE` only records the name
+when its second `INT` is not 0, and `WAITSE` does not wait.
+
+#### Maps, uniforms and the job (`SummerRadish.sdll`)
+
+`SummerRadish.sdll` (SHA-256 `1b921ea7…59576565`) is the game's own module.
+Its `InitSystem` export registers `UNISELECT`, `MAPSELECT`, `AUTOSAVE`,
+`TOPLADY`, `BYTEVIEW` and `TITLE` (`RegisterScriptFunction` `0x100068f0`);
+the scripts never call `AUTOSAVE` (`INT`, `STR`, `STR`) or `TITLE`. The
+functions read and write script variables by name, not through results.
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `UNISELECT` (`0x10003d00`) | none | uniform screen (`Uniform_Run` `0x100052c0`, see below); the choice `c` (0 to 2) sets `制服番号` = `c` + 2 and `EV制服` = `c` + 24, the suffixes of "Pictures and wipes" |
+| `MAPSELECT` (`0x100044d0`) | `INT` map [0] | map screen; sets `移動場所` to the number of the place clicked |
+| `TOPLADY` (`0x10004350`) | none | sets `FLAG020` to 4, 5, 3 or 6 when `FLAG001`, `FLAG002`, `FLAG003` or `FLAG004` is the largest, the first one on a tie (`xml_script::TOPLADY_RESULTS`) |
+| `BYTEVIEW` (`0x10003ce0`) | none | when `移動場所` is a place of the shop (10 to 14), shows its picture at (216, 161) for 2 000 ms, scaled as for `WIPE`, or until a click or key (`ByteView_Show` `0x10001080`) |
+
+Places are numbered as in `xml_script::PLACES`: 0 `寮`, 1 `夏蕪`, 2 `駅`,
+3 `道路`, 4 `海`, 5 `ロビー`, 6 `瞬`, 7 `神楽`, 8 `踊子`, 9 `舞`, 10 `フロア`,
+11 `レジ`, 12 `倉庫`, 13 `カフェ`, 14 `店前`. The maps (`xml_script::MAPS`,
+table at `0x100154b0`, 9 words each: picture, click map, highlight
+texture, area count, then pointers to per-area tables: where the highlight
+goes on the screen and where it is in the texture (rectangles of 16 bytes:
+left, top, right, bottom, inclusive), keyboard moves (the areas up, down, left
+and right; an extra first row is for when no area is lit), place numbers and
+face positions):
+
+| Map | Picture | Places, by click-map area |
+|--:|---|---|
+| 0 | `MAP/MAP_HIRU.CGD` (day) | 0 to 4 |
+| 1 | `MAP/MAP_YORU.CGD` (night) | 0 to 9 |
+| 2 | `MAP/TENNAI.CGD` (inside the shop) | 11, 10, 12, 13, 14 |
+
+`Map_Open` (`0x10001f30`) draws on each place the face of cell `v` − 2 of
+`MAP/FACE.TEXB` (98 × 62 cells), `v` being the variable `CHAR_<place>`
+(14 is cell 7); no face outside cells 0 to 7, nor on place 0 of map 1.
+`Map_Run` (`0x10001510`) lights the place under the mouse (area of the
+click map − 1) or the one the keys move to, and returns its number on
+a click or Enter. The mouse counts as moved from 4 pixels on; a click only
+takes the place that is lit. The layers are, back to front, the picture, the
+highlight and the faces, the face of the first area in front of the others
+(layers 1000, 100 + area and area; the lower one is in front). `DAY` calls each map once and the scripts compare `移動場所` with
+every place number; `arb_taiou` calls `BYTEVIEW` 17 times. `CHAR_瞬` is
+never set, so that place never shows a face. `CHAR_バイト` is not a place:
+the scripts set it to 0 or to the heroine of the job shift, which `DAY`
+uses to pick a scene (3 `神楽`, 4 `踊子`, 5 `舞`).
+
+The shop pictures of `BYTEVIEW` (`xml_script::BYTE_PICTURES`) are
+`BYTE/FLOOR`, `REGISTER`, `SOUKO`, `OPENCAFE` and `MISEMAE.CGD`, for places
+10 to 14.
+
+The uniform screen (`0x10004ec0`) shows `UNIFORM/UNICHOICE.CGD` with the lit
+uniform of `UNICHOICE.TEXB` (cells of 362 × 548 in a row, put at (220, 52),
+(20, 52) and (420, 52); tables at `0x100155ec` and `0x1001561c`) by the areas of
+`UNICHOICE.CMAP`. It opens with uniform 0 lit wherever the mouse is; left and
+right move by the tables at `0x10015650` and `0x10015660`. A click or Enter
+cross-fades to `kakunin_a` to `_c`; another one shows the question of
+`KAKUNIN.TEXB` (386 × 90 at (208, 362)) with the lit answer below it in the
+texture (100 × 28 each, at (288, 413) and (414, 413); areas of `KAKUNIN.CMAP`
+from (288, 413)). はい ends the screen. いいえ, a click outside both answers, the
+right button and Escape cross-fade back. It speaks through the sound effect
+player (method `+0x2c`, `SOUND/`): `systemmsg_0000` on opening, `0004`, `0008` or
+`0012` for the uniform shown, `0016` for the question, `0020` for はい and `0024`
+on going back.
+
+Both screens come out of black (`0x10003e10`) and go back to it (`0x10003f50`,
+`0x100040b0`) in 1 000 ms, as long as the cross-fades (`0x10004220`), scaled as
+for `WIPE`; a click or Enter ends the fade.
+
+`UNISELECT` and `MAPSELECT` record their result with the host (message 13,
+`Host_RecordResult` `0x100069c0`). With a mode other than 0 (the value after
+the argument list, see "Pictures and wipes") they show nothing and take the
+recorded result back (message 14, `Host_RestoreResult` `0x10006a10`),
+writing the log line `ユニフォームロードに失敗しました。` or
+`マップロードに失敗しました。` when there is none: the history replay of
+"Pictures and wipes" gives the player's earlier choice back. Both screens
+give up with
+the result −1 when host message 10 answers yes (`Host_IsQuitting`
+`0x10006940`, the engine closing, inferred). `BYTEVIEW` does nothing with a
+mode of `0x8000` or more; `TOPLADY` ignores the mode.
+
+#### Waits and the quit code (`Engine.sdll`)
+
+`Engine.sdll` (SHA-256 `6f14a3ce…5607f4c412`) registers `WAITTIME` and
+`SETQUITCODE` (`RegisterEngineFunctions` `0x10001b50`,
+`RegisterScriptFunction` `0x10006b70`).
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `WAITTIME` (`0x100019e0`) | `INT` ms [0], `INT` flags [0] | waits `ms` milliseconds (`WaitTime` `0x100038e0`) |
+| `SETQUITCODE` (`0x10001ad0`) | `INT` code [0] | hands `code` to the host (message 12, `Host_SetQuitCode` `0x10006c50`) |
+
+`WaitTime` returns when `ms` have passed, when host message 10 answers yes
+(`Host_IsQuitting` `0x10006c10`), or on one of the same two host checks as
+`WAITSE` (input, inferred) unless bit 0 of `flags` is set; bit `0x8000` of
+`flags` reads the time with another host call (message 4 instead of 5 of
+the same service; what differs is not traced). Two other checks pass a
+window message to the host (0 or 1) and keep waiting. With a mode of
+`0x8000` or more `WAITTIME` does nothing; `SETQUITCODE` ignores the mode.
+
+The handler of `WAITTIME` reads the value of its first argument twice:
+when a second argument is given, `flags` is `ms`, not that argument. The
+scripts call it 3 times with one argument (3 000 and 5 000 ms in `START`
+and `DATEVIEW`) and 7 times in `ENDING` with 26 000 or 36 000 ms and
+`0x8001`, which is never read: 26 000 gives `flags` 0 (input ends the
+wait) and 36 000 (`0x8CA0`) sets bit `0x8000`. `ENDING` and `REPLAY` end
+with `SETQUITCODE 1`, then jump to their own `LOOP` block forever: the host
+stops the script on that code (inferred).
+
+#### The hero's name (`NameEntry.sdll`)
+
+`NameEntry.sdll` (SHA-256 `0650077e…92e8394037`) registers `NAMEENTRY` and
+`SETDEFAULTNAME` (`InitSystem` `0x10001020`). Neither reads an argument nor
+the mode; each is called once, with no arguments: `NAMEENTRY` in `START`,
+`SETDEFAULTNAME` at the top of `REPLAY`.
+
+The hero's name lives in four string variables: `PlayerName00` family name
+(`間`), `PlayerName01` given name (`瞬`), `PlayerName02` and `PlayerName03`
+their readings (`はざま`, `しゅん`); those are the values in `SAVE\GLOBAL.DAT`
+and `LOCAL0000.DAT` of an install whose name was never changed. The module
+reads and writes them through the variable service of `SCRIPT.mod`, whose
+host messages are a table of handlers indexed by number (`0x100270f0`,
+registered by `InitModule`). Variables live in two tables, global
+(`0x10028298`) and local (`0x1002829c`, cleared when the history is loaded
+or replayed, `Vars_ResetLocals` `0x1000f9a0`):
+
+| Message | Handler | Effect |
+|---|---|---|
+| 1 | `HostMsg01_CreateValue` `0x10008a50` | a new value (NIL) |
+| 2 | `HostMsg02_SetGlobal` `0x10008ac0` | stores a global (`Var_SetGlobal` `0x1000df30`) |
+| 3 | `HostMsg03_GetGlobal` `0x10008ae0` | looks a global up (`Var_GetGlobal` `0x1000df10`) |
+| 4 | `HostMsg04_SetLocal` `0x10008b00` | stores a local (`Var_SetLocal` `0x1000df70`) |
+| 5 | `HostMsg05_GetLocal` `0x10008b20` | looks a local up (`Var_GetLocal` `0x1000df50`) |
+| `0x1B` | `HostMsg1B_SetByPrefix` `0x10008df0` | stores by a prefixed name (`Var_SetByPrefix` `0x1000e0a0`) |
+| `0x1C` | `HostMsg1C_GetByPrefix` `0x10008e10` | looks a prefixed name up (`Var_GetByPrefix` `0x1000e050`) |
+
+A prefixed name starts with `$` for a global or `@` for a local; the rest
+is the variable's name. A name with another first character is not stored
+and looks up as NIL. A lookup (`VarTable_Get` `0x10006d10`) answers a copy,
+or a new NIL value when there is no such variable, so a missing variable
+reads as 0. NameEntry uses `NameEntry_GetVariable` `0x10002180` (message 3),
+`NameEntry_GetSavedVariable` `0x100022e0` (message 5),
+`NameEntry_SetGlobalString` `0x100020f0` (message 2) and
+`NameEntry_SetString` `0x10002250` / `NameEntry_SetInt` `0x100021c0`
+(message 4); values are written through `+0x88` for a string and `+0x80`
+for an integer. This matches the saves: `GLOBAL.DAT` holds `PlayerName0n`
+and `ChangeName0n`, `LOCAL0000.DAT` holds `PlayerName0n` and
+`ChangePlayerName`. No script reads or writes these variables.
+
+The first values come from `Config.sdll` (SHA-256 `7ccd82f2…6423bb14`):
+its `InitSystem` export runs `Config_Load` (`0x10006900`), which reads
+`@INI/CONFIG.INI` and, for `n` from 0 while `[Player] PlayerNamenn` is
+not empty, stores the value as both a global and a local of that name
+(`Config_SetGlobalString` `0x10007720`, message 2;
+`Config_SetLocalString` `0x100077f0`, message 4). Text values in
+`CONFIG.INI` are written as UTF-8 bytes in hexadecimal (`PlayerName00 =
+E99693` is `間`) unless they start with `@`, which keeps the rest as it is
+(`Config_DecodeString` `0x10003cf0`); `[Char] CHRnnnName` uses the same
+form. The same pass sets the global integer `HAIR<name>` to `0x10000` or 0
+from bit 0 of `CHRnnnCgFlag` when that value has bit `0x8000`
+(`Config_SetGlobalInt` `0x10007690`), the variable `FIXFLAGnnn` of the CG
+mode reads; per-character settings in `SAVE\SMRADISH.INI` `[CharConfig]`
+override those of `[Char]`.
+
+- `NAMEENTRY` (`Fn_NAMEENTRY` `0x100019b0`) opens dialog resource `0x65`
+  over the host window (`NameEntry_DialogProc` `0x10001110`). It fills the
+  four edit boxes (`0x3E9` to `0x3EC`) with `ChangeName0n`, or
+  `PlayerName0n` when that is empty, and stores the result in
+  `PlayerName0n`. Button `0x3ED` puts back `PlayerName0n`. OK converts the
+  text from the ANSI code page, turns `U+E000` to `U+F8FF` into `?`
+  (`NameEntry_MaskPrivateUse` `0x10001080`: `U+F8F0 + n` is how messages
+  name the variables) and refuses an empty box (dialog `0x67`) or one
+  longer than 6 characters (dialog `0x66`). Otherwise it stores each
+  name in `ChangeName0n` (message 2) and `PlayerName0n` (message 4).
+  Cancel closes without storing.
+- `SETDEFAULTNAME` (`Fn_SETDEFAULTNAME` `0x10001ca0`) does the same
+  without the dialog: `PlayerName0n` becomes `ChangeName0n`, or stays when
+  that is empty. A replay thus uses the last names typed.
+
+Both then compare each `PlayerName0n` (message 3) with the value message 5
+returns and set the integer `ChangePlayerName`: bit 0 when the family or
+given name differs, bit 1 when either reading does. `Message.sdll` uses bit
+0 for the name plate and bit 1 for the voice (see "Messages and choices").
+
+#### The title menu (`EasyTitle.sdll`)
+
+`EasyTitle.sdll` (SHA-256 `62132bf2…65d55c6907`) registers `EASYTITLE`
+(`InitSystem` `0x10001220`, `Fn_EASYTITLE` `0x100010a0`).
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `EASYTITLE` | `STR` ini, `INT` page [0] | shows the title menu that `ini` describes from page `page`, and stores the name of the chosen button in the `LOCAL` string `RESULT` |
+
+`START` calls it once, in block `TITLEMENU`, with `@INI/EASYTITLE.INI` and
+0, then compares `RESULT` with `START`, `_CG`, `_SOUND` and `_REPLAY` and
+jumps back to `TITLEMENU`. With a mode other than 0 it shows nothing and
+`RESULT` becomes empty.
+
+`EasyTitle_Load` (`0x10002ec0`) reads the INI (`INI.cmp` member, UTF-16LE
+without BOM, `KEY = value` lines under `[SECTION]`, `#` comments):
+
+- `[TOTAL]`: `TITLEMAX` pages, `TEXNAME` the picture the buttons are cut
+  from (`GRAPHIC/TITLE/TITLECHIP.TEXB`).
+- `[TITLEnnn]`, one per page: `BASE` background picture, `ALIGN-X` and
+  `ALIGN-Y` (`CENTER` 0, `TOP` or `LEFT` 1, `DOWN` or `RIGHT` 2, `ABSOLUTE` 3,
+  table at `0x10012044`) placing the buttons inside `DRAWAREA`, `CHIPMAX`
+  and `CHIPnnn` = the number of a `[CHIPnnn]` section. Buttons stack
+  vertically, `SIZE` pixels each.
+- `[CHIPnnn]`: `NAME`, `FLAG`, `AREA` (the button in `TEXNAME`),
+  `DRAWAREA`, `CLICKAREA` and `SIZE`. Rectangles are
+  `x,y,width,height,0`.
+
+The picture of the lit button is the one right of `AREA` in `TEXNAME`, as
+large. In the game the column starts at `DRAWAREA`'s top plus half of what
+its `SIZE`s leave free (negative with five buttons: 200 in 192), and each
+button is centred in its `SIZE`.
+
+A button is kept when `EasyTitle_ChipEnabled` (`0x100013d0`) says so:
+`START`, `CONFIG` and `EXIT` always; `LOAD` when a host call answers yes
+(there are saves, inferred); any other only when `FLAG` is empty or names
+a variable whose integer is not 0 (looked up with message `0x1C` of the
+variable service, by the whole text, so a missing one locks the button:
+`$clear` is the global `clear`, set
+to 1 by the endings in `lastday` and `rnro_end`). A name `PAGEn` turns
+to page `n` instead of returning.
+
+`EasyTitle_Run` (`0x100024b0`) follows the mouse and the keys and returns
+the name clicked; `EasyTitle_Choose` (`0x10002420`) handles three of them
+itself:
+
+- `LOAD` opens the load screen; it returns only when a game was loaded
+  (host message 10, `Host_IsQuitting` `0x10004530`), else it shows the page
+  again (a load stops the script, inferred).
+  The menu is hidden before the load screen opens.
+- `CONFIG` opens the settings and stays.
+- `EXIT` hides the menu and sets the quit code −1 (host message 12,
+  `Host_SetQuitCode` `0x10004570`).
+
+`EasyTitle_ShowPage` (`0x10002120`) brings every page in, and takes the
+menu away to the scene behind it, with a cross-fade of 500 ms that a click
+or Enter ends. The button under the mouse lights once the mouse has moved 4
+pixels or more on either axis, so it does not take the light from the keys;
+Up and Down go around the column, and start at its last and first button
+when none is lit. A click counts only on the lit button.
+
+In the game, page 0 holds `START`, `LOAD`, `CONFIG`, `PAGE01` (once
+`clear`) and `EXIT`; page 1 the three `$clear` extras `_CG`, `_SOUND` and
+`_REPLAY`, and `PAGE00`.
+
+#### The extras (`EasyOmakeMode.sdll`)
+
+`EasyOmakeMode.sdll` (SHA-256 `d9fe9c08…750c613501`) registers
+`EASYSOUNDMODE`, `EASYCGMODE` and `EASYREPLAYMODE` (`InitSystem`
+`0x100055b0`). Each takes the `STR` path of its INI, does nothing with a
+mode other than 0, and runs its screen until the player leaves it. `START`
+calls each once, for the title buttons `_SOUND`, `_CG` and `_REPLAY`.
+
+| Function | Handler | INI |
+|---|---|---|
+| `EASYSOUNDMODE` | `Fn_EASYSOUNDMODE` `0x10005280` | `@INI/SOUNDMODE.INI` |
+| `EASYCGMODE` | `Fn_EASYCGMODE` `0x10005390` | `@INI/CGMODE.INI` |
+| `EASYREPLAYMODE` | `Fn_EASYREPLAYMODE` `0x100054a0` | `@INI/REPLAYMODE.INI` |
+
+The places of the click map are the chips of the `## EasySelect` part,
+from 0: first the slots of a page, then the buttons, whose lit picture is
+their `AREA` at `POS`. A chip lights when the mouse has moved 4 pixels or
+more, or by the keys (`EasySelect.sdll` `0x10002060`; from no chip, a key
+goes to chip 0). Every change of screen is a cross-fade of 1000 ms
+(`0x100051d0`), but turning a page is not. The right button opens the
+popup menu (`0x100077d0`).
+
+The rows of thumbnails and scenes in `TEXNAME` start at `CGSTART`, each
+`CGWIDTH` × `CGHEIGHT`, in three columns: locked, plain and lit
+(`0x10001220`, `0x10005850`). A slot with no entry shows `NOAREA`, and
+`SELECTAREA` frames the lit slot. `PAGE0AREA` moved right by the page
+(from 1) times its width is the page number at `PAGE0POS`; `PAGE1AREA` is
+the number of pages in the same way. The titles of the sound mode have
+four columns: plain, lit, and the same two for the track picked last.
+
+The INIs use the layout of `EASYTITLE.INI`. All three have `[TOTAL]`
+`BASENAME`, `TEXNAME` and `MAPNAME` (background, button pictures, click
+map) and button numbers in the click map (`EXITNO`; `PREVPAGENO`,
+`NEXTPAGENO` or `PREVNO`, `NEXTNO`, `PLAYNO`, `STOPNO`). The CG and replay
+screens show `INDEXMAX` thumbnails a page; an entry stays locked until
+the variable its `FLAG` names (`$name`, a global) is not 0.
+
+- CG mode: `CGMAX` sections `[GRAPHICnnn]` of `COUNT` pictures
+  (`CGModeEntry_Load` `0x100039f0`), each `CGnnn` base name, `FLAGnnn`,
+  `MODEnnn` and `FIXFLAGnnn`. The viewer (`CGMode_View` `0x10002090`)
+  opens `GRAPHIC/<base><suffix>.CGD`, the suffix encoded as in "Pictures
+  and wipes" from each value of the `MODEnnn` list in turn (`24,25,26`:
+  `X`, `Y`, `Z`), OR the integers of the variables listed in
+  `FIXFLAGnnn` (`$HAIR<name>`: `_H`). A click shows the next picture;
+  the keys scroll one larger than the screen by 64 pixels, and dragging
+  moves it (`0x100014d0`), but every picture of the game is 800 × 600.
+  Pictures not seen are passed over; the right button goes back to the
+  thumbnails. The 31 entries give 87 pictures, 121 with those of the other
+  hair, all in `GRAPHIC.cmp`.
+- Sound mode (`SoundMode_Load` `0x10008fe0`): `SOUNDMAX` sections
+  `[SOUNDnnn]` (`SoundModeEntry_Load` `0x100082d0`) with `NAME`, `AREA`
+  (the title's picture in `TEXNAME`: x, y, width, height and two unused
+  zeros), `LOOP` (`TRUE`, compared without regard to case, or anything
+  else for once) and `FLAG`; `TITLEMAX` sections `[TITLEnnn]`
+  (`SoundModeTitle_Load` `0x100075e0`) with `NO`, `POS` and `ANIME`
+  (x, y; not in this game's INI), the slots of
+  one page: track `i` shows on page `i / TITLEMAX` in slot `i % TITLEMAX`.
+  Each entry is read inside its own `try`: an empty `NAME`, a negative
+  `NO`, or a `FLAG` variable that is missing or 0 drops that entry and
+  the later ones move up. Picking a track (`SoundMode_Play` `0x10007be0`)
+  hands `NAME` and the loop flag to the host's music interface (the
+  object behind `PLAYBGM`), so `NAME` is a track of `SOUND/BGM/` and its
+  intro plays first as in "Sound"; all 14 names are members. Back and
+  next go around the list; without a track yet, back is the last one and
+  play does nothing. The screen
+  fades the music out (`FADEOUTBGM` speed 0) when it opens and when it closes (`SoundMode_Run`
+  `0x10007760`). While a track plays, `ANIMEMAX` frames of `ANIMEAREA`
+  (laid side by side in `TEXNAME`) cycle every `ANIMETIMING` ms
+  (`SoundMode_Animate` `0x10007ec0`), drawn at `ANIMEPOS`, or, when it is
+  empty, at the playing slot's `ANIME` while its page shows. `PLAYNO`,
+  `STOPNO`, `PREVNO`, `NEXTNO` and `EXITNO` are the buttons in the click
+  map.
+- Replay mode: `REPLAYMAX` sections `[REPLAYnnn]` with `SCRIPT` and
+  `FLAG` (`ReplayEntry_Load` `0x10006270`), placed by `[INDEXnnn]`. Picking
+  an unlocked one (`ReplayMode_Click` `0x10005dc0`) stores `SCRIPT` in the
+  `LOCAL` string `RESULT` and asks the host to run the script `REPLAY`
+  (message `0x1D` with −1 and 1). `REPLAY` hides the window, calls
+  `SETDEFAULTNAME`, `CALL`s the file named by `RESULT` (`HREP_KGR1` …) and
+  ends with `SETQUITCODE 1`, which returns control to the replay screen;
+  a result of `0x80` or more leaves it closed (the engine quitting,
+  inferred). `[TOTAL]` `BGMNAME` and `BGMLOOP` restart the music
+  afterwards.
+
+`tests/summer_radish_game_data.rs` (`summer_radish_scripts_follow_the_engine`,
+`summer_radish_function_calls_fit_their_handlers`) checks all of this on the
+167 scripts.
+
+### Profiles (`*.INI`, `LocalProfile.mod`)
+
+Every `.INI` the engine reads goes through `LocalProfile.mod`: the eight members of `INI.cmp` (`CGMODE CONFIG DEBUG
+EASYTITLE GRAPHIC MESSAGE REPLAYMODE SOUNDMODE`), the root `ENGINE.INI`
+and `SAVE\SMRADISH.INI`. Its host messages (table `0x1000f098`):
+
+| Message | Handler | Effect |
+|---|---|---|
+| 0 | `Profile_Open` `0x10002b80` | allocates a profile (0x101C bytes) and loads a file |
+| 1 | `Profile_Close` `0x10002d50` | `Profile_Save`, then frees the profile |
+| 2 | `Profile_GetString` `0x10002a90` | value, or the given default |
+| 3 | `Profile_GetInt` `0x10002ab0` | `_wtol` of the value, or the given default |
+| 4 | `Profile_SetString` `0x10002ae0` | sets a value, marks the profile changed |
+| 5 | `Profile_SetInt` `0x10002b10` | the same with `%d` |
+
+`Profile_Load` (`0x100029e0`) opens a name starting with `@` as it is
+(through `FileSystem.mod`, so `@INI/CONFIG.INI` comes from `INI.cmp`);
+any other name is put after the `FileSystemSaveFolder` path, unless
+`FileSystem.mod` message `0x17` answers true for it (not traced). The whole file is read,
+an LF is put after it, and `Profile_Parse` (`0x10002820`) splits the
+UTF-16LE text (no BOM) into lines:
+
+- A line ends with CR LF, LF or a lone CR.
+- `#` in the first column makes a comment; elsewhere it is plain text.
+- `[` in the first column names a section: the name runs from the next
+  character to the first `]` found from the character after that, or to
+  the end of the line (`[]` names a section `]`). The line itself creates
+  nothing; a section exists once a key is stored in it.
+- Any other line is `key = value`. The key is everything before the first
+  `=`; tabs become spaces and trailing spaces are cut, leading ones are
+  kept. The value starts after the spaces and tabs that follow the `=`,
+  with the same tab and trailing-space rule. Keys before the first section
+  go to the section `""`.
+- A line with no `=` (an empty line too) is not skipped: the key scan
+  steps over the line's zeroed end and reads on into the following lines
+  until it meets a `=`. No shipped or engine-written profile has one.
+
+Sections are a vector of 0x110-byte records (name of 128 UTF-16 units,
+then a vector of keys); each key is a 0x400-byte block with the key at 0
+and the value at 0x200. Names are compared with `wcscmp`, so case matters.
+A section named twice is the same section, a key set twice keeps its first
+place and takes the last value. Asking for a key of a missing section
+creates the section, empty (`Profile_FindSection` `0x100025e0`). The parse
+buffers are 128 units for the key and 384 for the value, and the stored
+value has room for 256: longer ones overrun.
+
+`Profile_Save` (`0x100012d0`) runs only when a set message changed the
+profile, and only when message `0x17` answers true for its path (the
+test `Profile_Load` makes). It writes every section
+in order as `[name]` LF, then `key=value` LF for each key, in UTF-16LE
+without a BOM. Comments, spacing and CR are lost. `SAVE\SMRADISH.INI` is
+such a file: `[CharConfig]` with `CHRnnnFontName`, `FontColor` (in decimal; the hex
+`CONFIG.INI` `[Char]` value `00F0F0F0` is `15790320` here), `FontFlag`,
+`VoiceFlag` and `CgFlag` per character (see
+"The hero's name" for how `Config.sdll` uses them).
+
+The shipped members mix CR LF (`CGMODE DEBUG EASYTITLE GRAPHIC REPLAYMODE
+SOUNDMODE`) and LF (`CONFIG MESSAGE`). Values are plain text, except the
+hex-encoded UTF-8 strings of `CONFIG.INI` (see "The hero's name").
+
+#### `ENGINE.INI` (`StackWorkFile1.0`)
+
+`FileSystem.mod` (`FileSystem_OpenWorkFile` `0x100010b0`, called with a
+path under `WorkDirectory` by `0x10001270`) reads the first 0x180 bytes of
+a loose file and, when they start with `StackWorkFile1.0`, reads the rest
+as a wrapped file:
+
+```text
+0x000  "StackWorkFile1.0"
+0x010  note, Shift-JIS, 64 bytes      「不明だけど圧縮した奴」
+0x050  method, Shift-JIS, 176 bytes   「かわら単純バイト圧縮」 = compressed
+0x100  u32 skip                       extra header bytes (0)
+compressed (method compared on 21 bytes with 0x1000e230):
+0x104+skip  u32 stream size, u32 data size, the LZ stream of the packs
+otherwise:
+0x104+skip  u32 (not read), u32 data size, the data
+```
+
+Any other file is read as it is. `ENGINE.INI` is 1024 bytes: a 756-byte
+stream that unpacks to a 1572-byte profile (`[Window]` 800 × 600,
+`[ShortCut]`, `[Debug] INI = @INI/DEBUG.INI`, `[SaveFile]` `Folder`,
+`GlobalData = SAVE\GLOBAL.DAT`, `LocalData = SAVE\LOCAL%04d.DAT`,
+`[PackFile]` `File000`..`File004` = `VOICE GRAPHIC SCRIPT SOUND INI`,
+`[ExtendModule]` `Module000`..`Module009`, the `.sdll` modules loaded after
+`Engine.sdll`).
+
+`overflow_mainsystem::ini` (`Profile`, `WorkFile`, `read_profile`) follows
+these rules, keeps every line so an unedited profile rebuilds byte for
+byte, and writes the engine's form with `Profile::to_engine_bytes`;
+`summer_radish_profiles_read_and_rebuild` checks the eight members,
+`ENGINE.INI` and `SMRADISH.INI`.
+
+### Saves (`SAVE\GLOBAL.DAT`, `SAVE\LOCALnnnn.DAT`)
+
+`SCRIPT.mod` writes both into streams the host opens; `ENGINE.INI`
+`[SaveFile]` names them (`GlobalData = SAVE\GLOBAL.DAT`, `LocalData =
+SAVE\LOCAL%04d.DAT`). Which module picks the slot (EasySaveLoad, presumably)
+is not traced. Each ends with a 4-byte mark that the loader checks first,
+seeking to 4 bytes before the end, then reads from the start. Numbers are
+little-endian; text is a `u16` count of UTF-16 units, then the units.
+
+| Message | Handler | Effect |
+|---|---|---|
+| 0 | `HostMsg00_StartScript` `0x10008a20` | clears the locals and the history, then runs a script |
+| `0x0D` | `HostMsg0D_RecordChoice` `0x10008bf0` | records a choice in the history (`History_RecordChoice` `0x100045c0`) |
+| `0x10` | `HostMsg10_StepValue` `0x10008c50` | value `j` of recorded step `i` (`History_StepValue` `0x10001b70`): it reads the step's `RESOURCE` again from its script; 0 for a step before the last restart |
+| `0x11` | `HostMsg11_StepCount` `0x10008c70` | number of recorded steps (`History_StepCount` `0x10001200`) |
+| `0x13` | `HostMsg13_SaveGlobal` `0x10008c90` | writes `GLOBAL.DAT` (`Global_Save` `0x1000e220`) |
+| `0x14` | `HostMsg14_SaveHistory` `0x10008cb0` | writes a `LOCAL` file (`History_Save` `0x10001e20`) |
+| `0x15` | `HostMsg15_LoadGlobal` `0x10008cd0` | reads `GLOBAL.DAT` (`Global_Load` `0x1000f260`) |
+| `0x16` | `HostMsg16_LoadHistory` `0x10008cf0` | reads a `LOCAL` file (`History_Load` `0x10004e70`) |
+| `0x1D` | `HostMsg1D_RunScript` `0x10008e30` | runs a script; with a last argument of 1 it records a restart first (`History_RecordRestart` `0x10003c40`) and puts the locals and the history back at the end |
+
+A value (`Value_Write` `0x10005e90`, `Value_Read` `0x100060e0`) is a `u16`
+tag and its data:
+
+| Tag | Data | Value |
+|---|---|---|
+| `0x8000` and up | none | `INT`: bits 0–13, or −0x4000 to −1 when bit 14 is set (written for −0x4000 to 0x3FFF) |
+| 1 | `i32` | `INT` outside that range |
+| 2 | `u16` count, UTF-16 | `STR` (read into a 4 096-unit buffer without a check) |
+| 3 | `u32` | `BOOL` |
+| 4 | `u32` | `FLOAT` (`f32` bits) |
+| other | none | `NIL` |
+
+Inside the engine a value's type is 1 `BOOL`, 3 `INT`, 4 `FLOAT`, `0x4002`
+`STR` (bit `0x4000`: it owns its string); the saved tags are a separate
+numbering. Names longer than `0xFFF` units make both loaders fail.
+
+#### `GLOBAL.DAT`
+
+```text
+globals  { u16 len, name, value }...  u16 0xFFFF      VarTable_Write 0x10006770
+tables   { u16 len, key,                                Global_Save
+           { u16 flag, value }...  u16 0xFFFF }...  u16 0xFFFF   FlagTable_Write 0x10006510
+"GLBL"
+```
+
+The globals are every `GLOBAL` variable, in name order (a `std::map` on
+the UTF-16 units): `PlayerName0n`, `ChangeName0n`, `HAIR<name>`, `CGnnnn`
+(pictures seen), `ロゴ表示`, `初回起動`. Each table holds the `GSCRIPT`
+flags of one script file, the "already read" and "already chosen" marks of
+"XML scripts", in flag order; a flag never set is absent. Its key is
+`<file>.v%08X` (`ScriptFile_SetName` `0x100139e0`): the file name and the
+version the file was loaded with, the `+6` word of its index entry (see
+"Packs"): `PRORO.v02000000`, `PRORO2.v02000001`.
+
+#### `LOCALnnnn.DAT`
+
+A game is the list of steps the interpreter recorded (see "Pictures and
+wipes" on how a load replays them). `History_Save` writes each step as a
+`u16` kind and its data, then `0x8000` and `BKLG`:
+
+| Kind | Data | Step |
+|---|---|---|
+| below `0x8000` | none | the `RESOURCE` with that number ran (`RecordResourcePosition` `0x100047f0`) |
+| `0xFFF0` (−16) | `i32` enabled, `i32` choice | a choice (`History_RecordChoice`); `SELECT` sends the mask of enabled choices (inferred) and the choice from 0 |
+| `0xFFFC` (−4) | place | back from a `CALL` (`History_RecordReturn` `0x10004340`) |
+| `0xFFFD` (−3) | place | a `CALL` (`History_RecordCall` `0x100040b0`, from `Call_Execute`) |
+| `0xFFFE` (−2) | place, then `{ u16 len, name, value }... u16 0xFFFF` | a file started (`History_RecordCheckpoint` `0x10003e10`, from the run loop `Script_RunLoop` `0x10010000`): the first file and each `JUMP` to a file, with the `LOCAL` variables that are new or changed since the checkpoint before (`Vars_TakeChanged` `0x100074f0` compares them with a copy) |
+| `0xFFFF` (−1) | none | `GAMESTART` ran (`GameStart_Execute` `0x10011f90`), or host message `0x1D` ran a script |
+
+A place (`History_WritePlace` `0x10001cd0`, `History_ReadPlace`
+`0x10001140`) is the file name, the block label (empty for the top of the
+file) and the `u32` version. The loader reads no data for the other kinds
+from `0x8000`; the writer never makes them. So a file starts `FE FF`, the
+kind of its first checkpoint, not a byte order mark.
+
+The four saves of a test run decode as: `START` checkpoint, choice `0, 0`
+(`START` has a `UNISELECT` but no `SELECT`), restart (its `GAMESTART`), `PRORO` checkpoint
+with ten locals (`PlayerName0n`, `ChangePlayerName`, `RESULT`, `制服番号`,
+`EV制服`, `時間`, `進行状況`), resources 0 to 44, and in the save after the
+first choice, choice `3, 1` and resources 82 and 83. The locals of a
+longer game are spread over its checkpoints: `LocalData::last_checkpoint`
+puts them together.
+
+`overflow_mainsystem::xml_save` (`GlobalData`, `LocalData`, `Record`,
+`Value`) reads and writes both; `vntools ms save` shows them, and
+`summer_radish_saves_parse_and_rebuild` rebuilds every file of `SAVE\` byte
+for byte and checks flags against the scripts' `GSCRIPT` numbers.
+
+#### Save and load dialog (`SummerRadish.sdll`)
+
+`ENGINE.INI` `[ExtendModule]` loads ten modules (Graphic, Message, Sound,
+Config, PopupMenu, NameEntry, SummerRadish, EasySelect, EasyTitle,
+EasyOmakeMode). `EasySaveLoad.sdll` and `EasyConfig.sdll` sit in `module\`
+but are never loaded, and `[SaveFile]` has no `INI` key, so the
+`EasySaveLoadINI` variable that `Engine.sdll` publishes
+(`Engine_ReadSaveFileKeys` `0x10003320`) stays empty.
+
+`Engine.sdll` owns the save service (host service 2, `SaveService_Instance`
+`0x10003dc0`, vtable `0x100114bc`) and leaves the screens to a menu object
+a module registers with `SaveService_SetMenu` (slot 0). Of its methods:
+
+| Offset | Method | Does |
+|---|---|---|
+| `+0x04` | `SaveService_Save` `0x10003b40` | writes `GLOBAL.DAT`, then `LOCAL%04d.DAT` for a slot ≥ 0 |
+| `+0x08` | `SaveService_Load` `0x10003c00` | keeps the slot and sets quit code `0x40` (`Engine_RequestLoad` `0x100036a0`); `Engine_Run` (`0x100036d0`) restarts the script from that save |
+| `+0x0C` / `+0x10` | `SaveService_CanSave` / `CanLoad` | in a game and the menu says yes (menu `+0x08` / `+0x04`) |
+| `+0x14` / `+0x18` | `SaveService_OpenSave` / `OpenLoad` | menu `Open(1)` / `Open(0)` |
+| `+0x1C` | `SaveService_QuickSave` `0x10003cf0` | sends the main window the engine's registered message with `wParam` 4 (`Engine_SendServiceMsg` `0x10004fe0`); its handler (`Engine_ServiceMsgProc` `0x10005c80`) calls `SaveService_DoQuickSave` (`0x10003b20`), menu `+0x0C` |
+| `+0x20` | `SaveService_HasSaves` | menu `+0x04` (the title's `LOAD` button) |
+| `+0x2C` | `SaveService_QuickLoad` `0x10003d90` | loads the menu's quick slot when menu `+0x10` says so |
+
+`Engine_Run` (`0x100036d0`) runs the game as a loop over quit codes. Each
+pass sets the globals `初回起動` and `ロゴ表示` (both 0 on the first pass, both
+−1 on the others, but for `ロゴ表示` after quit code 1), runs a script, then calls
+`SaveService_Save(−1)`, which writes only `GLOBAL.DAT`. The first pass and
+quit code `0x80` (タイトルに戻る) run the `START` script from nothing (host message 0,
+`Host_RunScript` `0x10006e90`). Quit code 1 (the end of the
+credits or of a replay scene) runs `START` again with `ロゴ表示` set to the
+local `次回ロゴ`, which the endings set to 0 to 7 to pick the voice of the logo. Quit code `0x40` replays
+from the value `Engine_RequestLoad` (`0x100036a0`) stored:
+
+- **−1** comes from `SaveService_Load` and `QuickLoad`, which first put the
+  slot at `+0x0C`. `SaveService_LocalReadable` (`0x10003a60`) opens
+  `LOCAL%04d.DAT` and hands it to `SCRIPT.mod` (message `0x16`,
+  `History_Load`). If that works, the engine asks for the number of
+  recorded steps (message `0x11`, `Host_HistoryStepCount` `0x10006c90`)
+  and replays to the last one (message `0x18`, `Host_ReplayTo`
+  `0x10006e10`). If the file is missing or does not read, no script runs:
+  the quit code stays −1 and the loop ends, so the game closes.
+- **A step `n` ≥ 0** comes from the host's `+0x4C` method
+  (`Host_RequestReplay` `0x10002c40`). The history in memory is replayed
+  to step `n` directly, with no file read.
+
+Any other quit code ends the loop and the game. Examples are `0x81`
+(ゲームを終了する) and −1 (`EXIT`).
+
+`SummerRadish.sdll` registers the menu (`SaveMenu_Instance` `0x10002950`,
+vtable `0x100125ec`):
+
+| Offset | Method | Does |
+|---|---|---|
+| `+0x00` | `SaveMenu_Open` `0x10003c70` | lists the slots and opens dialog 101 (mode 0 load, else save) |
+| `+0x04` | `SaveMenu_HasSaves` `0x100026c0` | some `Title%03d` of slot 100 or 0..49 is not empty |
+| `+0x08` | `SaveMenu_CanSave` | always 1 |
+| `+0x0C` | `SaveMenu_QuickSave` `0x100027d0` | saves slot 100 with the end `【クイックセーブ】` and no comment |
+| `+0x10` | `SaveMenu_HasQuickLoad` | always 0: quick load is off |
+| `+0x14` | `SaveMenu_QuickSlot` | 100 |
+
+Dialog 101 (`SaveMenu_DialogProc` `0x100029a0`) is a plain Windows dialog:
+a list box (`0x3E9`, MS ゴシック 14), a comment box (`0x3EB`), OK and
+Cancel. Load mode: caption `ＤＡＴＡＬＯＡＤ`, button `読み込み`, the list
+starts with the quick save, OK only on a used slot, the comment read-only.
+Save mode: caption `ＤＡＴＡＳＡＶＥ`, button `保存`, the comment editable,
+and a used slot asks dialog 102 (`上書きします。よろしいですか？`) first.
+`SaveMenu_ListSlots` (`0x10003530`) builds one line per slot 0..49: the
+`Title%03d` text, `《情報不明》` when the file exists without a title,
+`----------[ データなし ]----------` when it does not
+(`----------[ QUICK-SAVE ]----------` / `《情報不明のクイックセーブ》` for
+slot 100). Slot `n` is `LOCAL%04d.DAT`; its title and comment are
+`Title%03d` and `Comment%03d` in `[SaveData]` of the profile
+(`CFGProfileName`, `SMRADISH.INI`).
+
+`SaveMenu_Save` (`0x10002810`) reads the local `進行状況` (set by the
+scripts to `プロローグ`, `【８月　５日（火）】`…; `【状況データなし】` when
+empty) and `SaveMenu_WriteTitle` (`0x10002420`) calls `SaveService_Save`,
+then stores the title `%4d年%2d月%2d日(%s) %2d時%2d分　%s` (local time,
+weekday 日..土, numbers padded with spaces) and the comment. `AUTOSAVE n`
+(`SaveMenu_AutoSave` `0x10002680`) would save slot 50 + `n` for `n` in
+0..9, but no script calls it.
+
+`overflow_mainsystem::xml_save::slots` holds these numbers and
+`slots::title`; `summer_radish_save_dialog_titles_match_the_saves` checks
+that every title in `SMRADISH.INI` has its `LOCAL` file and ends with that
+file's `進行状況`.
+
+#### Popup menu (`PopupMenu.sdll`)
+
+A right click opens a Windows menu (`Popup_ShowGameMenu` `0x10001640`);
+`Popup_Open` (`0x10002120`) loads menu 200 (shortcuts with Ctrl) when the
+`SYSShortCut` variable (`ENGINE.INI` `[ShortCut] Use`, here `AC`) holds a
+`C`, else menu 201 (Alt). Each has four popups:
+
+| Popup | Items |
+|---|---|
+| `POPUP0` (title) | ゲームに戻る, 環境設定, タイトルに戻る, ゲームを終了する |
+| `POPUP` (game) | ゲームに戻る, LOAD (L), SAVE (S), 一つ前の選択肢に戻る, 環境設定 (C), スキップ (N), 自動送り (A), メッセージ履歴 (B), グラフィックのみ表示 (G), タイトルに戻る, ゲームを終了する (Q) |
+| `BACKLOG` | 履歴に戻る, ゲームに戻る (B), 音声再生 (P), ここから再開 |
+| `REPLAY` | 回想に戻る, the game items without LOAD/SAVE/back, 回想メニューに戻る (`0x9C48`) |
+
+`Popup_GameCommand` (`0x100019a0`): `0xC9` LOAD and `0xCA` SAVE open the
+save service's dialogs when `CanLoad` / `CanSave` allow; `0xCB` asks
+through a host call (`+0x48` with `0x80`; 6 = yes) and then goes back to
+the previous choice (below); `0xD2` (title) and `0xD3` (quit) use the
+same host call with 1 and 0. That call is `Host_Confirm` (`Engine.sdll`
+`0x10002be0`). It passes the kind to a handler that a module registers
+through host `+0x44`. With no handler it answers 7 (no). After a yes (6),
+kind 0 sets quit code `0x81` and kind 1 sets `0x80`; for any other kind it
+only returns the answer. `Popup_GameKey`
+(`0x10001890`) maps the letters to the same commands.
+
+Modules find each other through host service `0x80`, a registry of five
+objects. Each object has a setter and a getter. `Message.sdll`
+(`Message_RegisterServices` `0x10001480`) registers its message window
+object (vtable `0x100183e8`) through `+0x0C`, and the getter for it is
+`+0x10`. The voice player is behind getter `+0x18`, and the message
+settings (skip, auto) are behind `+0x20`. `PopupMenu.sdll` looks up the
+same objects, so `0xCB` calls the message window's `+0x20` with 1, which is
+`Message_BackToChoice` (`0x10001b20`):
+
+- It asks `SCRIPT.mod` for the number of recorded steps (message `0x11`)
+  and reads value 0 of each step (message `0x10`) from the last one back.
+  A step is a `RESOURCE` that ran (`RecordResourcePosition`), so value 0 is
+  0 for a message and 1 for choices. `GAMESTART`, or a script run through message `0x1D`,
+  adds a step of its own (`History_RecordRestart`) whose only value is
+  `INT −1`. When the last step itself has value 1, the
+  search starts one step earlier, so right after a choice it goes back to
+  the choice before that one (inferred).
+- It stops at the first step whose value is 1 (a choice) and calls host
+  `+0x4C` (`Host_RequestReplay`) with that index. The replay then stops
+  at the choice, and the player picks again.
+- If it meets −1 first (the start of the current script run), or there
+  are no steps left, it does nothing and returns false.
+
+Called with 0, it only reports whether such a step exists. That is how the
+popup greys out 一つ前の選択肢に戻る.
+
+The message window also has a `QUICKSAVE` button (`MESSAGE.INI` `Menu06`).
+`Message_ButtonCode` (`0x10001050`) turns button names into codes:
+
+| Name | Code |
+|---|---|
+| `SKIP` | `0x8010` |
+| `AUTO` | `0x8011` |
+| `BACKLOG` | `0x12` |
+| `SYSTEM` | `0x13` |
+| `CLOSE` | `0x14` |
+| `CONFIG` | `0x17` |
+| `QUICKSAVE` | `0x8015` |
+| `QUICKLOAD` | `0x8016` |
+| anything else | 0 |
+
+A click goes to the window's input handler (`Message_OnInput`
+`0x100087e0`, which the host calls each frame). For `0x8015` the handler
+does the following:
+
+1. Shows the `QSaveArea` picture at `QSavePos` (`MESSAGE.INI`), when there
+   is one.
+2. Calls `SaveService_QuickSave` (service 2, `+0x1C`), which saves slot 100.
+3. Waits 500 ms.
+4. Hides the picture again.
+
+`0x8016` calls `SaveService_QuickLoad` (`+0x2C`), which does nothing here
+because the save menu turns quick load off.
+
+#### Settings (`Config.sdll`) and key selection (`EasySelect.sdll`)
+
+`CONFIG` (title menu and popup menu, both through host calls, so the
+path is inferred) opens the property sheet `環境設定` of `Config.sdll`
+(`PropertySheetA`). `CONFIG.INI` `[System] View` lists its pages by letter,
+in order: `B` 基本 (dialog 9: message, auto and skip speeds, wipe speed),
+`S` サウンド (115: voice, BGM and effect volumes and mutes), `F` フォント
+(117: per-character font, bold, colour), `V` ボイス (119: voice per
+character), `H` ヘア (118), `v` 画面 (120: full screen or window), `s`
+可変速再生機能 (116: voice speed), `I` 情報 (121; the text is likely `[System] Info`). The game
+has `BSFVHvsI`, all eight. The values go to the profile's `CFGMess`,
+`CFGWipe`, `CFGSound`, `CFGSpeech`, `CFGGraphic` and `CharConfig`
+sections (see "Profiles").
+
+`EasySelect.sdll` registers `EASYSELECT` (ini `STR`, flag `INT`; result
+in the `LOCAL` `RESULT`, recorded for replay), which no script calls, and
+host service `0x8000`, which `EasyOmakeMode.sdll` takes for keyboard
+movement in its screens: the `## EasySelect` part of `CGMODE.INI`,
+`SOUNDMODE.INI` and `REPLAYMODE.INI` (`[CHIPS]` `CHIPMAX`, `LAYERPOS`;
+`[CHIPnnn]` `KEYUP`/`KEYDOWN`/`KEYLEFT`/`KEYRIGHT` = the chip each arrow
+moves to, optional `AREA`/`POS`).
+
+### Asset census
+
+The game test `summer_radish_asset_census` sets every name the scripts and
+the INIs ask for against the members of the packs (names compared in
+upper case):
+
+- Scripts: the pictures of `LOADBACK`, `LOADEVENT`, `LOADCHAR` and
+  `LOADADDCHAR` (with a suffix the scripts compute, any member of that
+  base name), the tracks and effects of `PLAYBGM`, `FADEOUTBGM` and
+  `PLAYSE` with the intros of those tracks, and the voices of `MESSAGE`
+  (5 319 takes: 5 012 voices and 307 renamed takes).
+- `SummerRadish.sdll`: the map, job and uniform pictures it names in code
+  (see "Maps, uniforms and the job").
+- INIs: the 18 `GRAPHIC/` paths of their values; the 121 pictures of the CG
+  mode; the 14 sound mode tracks and the replay mode's `BGMNAME` in
+  `SOUND/BGM/`; the 19 replay scripts in `SCRIPT.cmp`.
+
+Everything is a member except 93 voices of six scripts: `natuhi` 33,
+`natuhi2` 38, `jishitsu2` 15, `lastday2` 5, `morning2` 1 and `yhk_evt5` 1
+(for example `JISHITSU2_0392`, `NATUHI_1288`). `VOICE.cmp` is the only
+place voices come from, so those lines have no voice in this install.
+`Message_Show` (`0x10004030`) hands the name to the voice player without
+looking for the file. The player is the `Sound.sdll` object (vtable
+`0x100101d0`), which registers itself in service `0x80` through `+0x14`
+(`Sound_RegisterServices` `0x10003570`):
+
+1. `Voice_SetName` (`+0x0C`, `0x10002880`) stops the voice that is
+   playing and keeps the new name.
+2. `Voice_Start` (`+0x10`, `0x10002960`) opens `VOICE/<name>.ogg` through
+   `FileSystem.mod` (message 1). When the file is missing, the open
+   returns 0 and `Voice_Start` returns 0. It shows no error and leaves the
+   playing flag clear.
+3. `Voice_IsPlaying` (`+0x18`) then answers 0, so auto mode waits only
+   its text delay, as on a line with no voice.
+
+A missing voice is therefore silent and stops the voice of the line
+before. A player should do the same.
+
+Members nothing names:
+
+- `GRAPHIC.cmp` (21): `BG001_1`, `BG001_2` and `BG008_0` to `_2` (`.BGD`),
+  `EV_KG4d` and `EV_KG4d_H` (`.CGD`; the CG mode stops at `EV_KG4c`), the
+  `b` to `d` sprites of `ST_WKB1`, `2`, `3` and `5` (`.CHR`), `人物相関図.CGD`
+  and `茶.BGD`.
+- `SOUND.cmp` (17): `001B`, `0100`, `60`, `169` to `173`, `LOGO_0016`,
+  `LOGO_0020` and `SYSTEMMSG_0000` to `_0024` in steps of 4 (the scripts do
+  not name these seven, but the uniform screen plays them).
+- `VOICE.cmp` (92): 25 `WARNING_`, 7 `SYSTEMMSG_` and 9 `LOGO_` takes
+  (the logo calls the scripts make are `PLAYSE`s of `SOUND.cmp`), and 51
+  scene takes (16 `JISHUTSU2_`, 12 `PRORO2_`, 10 `LASTDAY_`, 7 `MORNING_`,
+  2 `TOMARU_` and one each of `JISHITSU_`, `NATUHI_`, `RINARIO_` and
+  `YOHKO3_`).

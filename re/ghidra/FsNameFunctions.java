@@ -1,5 +1,5 @@
 // Names the functions of CROSS†CHANNEL cc.exe (720 896 bytes, SHA-256
-// 12cdcfc7…a05a59ba) that flyingshine-fs/FORMATS.md refers to: the script
+// 12cdcfc7…a05a59ba) that engines/flyingshine-fs/FORMATS.md refers to: the script
 // interpreter (Script_*), its command handlers (Cmd_*) and the message
 // window (Msg_*). Keeping the names here means a lost Ghidra project can be
 // named again in one run.

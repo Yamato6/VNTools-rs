@@ -1,5 +1,5 @@
 // Names the functions of the Pure Mail Checker (OMAKE\pmc\pmchk.exe, in the
-// extras folder of Pleasure Box, 2001) that overflow-adv2/FORMATS.md refers
+// extras folder of Pleasure Box, 2001) that engines/overflow-adv2/FORMATS.md refers
 // to in "Pure Mail Checker characters (.pmc)".
 // Keeping the names here means a lost Ghidra project can be named again in
 // one run.

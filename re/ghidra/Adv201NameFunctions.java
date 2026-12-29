@@ -1,5 +1,5 @@
 // Names the functions of Pleasure Box's pleasure.exe (OverflowADV2 build
-// 201, 2001) that overflow-adv2/FORMATS.md refers to in "Build 201 packs",
+// 201, 2001) that engines/overflow-adv2/FORMATS.md refers to in "Build 201 packs",
 // the graphics section "Build 201 (Pleasure Box)" and the script section
 // "Engine functions of build 201" (with the minigame screens), and the save
 // state section "Build 201 save state".

@@ -3,7 +3,7 @@
 // Game_RegisterCommands (0x408850) stores the handlers only as pointers, so
 // auto-analysis leaves most of them undefined. This script disassembles
 // each one, creates the function and names it Cmd_<name> (names from
-// overflow-lpp/src/script.rs COMMANDS), plus the GCMidi music player
+// engines/overflow-lpp/src/script.rs COMMANDS), plus the GCMidi music player
 // (two of its functions are reached only through the midiStreamOpen
 // callback), the settings dialog and the full-screen switch. Functions that
 // already have a non-default name keep it.
