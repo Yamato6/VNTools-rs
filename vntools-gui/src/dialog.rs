@@ -72,14 +72,17 @@ impl Dialog {
     ) -> Option<Dialog> {
         let all = operations::of(game.engine, action);
         // The one for the files in sight.
-        let place = list.current.or_else(|| list.rows.first().copied());
+        let chosen = list.chosen.first().copied();
+        let place = chosen
+            .or(list.current)
+            .or_else(|| list.rows.first().copied());
         let category = place.map(|(pack, member)| game.packs[pack].members[member].category);
-        let is_chosen = list.chosen.len() > 1 || list.category.is_some() || list.pack.is_some();
+        let is_chosen = !list.chosen.is_empty() || list.category.is_some() || list.pack.is_some();
         let operation = (all.iter())
             .find(|o| is_chosen && category.is_some_and(|category| o.is_for(category)))
             .or(all.first())?;
         let scope = match list.pack {
-            _ if list.chosen.len() > 1 => Scope::Chosen,
+            _ if !list.chosen.is_empty() => Scope::Chosen,
             Some(pack) => Scope::Pack(pack),
             None => Scope::Game,
         };

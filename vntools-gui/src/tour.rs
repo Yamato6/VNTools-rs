@@ -25,6 +25,8 @@ enum Step {
     Show(Option<Category>, Option<&'static str>),
     Press(Key, usize),
     Home,
+    /// Chooses this many files.
+    Toggle(usize),
     /// Opens the window of a task.
     Prepare(Action),
     /// Starts it, with its result in this folder, or closes it.
@@ -64,6 +66,7 @@ impl Tour {
             Some(Step::Open(path)) => self.app.open(path),
             Some(Step::Show(category, pack)) => self.app.show(category, pack),
             Some(Step::Home) => self.app.go_home(),
+            Some(Step::Toggle(count)) => self.app.toggle_rows(count),
             Some(Step::Prepare(action)) => self.app.prepare(action),
             Some(Step::Answer(output)) => {
                 let output_folder = output.as_deref().unwrap_or(Path::new(""));
@@ -138,6 +141,7 @@ fn interface_tour() {
             Step::Open(game.into()),
             Step::Show(pictures, pack),
             Step::Press(Key::ArrowDown, downs),
+            Step::Toggle(4),
             Step::Shot(format!("{name}-picture")),
             Step::Prepare(Action::Extract),
             Step::Shot(format!("{name}-extract")),

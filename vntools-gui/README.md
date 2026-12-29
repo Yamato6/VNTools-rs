@@ -28,6 +28,9 @@ read the most of them.
 Any PNG, BMP, JPEG or text is shown too, and the first bytes of what has no
 better view.
 
+A click on a file only shows it: the selection stays, also when searching or
+going to another pack.
+
 ## Extract and repack
 
 The two buttons under the packs open a task, with the options that
@@ -55,8 +58,9 @@ do new packs (`(new)`). Nothing is ever written in the game's folder.
 |---|---|
 | ↑ ↓, Page Up, Page Down, Home, End | go through the files |
 | ← → | go through the pictures of a file |
-| Shift or Ctrl and a click | select several files |
-| Ctrl+A | select every file shown |
+| The box of a file, Ctrl and a click, Space | select it, or leave it out |
+| Shift and a click | select also every file up to it |
+| The box over the list, Ctrl+A | select every file shown, or none |
 | Wheel and drag on the picture | zoom and move |
 
 ## Notes

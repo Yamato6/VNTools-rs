@@ -309,6 +309,22 @@ fn sized_button(ui: &mut Ui, text: &str, look: Look, enabled: bool, width: f32) 
     response
 }
 
+/// A box to choose something, over an item that `response` is of.
+pub fn check_box(painter: &Painter, center: Pos2, is_on: bool, response: &Response) {
+    let rect = Rect::from_center_size(center, Vec2::splat(15.0));
+    let (fill, line) = match (is_on, response.hovered()) {
+        (true, _) => (ACCENT, TEXT),
+        (false, true) => (BACKDROP, TEXT),
+        (false, false) => (BACKDROP, MUTED),
+    };
+    painter.rect(rect, 3, fill, (1.0, line), StrokeKind::Inside);
+    if is_on {
+        let mark = [vec2(-4.0, 0.0), vec2(-1.0, 3.5), vec2(4.0, -3.5)];
+        let mark = mark.map(|to| center + to).to_vec();
+        painter.line(mark, Stroke::new(2.0, TEXT));
+    }
+}
+
 /// The squares under what can be seen through.
 pub fn checkers(painter: &Painter, rect: Rect) {
     const SIDE: f32 = 12.0;

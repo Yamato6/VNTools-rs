@@ -16,6 +16,16 @@ use crate::theme::{self, Look};
 use crate::worker::{Event, GameInfo, Request, Worker};
 
 const ROW: f32 = 24.0;
+/// The place of the box of a row, at its left.
+const BOX: f32 = 32.0;
+
+/// What a click on a row does.
+#[derive(Clone, Copy)]
+enum Click {
+    Show,
+    Toggle,
+    Range,
+}
 
 pub struct App {
     settings: Settings,
@@ -201,7 +211,7 @@ impl App {
         if self.game.is_none() || ctx.egui_wants_keyboard_input() {
             return;
         }
-        let (steps, frames, all, range) = ctx.input(|i| {
+        let (steps, frames, all, range, toggle) = ctx.input(|i| {
             let pressed = |key, by| if i.key_pressed(key) { by } else { 0 };
             let steps = pressed(Key::ArrowDown, 1) - pressed(Key::ArrowUp, 1)
                 + pressed(Key::PageDown, 20)
@@ -210,16 +220,24 @@ impl App {
                 - pressed(Key::Home, isize::MAX / 2);
             let frames = pressed(Key::ArrowRight, 1) - pressed(Key::ArrowLeft, 1);
             let all = i.modifiers.command && i.key_pressed(Key::A);
-            (steps, frames, all, i.modifiers.shift)
+            let toggle = i.key_pressed(Key::Space);
+            (steps, frames, all, i.modifiers.shift, toggle)
         });
         self.preview.step(frames);
         if all {
-            self.list.choose_all();
+            self.list.toggle_all();
+        }
+        if toggle && let Some(row) = self.list.current_row() {
+            self.list.toggle(row);
         }
         if steps != 0
             && let Some(row) = self.list.row_after(steps)
         {
-            self.list.choose(row, false, range);
+            if range {
+                self.list.choose_to(row);
+            } else {
+                self.list.show(row);
+            }
             self.follow = true;
             self.view_current();
         }
@@ -425,9 +443,16 @@ impl App {
         if changed {
             self.update_list();
         }
-        if let Some((row, add, range)) = clicked {
-            self.list.choose(row, add, range);
-            self.view_current();
+        if let Some((row, click)) = clicked {
+            match click {
+                Click::Show => self.list.show(row),
+                Click::Toggle => self.list.toggle(row),
+                Click::Range => self.list.choose_to(row),
+            }
+            // A box does not change what is in the preview.
+            if !matches!(click, Click::Toggle) {
+                self.view_current();
+            }
         }
     }
 
@@ -437,10 +462,24 @@ impl App {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
         let middle = columns(rect).1 - 60.0;
         let mut changed = false;
+        let area = rect.with_max_x(rect.left() + BOX - 10.0);
+        let response = ui.interact(area, ui.scope_id().with("all"), Sense::click());
+        theme::check_box(
+            ui.painter(),
+            box_center(rect),
+            self.list.is_all_chosen,
+            &response,
+        );
+        if response.on_hover_text(texts.choose_all).clicked() {
+            self.list.toggle_all();
+        }
         for (order, name) in [(Order::Name, texts.name), (Order::Size, texts.size)] {
             let (area, align) = match order {
                 Order::Size => (rect.with_min_x(middle), Align2::RIGHT_CENTER),
-                _ => (rect.with_max_x(middle), Align2::LEFT_CENTER),
+                _ => (
+                    rect.with_max_x(middle).with_min_x(rect.left() + BOX - 10.0),
+                    Align2::LEFT_CENTER,
+                ),
             };
             let response = ui.interact(area, ui.scope_id().with(name), Sense::click());
             if response.clicked() {
@@ -468,9 +507,8 @@ impl App {
         changed
     }
 
-    /// The files, only those in sight. Gives the row clicked, and whether it
-    /// adds to the chosen ones or takes a range.
-    fn rows(&mut self, ui: &mut Ui) -> Option<(usize, bool, bool)> {
+    /// The files, only those in sight. Gives the row clicked, and for what.
+    fn rows(&mut self, ui: &mut Ui) -> Option<(usize, Click)> {
         let texts = self.settings.language.texts();
         let game = self.game.as_ref()?;
         if self.list.rows.is_empty() {
@@ -492,10 +530,11 @@ impl App {
                 let (rect, response) =
                     ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
                 let is_current = self.list.current == Some(place);
+                let is_chosen = self.list.chosen.contains(&place);
                 let painter = ui.painter();
                 if is_current {
                     theme::item_back(painter, rect, Look::Chosen, &response);
-                } else if self.list.chosen.contains(&place) {
+                } else if is_chosen {
                     painter.rect_filled(rect, 6, theme::ACCENT.gamma_multiply(0.35));
                 } else if response.hovered() {
                     theme::item_back(painter, rect, Look::Plain, &response);
@@ -503,7 +542,8 @@ impl App {
                 let (pack_at, size_at) = columns(rect);
                 let shows_pack = self.list.pack.is_none() && game.packs.len() > 1;
                 let end = if shows_pack { pack_at } else { size_at - 80.0 };
-                let left = rect.left_center() + vec2(10.0, 0.0);
+                theme::check_box(painter, box_center(rect), is_chosen, &response);
+                let left = rect.left_center() + vec2(BOX, 0.0);
                 let quiet = if is_current {
                     theme::TEXT
                 } else {
@@ -530,7 +570,16 @@ impl App {
                 );
                 if response.clicked() {
                     let keys = ui.input(|i| i.modifiers);
-                    clicked = Some((row, keys.command, keys.shift));
+                    let at = response.interact_pointer_pos();
+                    let is_box = at.is_some_and(|at| at.x < rect.left() + BOX);
+                    let click = if keys.shift {
+                        Click::Range
+                    } else if keys.command || is_box {
+                        Click::Toggle
+                    } else {
+                        Click::Show
+                    };
+                    clicked = Some((row, click));
                 }
             }
         });
@@ -573,6 +622,11 @@ impl App {
         self.settings.language = language;
     }
 
+    /// Chooses some of the first rows.
+    pub fn toggle_rows(&mut self, count: usize) {
+        (0..count).for_each(|row| self.list.toggle(row * 2));
+    }
+
     /// Shows the files of a kind, in the pack with a name or in all.
     pub fn show(&mut self, category: Option<Category>, pack: Option<&str>) {
         let packs = self.game.iter().flat_map(|game| &game.packs);
@@ -582,6 +636,10 @@ impl App {
         self.list.current = None;
         self.update_list();
     }
+}
+
+fn box_center(row: Rect) -> egui::Pos2 {
+    row.left_center() + vec2(BOX / 2.0, 0.0)
 }
 
 /// Where the pack's name starts and the size ends in a row.

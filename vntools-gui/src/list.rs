@@ -1,6 +1,5 @@
 //! Which members the list shows, in what order, and which are chosen.
 
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use crate::browse::Category;
@@ -30,7 +29,10 @@ pub struct List {
     pub rows: Vec<Place>,
     /// Of the packs shown that match the filter, by category.
     pub counts: [usize; Category::ALL.len()],
+    /// Of any pack, also those that are not shown.
     pub chosen: BTreeSet<Place>,
+    /// Every row is chosen.
+    pub is_all_chosen: bool,
     /// The one in the preview.
     pub current: Option<Place>,
     /// Where a range of rows starts.
@@ -67,9 +69,8 @@ impl List {
         if self.reversed {
             self.rows.reverse();
         }
-        let rows: BTreeSet<Place> = self.rows.iter().copied().collect();
-        self.chosen.retain(|place| rows.contains(place));
         self.anchor = self.current_row().unwrap_or(0);
+        self.check_all();
     }
 
     /// Asks for an order, or for its reverse, and then for the pack's again.
@@ -88,35 +89,54 @@ impl List {
         self.rows.iter().position(|&place| place == current)
     }
 
-    /// A click on a row: alone, added to the others, or up to it.
-    pub fn choose(&mut self, row: usize, add: bool, range: bool) {
+    /// Shows a row in the preview. What is chosen stays.
+    pub fn show(&mut self, row: usize) {
+        if let Some(&place) = self.rows.get(row) {
+            self.current = Some(place);
+            self.anchor = row;
+        }
+    }
+
+    /// Chooses a row, or leaves it out if it was chosen.
+    pub fn toggle(&mut self, row: usize) {
         let Some(&place) = self.rows.get(row) else {
             return;
         };
-        if range {
-            let (from, to) = match self.anchor.cmp(&row) {
-                Ordering::Greater => (row, self.anchor),
-                _ => (self.anchor, row),
-            };
-            if !add {
-                self.chosen.clear();
-            }
-            let to = to.min(self.rows.len() - 1);
-            self.chosen.extend(&self.rows[from.min(to)..=to]);
-        } else {
-            if !add {
-                self.chosen.clear();
-                self.chosen.insert(place);
-            } else if !self.chosen.remove(&place) {
-                self.chosen.insert(place);
-            }
-            self.anchor = row;
+        if !self.chosen.remove(&place) {
+            self.chosen.insert(place);
         }
-        self.current = Some(place);
+        self.anchor = row;
+        self.check_all();
     }
 
-    pub fn choose_all(&mut self) {
-        self.chosen = self.rows.iter().copied().collect();
+    /// Chooses also the rows from the last one used to this one.
+    pub fn choose_to(&mut self, row: usize) {
+        let Some(last) = self.rows.len().checked_sub(1) else {
+            return;
+        };
+        let (row, anchor) = (row.min(last), self.anchor.min(last));
+        let range = row.min(anchor)..=row.max(anchor);
+        self.chosen.extend(&self.rows[range]);
+        self.current = Some(self.rows[row]);
+        self.check_all();
+    }
+
+    /// Chooses every row, or none of them if they all were.
+    pub fn toggle_all(&mut self) {
+        if self.is_all_chosen {
+            for place in &self.rows {
+                self.chosen.remove(place);
+            }
+        } else {
+            self.chosen.extend(&self.rows);
+        }
+        self.check_all();
+    }
+
+    fn check_all(&mut self) {
+        self.is_all_chosen = !self.rows.is_empty()
+            && self.chosen.len() >= self.rows.len()
+            && self.rows.iter().all(|place| self.chosen.contains(place));
     }
 
     /// The row some places away from the current one.
@@ -188,21 +208,38 @@ mod tests {
         let packs = packs();
         let mut list = List::default();
         list.update(&packs);
-        list.choose(2, false, false);
-        list.choose(0, false, true);
-        assert_eq!(list.chosen.len(), 3);
-        assert_eq!(list.current, Some((0, 0)));
-        list.choose(1, true, false);
-        assert_eq!(list.chosen.len(), 2);
-        list.choose(1, false, false);
+        list.show(2);
+        assert_eq!(list.current, Some((1, 0)));
+        assert!(list.chosen.is_empty());
+        list.choose_to(1);
+        assert_eq!(list.chosen, BTreeSet::from([(0, 1), (1, 0)]));
         assert_eq!(list.row_after(1), Some(2));
         assert_eq!(list.row_after(9), Some(2));
         assert_eq!(list.row_after(-9), Some(0));
-        // What is not shown is not chosen.
+        // To see another file does not change them.
+        list.show(0);
+        assert_eq!(list.chosen.len(), 2);
+        assert!(!list.is_all_chosen);
+        list.toggle(0);
+        assert!(list.is_all_chosen);
+        list.toggle(2);
+        assert_eq!(list.chosen, BTreeSet::from([(0, 0), (0, 1)]));
+        // What is not shown stays chosen.
         list.category = Some(Category::Picture);
         list.update(&packs);
-        assert!(list.chosen.is_empty());
-        list.choose(9, false, false);
-        assert!(list.chosen.is_empty());
+        assert!(!list.is_all_chosen);
+        list.toggle_all();
+        assert!(list.is_all_chosen);
+        assert_eq!(list.chosen.len(), 3);
+        list.toggle_all();
+        assert_eq!(list.chosen, BTreeSet::from([(0, 1)]));
+        list.toggle(9);
+        assert_eq!(list.chosen.len(), 1);
+        list.filter = "none".to_owned();
+        list.update(&packs);
+        list.choose_to(0);
+        list.toggle_all();
+        assert!(!list.is_all_chosen);
+        assert_eq!(list.chosen.len(), 1);
     }
 }
