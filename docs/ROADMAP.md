@@ -149,7 +149,7 @@ when a step is done.
 
 ### BGI / Ethornell — 大図書館の羊飼い (`buriko-bgi`, ported from VNTools)
 - [x] Inventory: 64 `.arc` packs with 40 897 members (CompressedBG v1 and v2, raw BGI pictures, `bw` sound, scripts); script instructions walked to their exact end in all 232 scripts, which finds 482 text lines the Python tool misses
-- [ ] `.arc` packs, DSC compression and BSE encryption: list, extract, pack
+- [x] `.arc` packs, DSC compression and BSE encryption: list, extract, pack (64 packs rebuilt byte for byte; no data here for `BURIKO ARC20` or BSE)
 - [ ] Pictures (CompressedBG, raw BGI) to PNG and back, `bw` sound to Ogg and back; repack edited members; join music loops
 - [ ] Scripts: parse, list; text for translation: PO export, check, apply, character map, reference text, import of the Python `.txt` files
 - [ ] Movies and parity with the Python tool's commands

@@ -14,6 +14,7 @@ mod adv2;
 mod adv3;
 mod advhd;
 mod avi;
+mod bgi;
 mod cs2;
 mod flyingshine;
 mod fvp;
@@ -48,6 +49,9 @@ enum Engine {
     /// AVI movies (Indeo 5 video, PCM sound).
     #[command(subcommand)]
     Avi(avi::Command),
+    /// The BGI / Ethornell engine (大図書館の羊飼い): .arc packs.
+    #[command(subcommand)]
+    Bgi(bgi::Command),
     /// Ares' CatSystem2 engine (グリザイアの果実): .int packs, HG-3
     /// pictures, and the scripts and their text.
     #[command(subcommand)]
@@ -87,6 +91,7 @@ fn main() -> ExitCode {
         Engine::Adv3(command) => adv3::run(command),
         Engine::Advhd(command) => advhd::run(command),
         Engine::Avi(command) => avi::run(command),
+        Engine::Bgi(command) => bgi::run(command),
         Engine::Cs2(command) => cs2::run(command),
         Engine::Fs(command) => flyingshine::run(command),
         Engine::Fvp(command) => fvp::run(command),

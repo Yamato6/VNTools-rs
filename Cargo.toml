@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["ares-cs2", "criware", "favorite-fvp", "flyingshine-fs", "giga-nexas", "indeo", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "vntools-cli", "vntools-po", "willplus-advhd", "yeti-regista"]
+members = ["ares-cs2", "buriko-bgi", "criware", "favorite-fvp", "flyingshine-fs", "giga-nexas", "indeo", "mpeg1", "overflow-adv2", "overflow-adv3", "overflow-lpp", "overflow-mainsystem", "topcat-tcd3", "vntools-cli", "vntools-po", "willplus-advhd", "yeti-regista"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ repository = "https://github.com/Yamato6/VNTools-rs"
 
 [workspace.dependencies]
 ares-cs2 = { path = "ares-cs2" }
+buriko-bgi = { path = "buriko-bgi" }
 criware = { path = "criware" }
 favorite-fvp = { path = "favorite-fvp" }
 flyingshine-fs = { path = "flyingshine-fs" }

@@ -196,3 +196,10 @@ and warns of others. A script can no longer give one name two translations.
 plain, so that form is known to work, and any tool can read it without the
 game's passphrase. Copies of whole packs are still encrypted like the
 original.
+
+**D34. BGI members are compressed for real.** The Python tool stores edited
+members in DSC with literals only, so they grow (a script to four times its
+size). `buriko-bgi` looks for copies and builds a Huffman code: its output is
+a little smaller than the game's own. `pack --like` compresses the members
+that the original has compressed, and copies the original's bytes for those
+that were not edited, so an unedited folder gives the same pack.
