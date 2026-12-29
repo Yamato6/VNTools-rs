@@ -183,10 +183,12 @@ pub fn text_export(
 
 /// The scripts that the translation in `dir` changes, by their place in the
 /// pack, after reporting its problems and progress; and how many problems.
+/// Those stored compressed are compressed again if `pack` is set.
 fn translate(
     scripts: &[Item],
     source: &TextSource,
     dir: &Path,
+    pack: bool,
 ) -> Result<(HashMap<usize, Vec<u8>>, usize), String> {
     let charmap = read_charmap(source.charmap.as_deref())?;
     let (translation, mut issues) =
@@ -200,7 +202,7 @@ fn translate(
         issues.extend(applied.issues);
         if applied.script != item.script {
             let data = applied.script.as_bytes();
-            let data = if item.packed {
+            let data = if pack && item.packed {
                 dsc::pack(data).map_err(|e| format!("{}: {e}", item.name))?
             } else {
                 data.to_vec()
@@ -224,7 +226,7 @@ fn translate(
 
 pub fn text_check(source: &TextSource, dir: &Path) -> Result<(), String> {
     let scripts = read_scripts(&source.source, None)?.items;
-    match translate(&scripts, source, dir)?.1 {
+    match translate(&scripts, source, dir, false)?.1 {
         0 => Ok(()),
         issues => Err(format!("{issues} problems found")),
     }
@@ -232,7 +234,7 @@ pub fn text_check(source: &TextSource, dir: &Path) -> Result<(), String> {
 
 pub fn text_apply(source: &TextSource, dir: &Path, output: &Path) -> Result<(), String> {
     let Scripts { pack, items } = read_scripts(&source.source, None)?;
-    let (mut changed, issues) = translate(&items, source, dir)?;
+    let (mut changed, issues) = translate(&items, source, dir, true)?;
     if issues > 0 {
         println!("{issues} problems (see above)");
     }
@@ -262,6 +264,50 @@ pub fn text_apply(source: &TextSource, dir: &Path, output: &Path) -> Result<(), 
         }
     }
     println!("wrote {}", output.display());
+    Ok(())
+}
+
+/// Writes the scripts that change as loose files, not compressed, as the
+/// patches made for the game have them. Without `force`, nothing is written
+/// if one of them exists.
+pub fn text_apply_loose(
+    source: &TextSource,
+    dir: &Path,
+    output: &Path,
+    force: bool,
+) -> Result<(), String> {
+    let items = read_scripts(&source.source, None)?.items;
+    let (changed, issues) = translate(&items, source, dir, false)?;
+    if issues > 0 {
+        println!("{issues} problems (see above)");
+    }
+    if changed.is_empty() {
+        println!("no text changed: nothing was written");
+        return Ok(());
+    }
+    let mut files = Vec::new();
+    for item in &items {
+        let Some(data) = changed.get(&item.place) else {
+            continue;
+        };
+        let (folders, name) = crate::safe_member_path(&item.name)
+            .ok_or_else(|| format!("{}: not a safe file name", item.name))?;
+        let folder = output.join(folders.join("/"));
+        files.push((folder.join(name), folder, data));
+    }
+    let mut existing = files.iter().filter(|(file, ..)| file.exists());
+    if let Some((file, ..)) = existing.next().filter(|_| !force) {
+        return Err(format!(
+            "{} and {} more already exist (--force to overwrite them)",
+            file.display(),
+            existing.count()
+        ));
+    }
+    for (file, folder, data) in &files {
+        std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        write_atomic(file, data)?;
+    }
+    println!("wrote {} scripts in {}", files.len(), output.display());
     Ok(())
 }
 
@@ -337,6 +383,18 @@ mod tests {
         assert!(po.join("b.po").is_file());
         assert!(text_export(&source("s.arc"), None, &output).is_err());
         text_check(&source("s.arc"), &po).unwrap();
+
+        let loose = file("loose");
+        text_apply_loose(&source("s.arc"), &po, &loose, false).unwrap();
+        let written = fs::read(loose.join("a")).unwrap();
+        assert!(!is_packed(&written));
+        assert_eq!(shown(&parse(&written).unwrap()), ["one", "dos"]);
+        assert_eq!(fs::read_dir(&loose).unwrap().count(), 1);
+        fs::write(loose.join("a"), b"a patch").unwrap();
+        assert!(text_apply_loose(&source("s.arc"), &po, &loose, false).is_err());
+        assert_eq!(fs::read(loose.join("a")).unwrap(), b"a patch");
+        text_apply_loose(&source("s.arc"), &po, &loose, true).unwrap();
+        assert_eq!(fs::read(loose.join("a")).unwrap(), written);
 
         // Over the original.
         text_apply(&source("s.arc"), &po, &file("s.arc")).unwrap();

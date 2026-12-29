@@ -222,3 +222,10 @@ instructions has to be the first string, or the script is refused. The Python
 tool searches for the word that pushes a string and loses the text of two
 scripts. The names that only serve for debugging may point outside the file,
 as they do in the English patch.
+
+**D38. BGI translations can be written as loose scripts.** `text apply
+--loose` writes only the scripts that change, not compressed, to a folder; the
+Python tool only writes packs. It is the form of the English patch, whose
+loose scripts the game takes before the pack. If one of the files exists, nothing
+is written unless `--force` is given, since the output may be a game folder
+with a patch in it.

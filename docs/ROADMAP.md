@@ -152,7 +152,9 @@ when a step is done.
 - [x] `.arc` packs, DSC compression and BSE encryption: list, extract, pack (64 packs rebuilt byte for byte; no data here for `BURIKO ARC20` or BSE)
 - [x] Pictures (CompressedBG, raw BGI) to PNG and back, `bw` sound to Ogg and back; repack edited members; loose files of a patch; join music loops. All 9 766 pictures and 30 770 sounds read; pixels equal to the Python tool's, but for two faults of it (D35)
 - [x] Scripts (read instruction by instruction, listing); text as PO: export, check, apply, character map, reference text, import of the Python `.txt` files. The whole English patch, imported and applied, gives the Python tool's scripts byte for byte but for the names of one (D36, D37)
-- [ ] Movies and parity with the Python tool's commands
+- [x] Movies (`movie.mpg`, `mvop.mpg` of `data02890`): plain MPEG-1, read by `mpeg1`; every frame and sample matches FFmpeg (IDCT rounding aside). The 24 `BF_Movie` animations are left as they are
+- [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same). The whole game (41 650 files) extracted by both gives the same files and pixels, with the first fault of D35 mended in a copy of the Python tool, but for the 28 thumbnails its second fault damages
+- [x] Translations as loose scripts (`text apply --loose`), the form of the English patch (D38)
 - [ ] Fuzz targets, crate README and FORMATS.md
 - [ ] See a translated scene in the running game
 

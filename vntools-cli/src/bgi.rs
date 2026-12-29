@@ -173,9 +173,17 @@ pub enum TextCommand {
         source: TextSource,
         /// Folder with the translated PO files.
         translation: PathBuf,
-        /// The file to write. It may be the original.
+        /// The file to write. It may be the original, without --loose.
         #[arg(short, long)]
         output: PathBuf,
+        /// Write only the scripts that changed, as loose files in the output
+        /// folder (created if missing). In the game folder, the game takes
+        /// them before those of the pack.
+        #[arg(long)]
+        loose: bool,
+        /// Overwrite loose files that already exist, such as a patch's.
+        #[arg(long, requires = "loose")]
+        force: bool,
     },
 }
 
@@ -232,7 +240,16 @@ pub fn run(command: Command) -> Result<(), String> {
                 source,
                 translation,
                 output,
+                loose: false,
+                ..
             } => scripts::text_apply(&source, &translation, &output),
+            TextCommand::Apply {
+                source,
+                translation,
+                output,
+                loose: true,
+                force,
+            } => scripts::text_apply_loose(&source, &translation, &output, force),
         },
     }
 }

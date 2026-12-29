@@ -160,6 +160,14 @@ in the same way:
 | `sachi_cm.mpg` | 450 (26 I, 126 P, 298 B) | 153 998 (0.039 %), by at most 2 | 78.7 dB |
 | `yumiko_cm.mpg` | 450 (29 I, 129 P, 292 B) | 123 427 (0.031 %), by at most 2 | 79.9 dB |
 
+The two `.mpg` of 大図書館の羊飼い (members of `data02890.arc`, 1280×720 at
+24 fps and 12 Mbit/s, stereo Layer II at 192 kbit/s), in the same way:
+
+| Movie | Pictures | Samples that differ | Worst frame |
+|---|---|---|---|
+| `movie.mpg` | 2 640 (155 I, 744 P, 1 741 B) | 1 568 615 of 3 649 536 000 (0.043 %), by at most 2 | 77.4 dB |
+| `mvop.mpg` | 2 479 (140 I, 693 P, 1 646 B) | 1 826 617 of 3 426 969 600 (0.053 %), by at most 2 | 73.1 dB |
+
 ## Audio, Layer II (`audio/`) ✅
 
 ### Frame
@@ -227,6 +235,11 @@ For グリザイアの果実's: `grisaia_pv` 7 681 536 samples, `amane_cm` and
 of four of them goes past full scale (up to 1.13), so it is clipped in
 16 bits; `mp2float` has to be asked for, as FFmpeg's default decoder gives
 16-bit samples.
+For 大図書館の羊飼い's (48 kHz): `movie.mpg` 10 561 536 samples, `mvop.mpg`
+9 916 416; at most 8.3·10⁻⁷, RMS 1.4·10⁻⁷; both go past full scale (up to
+1.27). FFmpeg gives two frames more (4 608 samples) at the end of `movie.mpg`:
+the file has 14 332 bytes after its end code, a repeat of those 256 KiB
+before, and FFmpeg reads them as well.
 
 ## Robustness
 

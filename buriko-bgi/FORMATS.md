@@ -20,7 +20,7 @@ All values are little-endian; names are Shift-JIS.
 |------|----------|
 | `data01000` | scripts: 232 |
 | `data02001` to `data02850`, `data02900` | pictures: CompressedBG |
-| `data02890` | 24 `BF_Movie` animations and 2 MPEG-1 movies |
+| `data02890` | 24 `BF_Movie` animations (`.bmv`), not read; 2 `.mpg`, MPEG-1, read by [`mpeg1`](../mpeg1/FORMATS.md) |
 | `data03000` to `data05010` | sound: `bw` |
 | `data10001` to `data10005` | interface themes: 8 pictures, 8 sounds and a text file each |
 | `sysgrp` | interface pictures: 647 raw BGI |
@@ -323,6 +323,11 @@ was not looked for; the patch leaves it out in 3 of them.
 changes the operands of their 0x03, as the Python tool does. If the first
 string of all is no longer used, all the strings are written again, or the end
 of the instructions would be lost.
+
+With `--loose` it writes only the scripts that change, one file each and not
+compressed, which is the form of the English patch. Since the game takes loose
+files first, a translation inside `data01000.arc` is not seen where a patch
+has a loose script of the same name.
 
 ### Differences with the Python tool
 
