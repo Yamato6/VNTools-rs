@@ -32,10 +32,10 @@ exported, changed and written back.
 NEXAS_GAME_DIR="<game>" cargo test --release -p giga-nexas --test game_data
 ```
 
-`fuzz/` has `pac`, `huffman`, `lzss` and `formats` targets for
+`fuzz/` has `pac`, `huffman`, `lzss`, `formats` and `text` targets for
 [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) (needs a nightly
 toolchain); see [`criware`](../criware/) for the AddressSanitizer DLL on
-Windows.
+Windows. `formats` gets much further with `-max_len=2048`.
 
 ## Command line
 
