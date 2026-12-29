@@ -24,6 +24,7 @@ mod mainsystem;
 mod mpeg;
 mod nexas;
 mod sha1;
+mod siglus;
 mod tcd3;
 mod wav;
 mod yeti;
@@ -80,6 +81,9 @@ enum Engine {
     /// GIGA's NeXAS engine (マジこい！): .pac packs.
     #[command(subcommand)]
     Nexas(nexas::Command),
+    /// VisualArt's SiglusEngine (星織ユメミライ): the scenes in Scene.pck.
+    #[command(subcommand)]
+    Siglus(siglus::Command),
     /// TOPCAT's TCD3 engine (果てしなく青い、この空の下で…): .TCD packs.
     #[command(subcommand)]
     Tcd3(tcd3::Command),
@@ -105,6 +109,7 @@ fn main() -> ExitCode {
         Engine::Mainsystem(command) => mainsystem::run(command),
         Engine::Mpeg(command) => mpeg::run(command),
         Engine::Nexas(command) => nexas::run(command),
+        Engine::Siglus(command) => siglus::run(command),
         Engine::Tcd3(command) => tcd3::run(command),
         Engine::Yeti(command) => yeti::run(command),
     };

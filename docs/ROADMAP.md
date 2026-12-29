@@ -167,6 +167,15 @@ when a step is done.
 - [x] Fuzz targets (`xp3`, `tlg`, `psb`, `sprite`, `sqlite`, `text`); crate README and FORMATS.md
 - [ ] See a translated scene in the running game
 
+### SiglusEngine — 星織ユメミライ Perfect Edition (`visualarts-siglus`, port from VNTools in progress)
+- [x] Inventory: `Scene.pck` (510 scenes, 330 896 strings; its key is found from the scenes), 3896 G00 pictures, 637 NWA sounds, 594 OVK archives with 37 882 voices, 40 OMV movies, `Gameexe.dat` and 3 `.dbs` tables, all read. The bytecode of every scene is walked to its end, with as many read flags as the scene declares
+- [x] `Scene.pck`, LZ and keys; `Gameexe.dat`; `.dbs` tables: `siglus detect`, `list` and `findkey`. The 510 scenes, the configuration, the tables as CSV and an edited pack are the same as the Python tool's, and an unedited pack is rewritten byte for byte
+- [ ] G00 pictures, NWA, OVK, OMV: extract, and pack edited files
+- [ ] Scripts, and text for translation as PO files
+- [ ] Parity with the Python tool's commands
+- [ ] Fuzz targets, crate README and FORMATS.md
+- [ ] See a translated scene in the running game
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet

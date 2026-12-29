@@ -77,3 +77,17 @@
 *.TLG
 *.sdb
 *.psb
+
+# SiglusEngine data
+*.pck
+*.PCK
+*.g00
+*.G00
+*.nwa
+*.NWA
+*.ovk
+*.OVK
+*.omv
+*.OMV
+*.dbs
+*.DBS
