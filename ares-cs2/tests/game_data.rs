@@ -7,8 +7,10 @@
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use ares_cs2::{Int, IntWriter, find_passphrase, key, key_from_passphrase};
+use ares_cs2::hg3::Streams;
+use ares_cs2::{Hg3, Int, IntWriter, find_passphrase, key, key_from_passphrase};
 
 const PASSPHRASE: &str = "FW-XGHSGKCJ";
 
@@ -127,4 +129,62 @@ pack_tests! {
     scene: 278;
     se: 1172;
     update90: 501;
+}
+
+/// Decodes every frame of a pack's pictures and encodes it again: it must
+/// give the same streams, and the parsed file the same bytes.
+fn check_pictures(name: &str, pictures: usize, frames: usize) {
+    let Some(dir) = game_dir() else { return };
+    let path = dir.join(name);
+    if name == "update90.int" && !path.is_file() {
+        return; // from the English patch
+    }
+    let key = key_from_passphrase(PASSPHRASE);
+    let mut entries = Int::open(&path, key).unwrap().entries().to_vec();
+    entries.retain(|e| e.extension() == "hg3");
+    assert_eq!(entries.len(), pictures);
+    let (next, count) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                let mut pack = Int::open(&path, key).unwrap();
+                while let Some(entry) = entries.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let name = &entry.name;
+                    let data = pack.read(entry).unwrap();
+                    let picture = Hg3::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    assert!(picture.to_bytes() == data, "{name}");
+                    for frame in &picture.frames {
+                        let info = frame.info().unwrap();
+                        let streams = frame.streams().unwrap_or_else(|e| panic!("{name}: {e}"));
+                        let rgba = streams.decode(&info).unwrap();
+                        let again = Streams::encode(&info, &rgba).unwrap();
+                        assert!(again == streams, "{name}: other streams");
+                    }
+                    count.fetch_add(picture.frames.len(), Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    assert_eq!(count.into_inner(), frames);
+}
+
+macro_rules! picture_tests {
+    ($($name:ident: $pack:literal, $pictures:literal, $frames:literal;)*) => {
+        $(#[test]
+        fn $name() {
+            check_pictures($pack, $pictures, $frames);
+        })*
+    };
+}
+
+picture_tests! {
+    pictures_00: "image00.int", 470, 934;
+    pictures_01: "image01.int", 1052, 3051;
+    pictures_02: "image02.int", 565, 2202;
+    pictures_03: "image03.int", 8638, 9187;
+    pictures_04: "image04.int", 21894, 21955;
+    pictures_05: "image05.int", 18152, 18211;
+    pictures_06: "image06.int", 16702, 16702;
+    pictures_07: "image07.int", 10300, 10426;
+    pictures_90: "update90.int", 216, 2474;
 }

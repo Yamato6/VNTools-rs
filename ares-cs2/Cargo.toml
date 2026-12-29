@@ -1,6 +1,6 @@
 [package]
 name = "ares-cs2"
-description = "Reader and writer for the .int packs of Ares' CatSystem2 engine"
+description = "Reader and writer for the .int packs and HG-3 pictures of Ares' CatSystem2 engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 blowfish.workspace = true
 encoding_rs.workspace = true
+flate2.workspace = true
 thiserror.workspace = true
 
 [lints]

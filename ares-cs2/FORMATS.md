@@ -4,7 +4,8 @@
 the engine of Ares inc.
 
 Legend: 🔶 read from the shipped files and from prior work (the Python
-VNTools' CatSystem2 Tools; GARbro for the packs' encryption), not checked in
+VNTools' CatSystem2 Tools; GARbro for the packs' encryption and the
+pictures), not checked in
 the executable.
 
 Build: `Grisaia.exe`, 6 036 992 bytes, version 2.6.1.92,
@@ -87,3 +88,73 @@ This game's passphrase is `FW-XGHSGKCJ`, key 0xFFE695D1. It is in:
   The key is the resource `KEY_CODE/KEY` with every byte XOR 0xCD, or
   `windmill` without it;
 - `config\startup.xml`, element `<v_code>`.
+
+## HG-3 pictures (`.hg3`) 🔶
+
+77 989 pictures with 85 142 frames in this game and its English patch. Most
+have one frame, 38 have two and 278 have more.
+
+| Offset | Type | Field |
+|--------|------|-------|
+| 0x00 | char[4] | `HG-3` |
+| 0x04 | u32 | header size, 0x0C |
+| 0x08 | u32 | version, 0x300 |
+| 0x0C | | frames |
+
+- **Frame**: u32 size (0 in the last one, which goes to the end of the
+  file), u32 number, sections.
+- **Section**: char[8] name, u32 size with these 16 bytes (0 in the frame's
+  last one), u32 body size, body. The name ends at its NUL; what follows may
+  be junk (`cptype\0\x01`), so compare only up to it.
+
+The sections come in this order:
+
+| Name | Body |
+|------|------|
+| `stdinfo` | u32 width, height, bits per pixel, x, y, canvas width, canvas height, and more words of unknown use |
+| `img0000` | the pixels |
+| `ats0001`… | 20 bytes, unknown |
+| `cptype`, `imgmode` | empty, unknown |
+
+Every picture of this game has 32 bits per pixel. Other games are known to
+have `img_jpg` (a JPEG) and `img_al` (its transparency: u32 packed size,
+u32 size, zlib) instead of `img0000`. They are not decoded here, as there are
+none to try, but new pixels can take their place.
+
+### `img0000` 🔶
+
+| Offset | Type | Field |
+|--------|------|-------|
+| 0x00 | u32 | first row, 0 |
+| 0x04 | u32 | rows, the picture's height |
+| 0x08 | u32 | packed size of the data stream |
+| 0x0C | u32 | its size |
+| 0x10 | u32 | packed size of the control stream |
+| 0x14 | u32 | its size |
+| 0x18 | | data stream, then control stream, both zlib |
+
+The control stream is read bit by bit, lowest bit first. Its numbers are in
+Elias gamma code: `n` zeros, a one, and the `n` bits below the number's
+highest one, from high to low. It holds:
+
+1. one bit: whether the first run is of data;
+2. the size of the four planes together;
+3. the length of each run, by turns of data (copied from the data stream) and
+   of zeros, until the planes are full.
+
+The planes take as many bytes as the pixels, up to a multiple of 4, and
+**never less than 1024**: small pictures are filled up with zeros. To get the
+pixels back:
+
+1. Split the bytes in four equal planes. Byte `i` of the planes gives the
+   bytes `4i` to `4i + 3`: its bits 0–1 go to the first, 2–3 to the second and
+   so on. The first plane has bits 6–7 of each, the second 4–5, the third 2–3
+   and the fourth 0–1.
+2. Each byte `v` is `v >> 1`, inverted if `v` is odd.
+3. In the first row, add to each byte the one of the pixel before. In the
+   others, the one of the row before. Both modulo 256.
+
+Pixels are B, G, R, A (or B, G, R) and rows go from the bottom up.
+
+Encoding the decoded pixels this way gives the same two streams for every
+frame of the game; only the zlib bytes differ.

@@ -137,7 +137,7 @@ when a step is done.
 
 ### CatSystem2 — グリザイアの果実 (`ares-cs2`, ported from VNTools)
 - [x] `.int` packs, encrypted or not, with the passphrase read from the game: list, extract, pack
-- [ ] HG-3 pictures: every frame to PNG and back; repack edited members
+- [x] HG-3 pictures: every frame to PNG and back, pixel-equal to the Python tool, same streams before zlib; repack edited members
 - [ ] `.cst` scripts: parse, list, rebuild
 - [ ] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files
 - [ ] Movies (`.mpg` members), parity with the Python tool's commands

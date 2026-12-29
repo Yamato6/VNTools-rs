@@ -12,10 +12,11 @@ use ares_cs2::{
 };
 use clap::{Args, Subcommand};
 
-use crate::{
-    check_output, files_in, finish_temporary, is_packable, read_file, safe_member_path,
-    write_temporary,
-};
+use crate::{check_output, files_in, finish_temporary, is_packable, read_file, write_temporary};
+
+mod files;
+
+use files::{Category, ExtractOptions};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -35,16 +36,48 @@ pub enum Command {
         key: KeyOption,
     },
     /// Extract a .int pack, or every pack of the game folder, to
-    /// <output>/<pack>/. The members are written as they are.
+    /// <output>/<pack>/, with the pictures (.hg3) as PNG: NAME.png, or
+    /// NAME_00.png, NAME_01.png... if it has several frames. `_files.json`
+    /// lets `repack` find the edited files.
     Extract {
         /// The game folder or one .int pack.
         source: PathBuf,
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only members whose name contains this text (any case).
+        /// Only members whose name contains this text (any case); they are
+        /// added to an earlier extraction.
         #[arg(short, long)]
         filter: Option<String>,
+        /// Only these kinds of file, separated by commas.
+        #[arg(long, value_enum, value_delimiter = ',')]
+        only: Vec<Category>,
+        /// Continue an extraction that was interrupted.
+        #[arg(long)]
+        resume: bool,
+        /// Keep the pictures as .hg3.
+        #[arg(long)]
+        raw: bool,
+        /// Threads to use (half the cores by default).
+        #[arg(long)]
+        workers: Option<usize>,
+        #[command(flatten)]
+        key: KeyOption,
+    },
+    /// Write a copy of a .int with the files edited since `extract`,
+    /// encrypted like it. Pictures must keep their size. The other members
+    /// are copied as they are.
+    Repack {
+        /// The pack the files came from.
+        original: PathBuf,
+        /// The folder `extract` wrote, or the one of the pack inside it.
+        folder: PathBuf,
+        /// The .int pack to write. It may be the original.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Add the files of the folder that are not in the pack.
+        #[arg(long)]
+        add_new: bool,
         #[command(flatten)]
         key: KeyOption,
     },
@@ -82,8 +115,28 @@ pub fn run(command: Command) -> Result<(), String> {
             source,
             output,
             filter,
+            only,
+            resume,
+            raw,
+            workers,
             key,
-        } => extract(&source, &output, filter.as_deref(), &key),
+        } => {
+            let options = ExtractOptions {
+                filter,
+                only,
+                resume,
+                convert: !raw,
+                workers,
+            };
+            files::extract(&source, &output, &options, &key)
+        }
+        Command::Repack {
+            original,
+            folder,
+            output,
+            add_new,
+            key,
+        } => files::repack(&original, &folder, &output, add_new, &key),
         Command::Pack {
             folder,
             output,
@@ -134,6 +187,11 @@ type Pack = Int<BufReader<File>>;
 
 /// Opens a pack, looking for the passphrase beside it only if it is needed.
 fn open(path: &Path, key: &KeyOption) -> Result<Pack, String> {
+    open_with_key(path, key).map(|(pack, _)| pack)
+}
+
+/// Also gives the key, to open the pack again.
+fn open_with_key(path: &Path, key: &KeyOption) -> Result<(Pack, Option<u32>), String> {
     let error = |e: IntError| format!("{}: {e}", path.display());
     let given = key.passphrase.as_deref().map(key_of).transpose()?;
     match Int::open(path, given) {
@@ -144,9 +202,10 @@ fn open(path: &Path, key: &KeyOption) -> Result<Pack, String> {
                 .unwrap_or(Path::new("."));
             let found = find_in(folder)
                 .map_err(|e| format!("{} is encrypted: {e}; give it with --key", path.display()))?;
-            Int::open(path, Some(key_of(&found.text)?)).map_err(error)
+            let key = Some(key_of(&found.text)?);
+            Ok((Int::open(path, key).map_err(error)?, key))
         }
-        other => other.map_err(error),
+        other => Ok((other.map_err(error)?, given)),
     }
 }
 
@@ -205,45 +264,11 @@ fn find_packs(source: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(packs)
 }
 
-fn extract(
-    source: &Path,
-    output: &Path,
-    filter: Option<&str>,
-    key: &KeyOption,
-) -> Result<(), String> {
-    for path in find_packs(source)? {
-        let mut pack = open(&path, key)?;
-        let folder = output.join(path.file_stem().unwrap_or_default());
-        let entries = pack.entries().to_vec();
-        let mut count = 0;
-        for entry in entries.iter().filter(|e| matches(e, filter)) {
-            let name = entry.name.replace('\\', "/");
-            if safe_member_path(&name).is_none() {
-                eprintln!("warning: skipped {name:?}: not a safe file name");
-                continue;
-            }
-            let target = folder.join(&name);
-            let parent = target.parent().unwrap_or(&folder);
-            fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-            let temporary = write_temporary(&target, |out| {
-                pack.copy(entry, out).map_err(|e| format!("{name}: {e}"))
-            })?;
-            finish_temporary(&temporary, &target)?;
-            count += 1;
-        }
-        println!(
-            "extracted {count} of {} members to {}",
-            entries.len(),
-            folder.display()
-        );
-    }
-    Ok(())
-}
-
 fn pack(folder: &Path, output: &Path, like: Option<&Path>, key: &KeyOption) -> Result<(), String> {
     check_output(output, folder)?;
     let mut files = files_in(folder)?;
     files.retain(|(name, _)| is_packable(name));
+    files::refuse_converted(folder)?;
     if files.is_empty() {
         return Err(format!("{}: no files to pack", folder.display()));
     }

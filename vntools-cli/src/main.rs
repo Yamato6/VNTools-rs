@@ -47,7 +47,8 @@ enum Engine {
     /// AVI movies (Indeo 5 video, PCM sound).
     #[command(subcommand)]
     Avi(avi::Command),
-    /// Ares' CatSystem2 engine (グリザイアの果実): .int packs.
+    /// Ares' CatSystem2 engine (グリザイアの果実): .int packs and HG-3
+    /// pictures.
     #[command(subcommand)]
     Cs2(cs2::Command),
     /// FlyingShine's FS engine (CROSS†CHANNEL): .pd packs.

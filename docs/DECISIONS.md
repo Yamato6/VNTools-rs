@@ -175,3 +175,11 @@ needed here, and it builds with the workspace's Rust 1.85. Own code would
 carry the cipher's 1 042 table words for no gain. The rest (the seeding of
 the Mersenne Twister, the name cipher, the CRC of the passphrase) is the
 engine's own variant and stays in `ares-cs2`.
+
+**D31. HG-3 pictures that cannot be decoded stay as `.hg3`.** As with D28,
+no game at hand has the JPEG kind (`img_jpg`, `img_al`), so there is no
+decoder for it: `extract` writes the member as it is, with a warning, and
+`repack` takes it back. The same goes for a picture whose PNG would replace
+another member's file. Damaged pictures are still errors. Small pictures are
+encoded with planes of at least 1024 bytes, as the game's are; the Python
+tool writes shorter ones, which are read too.
