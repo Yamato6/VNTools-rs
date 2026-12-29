@@ -8,6 +8,8 @@ use super::{Category, extension};
 
 /// Characters of a text that are shown.
 const MAX_TEXT: usize = 200_000;
+/// Of a line: data inside a text would take the window long to draw.
+const MAX_LINE: usize = 2000;
 /// Bytes shown of what has no better view.
 const DUMP_SIZE: usize = 1024;
 /// Pixels of a picture that is not the engine's.
@@ -66,6 +68,25 @@ impl View {
 
     pub fn text(mut text: String) -> Self {
         let mut notes = Vec::new();
+        // No line has more characters than bytes.
+        if text.lines().any(|line| line.len() > MAX_LINE) {
+            let mut is_cut = false;
+            let lines = text
+                .lines()
+                .map(|line| match line.char_indices().nth(MAX_LINE) {
+                    Some((end, _)) => {
+                        is_cut = true;
+                        format!("{}…\n", &line[..end])
+                    }
+                    None => format!("{line}\n"),
+                });
+            text = lines.collect();
+            if is_cut {
+                notes.push(format!(
+                    "only the first {MAX_LINE} characters of each line are shown"
+                ));
+            }
+        }
         if let Some((cut, _)) = text.char_indices().nth(MAX_TEXT) {
             text.truncate(cut);
             notes.push(format!("only the first {MAX_TEXT} characters are shown"));
@@ -205,9 +226,16 @@ mod tests {
 
     #[test]
     fn long_texts_are_cut() {
-        let view = View::text("あ".repeat(MAX_TEXT + 1));
+        let view = View::text("あ\n".repeat(MAX_TEXT));
         assert_eq!(view.text.unwrap().chars().count(), MAX_TEXT);
         assert_eq!(view.notes.len(), 1);
+        let long = "あ".repeat(MAX_LINE);
+        let view = View::text(format!("a\n{long}い\nb"));
+        assert_eq!(view.text.unwrap(), format!("a\n{long}…\nb\n"));
+        assert_eq!(view.notes.len(), 1);
+        let view = View::text(long.clone());
+        assert_eq!(view.text.unwrap().trim_end(), long);
+        assert!(view.notes.is_empty());
     }
 
     #[test]

@@ -15,7 +15,7 @@ use crate::{
     check_output, files_in, finish_temporary, is_packable, read_file, write_atomic, write_temporary,
 };
 
-mod files;
+pub(crate) mod files;
 mod text;
 
 use files::ExtractOptions;

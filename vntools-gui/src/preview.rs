@@ -17,6 +17,8 @@ pub struct Preview {
     /// What was asked for, and what it gave when it is here.
     place: Option<Place>,
     view: Option<Result<View, String>>,
+    /// The view is still that of the member before.
+    is_waiting: bool,
     frame: usize,
     texture: Option<TextureHandle>,
     /// Points per pixel, or fitted to the panel.
@@ -49,11 +51,13 @@ impl Preview {
     /// until then.
     pub fn wait(&mut self, place: Place) {
         self.place = Some(place);
+        self.is_waiting = true;
     }
 
     pub fn set(&mut self, place: Place, view: Result<View, String>) {
         if self.place == Some(place) {
             self.view = Some(view);
+            self.is_waiting = false;
             self.frame = 0;
             self.texture = None;
             self.offset = Vec2::ZERO;
@@ -63,7 +67,7 @@ impl Preview {
     /// Whether what was asked for is here.
     #[cfg(test)]
     pub fn is_ready(&self) -> bool {
-        self.view.is_some()
+        self.view.is_some() && !self.is_waiting
     }
 
     fn frames(&self) -> &[Frame] {
@@ -92,7 +96,10 @@ impl Preview {
         theme::heading(ui, name);
         let mut facts = vec![size];
         let mut steps = 0;
-        if let Some(frame) = self.frames().get(self.frame) {
+        if self.is_waiting && self.view.is_some() {
+            // The picture under it is not this file's yet.
+            facts.push(texts.reading.to_owned());
+        } else if let Some(frame) = self.frames().get(self.frame) {
             facts.push(format!("{} × {}", frame.width, frame.height));
         }
         ui.label(RichText::new(facts.join("  ·  ")).color(theme::MUTED));
@@ -268,7 +275,7 @@ mod tests {
         let mut preview = Preview::default();
         preview.wait((0, 2));
         preview.set((0, 1), Err("late".to_owned()));
-        assert!(preview.view.is_none());
+        assert!(preview.view.is_none() && !preview.is_ready());
         preview.set(
             (0, 2),
             Ok(View::pictures(vec![frame(1, 1), frame(1, 1), frame(1, 1)])),
@@ -277,5 +284,8 @@ mod tests {
         assert_eq!(preview.frame, 2);
         preview.step(1);
         assert_eq!(preview.frame, 0);
+        assert!(preview.is_ready());
+        preview.wait((0, 3));
+        assert!(!preview.is_ready() && preview.view.is_some());
     }
 }

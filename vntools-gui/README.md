@@ -21,18 +21,23 @@ read the most of them.
 | CatSystem2 | `.int`, the passphrase is read from the game | HG-3 pictures with all their frames, scripts |
 | FS | `.pd` | pictures, scripts |
 | FVP | `.bin` | NVSG pictures with all their frames |
-| KiriKiri 2 | `.xp3`, in the order that the game loads them | TLG pictures, scripts |
+| KiriKiri 2 | `.xp3`, in the order that the game loads them | TLG pictures, sprites put together from their layers, PSB data as JSON, scripts |
 | Large PonPon | `.DAT` | every picture format with its frames, scripts |
 | NeXAS | `.pac` | masks, sprites, pictures, tables, scripts |
 | Overflow MainSystem | `.cmp` | pictures with their mouths and frames, both kinds of scripts, profiles |
 | OverflowADV2 | `.DAT`, also of build 201 (Pleasure Box) | every picture format with its frames, scripts |
 | OverflowADV3 | `.DAT` | `.evd`, `.img`, `.chd` and ADV2's pictures, scripts |
-| SiglusEngine | `Scene.pck` and the folders of loose files | G00 pictures with all their parts, scenes, tables, lists of voices |
+| SiglusEngine | `Scene.pck` and the folders of loose files | G00 pictures with all their parts, complete with their face, scenes, tables, lists of voices |
 | TOPCAT TCD3 | `.TCD` | SPD pictures, scripts |
 | Yeti / Regista | `.cpk` | XTX textures with all the parts of a member |
 
 Any PNG, BMP, JPEG or text is shown too, and the first bytes of what has no
 better view.
+
+KiriKiri 2's sprites are seen on their tables of layers (`NAME_1.txt`): every
+dress with the first face, as `vntools krkr extract` composes them. Of the
+largest sizes only some are drawn. A picture of the SiglusEngine that comes
+without a face is shown first with the first of its faces.
 
 After the packs come the files that some games have beside them: the scripts,
 pictures and sound of a patch (BGI), the script (`.hcb` of FVP, `sn.bin` of

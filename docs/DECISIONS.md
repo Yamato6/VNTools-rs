@@ -330,3 +330,11 @@ is, and one with only sound is what the others in its folder are.
 packs are shown after them, but the tasks leave them out and say so: they can
 be copied from the folder as they are, and the names of a selection could be
 those of a pack's files too.
+
+**D52. Layered pictures are seen as they are extracted.** The window puts
+sprites and faces together with the code of the commands (`views`), so both give
+the same: every dress with the first face, and a picture with the first of its
+faces. A preview draws up to 64 million pixels of sprites and cuts lines of over
+2000 characters, which PSB data has. The search for the faces of the
+SiglusEngine also knows those that dresses share (`BS_RK3x_face`), which the
+Python tool did not: `extract` saves some 900 more pictures in `_composed`.

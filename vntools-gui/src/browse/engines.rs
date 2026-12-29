@@ -1,9 +1,11 @@
 //! The packs of each engine.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+
+use vntools_cli::views;
 
 use super::view::decode_picture;
 use super::{Category, Engine, Frame, Member, Pack, View, extension, files_with, find_in};
@@ -138,6 +140,10 @@ pub const ALL: &[Engine] = &[
 ];
 
 pub type Reader = BufReader<File>;
+
+/// Of all the sprites of a preview: the largest have 17 million each, and
+/// some tables make 13.
+const MAX_SPRITE_PIXELS: u64 = 1 << 26;
 
 pub fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -442,13 +448,59 @@ struct Krkr {
     pack: kirikiri::Xp3<Reader>,
     /// Without the authors' notice.
     entries: Vec<kirikiri::Entry>,
+    /// Which of them are tables of layers, shown as the sprites they make.
+    sprites: Vec<bool>,
 }
 
 impl Krkr {
     fn new(pack: kirikiri::Xp3<Reader>) -> Self {
-        let entries = pack.entries().iter().filter(|e| !e.is_notice()).cloned();
-        let entries = entries.collect();
-        Krkr { pack, entries }
+        let entries = pack.entries().iter().filter(|e| !e.is_notice());
+        let entries = entries.cloned().collect();
+        Krkr {
+            pack,
+            entries,
+            sprites: Vec::new(),
+        }
+    }
+
+    /// Every dress of a table of layers with the first face.
+    fn sprite(&mut self, name: &str) -> Result<View, String> {
+        let Krkr { pack, entries, .. } = self;
+        let mut read = |name: &str| {
+            let entry = entries.iter().find(|entry| entry.name == name);
+            entry
+                .map(|entry| pack.read(entry).map_err(|e| format!("{name}: {e}")))
+                .transpose()
+        };
+        let mut sprites = views::KrkrSprites::read(name, &mut read)?;
+        let variants = std::mem::take(&mut sprites.variants);
+        let (mut frames, mut notes) = (Vec::new(), Vec::new());
+        let mut left = MAX_SPRITE_PIXELS;
+        for variant in &variants {
+            let p = sprites.draw(variant, &mut read)?;
+            let size = u64::from(p.width) * u64::from(p.height);
+            frames.push(Frame::new(
+                variant.name.clone(),
+                p.width,
+                p.height,
+                4,
+                p.pixels,
+            ));
+            left = left.saturating_sub(size);
+            if left < size && frames.len() < variants.len() {
+                notes.push(format!(
+                    "only {} of {} sprites are shown, as they are large",
+                    frames.len(),
+                    variants.len()
+                ));
+                break;
+            }
+        }
+        Ok(View {
+            frames,
+            notes,
+            text: None,
+        })
     }
 }
 
@@ -467,10 +519,18 @@ impl Pack for Krkr {
     fn members(&mut self) -> Result<Vec<Member>, String> {
         use kirikiri::Kind;
         let mut members = Vec::with_capacity(self.entries.len());
-        for entry in &self.entries {
+        let names: HashSet<&str> = self.entries.iter().map(|e| &e.name[..]).collect();
+        self.sprites = (self.entries.iter())
+            .map(|e| views::is_sprite_table(&e.name, &names))
+            .collect();
+        for (entry, &is_sprite) in self.entries.iter().zip(&self.sprites) {
             // Reading a little of every voice takes seconds, so names that
             // tell what they are save it.
-            let known = Category::of_name(&entry.name);
+            let known = if is_sprite {
+                Category::Picture
+            } else {
+                Category::of_name(&entry.name)
+            };
             if known != Category::Other {
                 members.push(Member {
                     name: entry.name.clone(),
@@ -505,13 +565,19 @@ impl Pack for Krkr {
 
     fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
         use kirikiri::Kind;
-        let data = self.read(index)?;
-        if Kind::detect(name, &data) == Kind::Tlg {
-            let p = kirikiri::tlg::decode(&data).map_err(text)?;
-            let frame = Frame::new(String::new(), p.width, p.height, p.channels, p.pixels);
-            return Ok(View::pictures(vec![frame]));
+        if self.sprites.get(index) == Some(&true) {
+            return self.sprite(name);
         }
-        View::of_file(name, data)
+        let data = self.read(index)?;
+        match Kind::detect(name, &data) {
+            Kind::Tlg => {
+                let p = kirikiri::tlg::decode(&data).map_err(text)?;
+                let frame = Frame::new(String::new(), p.width, p.height, p.channels, p.pixels);
+                Ok(View::pictures(vec![frame]))
+            }
+            Kind::Psb => Ok(View::text(views::psb_to_json(&data)?)),
+            _ => View::of_file(name, data),
+        }
     }
 }
 
@@ -650,6 +716,18 @@ fn open_siglus(path: &Path) -> Result<Box<dyn Pack>, String> {
     Ok(Box::new(SiglusScenes(pack)))
 }
 
+impl SiglusFolder {
+    /// The file with the faces of a picture that comes without one.
+    fn face_of(&self, name: &str) -> Option<(String, PathBuf)> {
+        views::siglus_face_of(name, |wanted| {
+            let mut files = self.files.iter();
+            files
+                .find(|(name, _)| name.to_lowercase() == wanted)
+                .cloned()
+        })
+    }
+}
+
 impl Pack for SiglusFolder {
     fn members(&mut self) -> Result<Vec<Member>, String> {
         use visualarts_siglus::Kind;
@@ -685,17 +763,37 @@ impl Pack for SiglusFolder {
                 let frame = |label, p: visualarts_siglus::Picture| {
                     Frame::new(label, p.width, p.height, 4, p.pixels)
                 };
-                if g00.is_whole() {
-                    let picture = g00.whole().map_err(text)?;
-                    return Ok(View::pictures(vec![frame(String::new(), picture)]));
-                }
                 let mut frames = Vec::new();
+                let mut notes = Vec::new();
+                if let Some((face, path)) = self.face_of(name) {
+                    // As it is extracted, before the picture without a face.
+                    match views::siglus_with_face(&g00, &path) {
+                        Ok(Some(picture)) => {
+                            let label = super::file_name(Path::new(&face));
+                            frames.push(frame(format!("+ {label}"), picture));
+                        }
+                        Ok(None) => {}
+                        Err(e) => notes.push(format!("no face from {face}: {e}")),
+                    }
+                }
+                if g00.is_whole() {
+                    frames.push(frame(String::new(), g00.whole().map_err(text)?));
+                    return Ok(View {
+                        frames,
+                        notes,
+                        text: None,
+                    });
+                }
                 for (i, region) in g00.regions().iter().enumerate() {
                     if !region.is_empty() {
                         frames.push(frame(format!("{i:02}"), g00.region(i).map_err(text)?));
                     }
                 }
-                Ok(View::pictures(frames))
+                Ok(View {
+                    frames,
+                    notes,
+                    text: None,
+                })
             }
             Kind::Voices => {
                 let voices = ovk::read(&data).map_err(text)?;

@@ -298,6 +298,77 @@ mod tests {
         assert!(failures.is_empty());
     }
 
+    /// The members of a game that `wanted` takes, each with its view. None
+    /// without the variable of the game's folder.
+    fn views_of(variable: &str, wanted: impl Fn(&Member) -> bool) -> Option<Vec<(String, View)>> {
+        let folder = std::env::var_os(variable)?;
+        let mut game = Game::open(Path::new(&folder)).unwrap();
+        let mut found = Vec::new();
+        for (i, pack) in game.packs.iter().enumerate() {
+            let members = pack.members.iter().enumerate();
+            found.extend((members.filter(|(_, m)| wanted(m))).map(|(j, m)| (i, j, m.name.clone())));
+        }
+        let views = found.into_iter().map(|(pack, member, name)| {
+            let view = game.view(pack, member);
+            let view = view.unwrap_or_else(|e| panic!("{name}: {e}"));
+            (name, view)
+        });
+        Some(views.collect())
+    }
+
+    #[test]
+    fn layers_krkr_sprites() {
+        // The tables of the smallest size, and the largest of a character.
+        let is_table = |m: &Member| {
+            let is_wanted = m.name.ends_with("_1.txt") || m.name.ends_with("静流a_9.txt");
+            m.category == Category::Picture && is_wanted
+        };
+        let Some(views) = views_of("KRKR_GAME_DIR", is_table) else {
+            return;
+        };
+        let mut sprites = 0;
+        for (name, view) in &views {
+            let is_large = name.ends_with("_9.txt");
+            assert_eq!(view.notes.len(), usize::from(is_large), "{name}");
+            assert!(!view.frames.is_empty(), "{name}");
+            let is_drawn = |f: &Frame| f.rgba.iter().any(|&v| v != 0);
+            assert!(view.frames.iter().all(is_drawn), "{name}");
+            sprites += if is_large { 0 } else { view.frames.len() };
+        }
+        // As many as `vntools krkr extract` composes.
+        assert_eq!(sprites, 142);
+    }
+
+    #[test]
+    fn layers_krkr_data() {
+        let is_data = |m: &Member| extension(&m.name) == "psb";
+        let Some(views) = views_of("KRKR_GAME_DIR", is_data) else {
+            return;
+        };
+        assert!(!views.is_empty());
+        for (name, view) in views {
+            assert!(view.text.unwrap().starts_with('{'), "{name}");
+        }
+    }
+
+    #[test]
+    fn layers_siglus_faces() {
+        let is_base = |m: &Member| {
+            let name = m.name.to_lowercase();
+            let is_sprite = name.starts_with("bs_") && name.ends_with("_04b.g00");
+            is_sprite || name.starts_with("cg_mr11_base")
+        };
+        let Some(views) = views_of("SIGLUS_GAME_DIR", is_base) else {
+            return;
+        };
+        assert!(!views.is_empty());
+        for (name, view) in views {
+            assert!(view.notes.is_empty(), "{name}: {:?}", view.notes);
+            assert!(view.frames[0].label.starts_with('+'), "{name}");
+            assert_ne!(view.frames[0].rgba, view.frames[1].rgba, "{name}");
+        }
+    }
+
     macro_rules! walks {
         ($($name:ident $variable:literal $engine:literal;)*) => {
             $(#[test]

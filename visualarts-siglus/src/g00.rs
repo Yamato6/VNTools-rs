@@ -630,7 +630,9 @@ fn jpeg_size(jpeg: &[u8]) -> Option<(u32, u32)> {
 
 /// The picture with the faces of one that comes without a face:
 /// `CG_MR11_BASE___000` has `CG_MR11_FACE`, and `BS_AZ11_01B` has
-/// `BS_AZ11_face`. `find` looks a name up, in any case.
+/// `BS_AZ11_face`. Dresses that share their faces have an `x` for the last
+/// digit, and some poses have their own: `BS_MG10_04B` has `BS_MG1x_face_04`,
+/// and `BS_MG10_01B` has `BS_MG1x_face`. `find` looks a name up, in any case.
 pub fn face_name<T>(name: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
     let parts: Vec<&str> = name.split('_').collect();
     let last = parts.last()?;
@@ -645,9 +647,20 @@ pub fn face_name<T>(name: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
     (1..parts.len()).rev().find_map(|count| {
         let prefix = parts[..count].join("_");
         let prefix = prefix.trim_end_matches('_');
-        (!prefix.is_empty())
-            .then(|| find(&format!("{prefix}_face")))
+        if prefix.is_empty() {
+            return None;
+        }
+        let shared = prefix.strip_suffix(|c: char| c.is_ascii_digit());
+        let shared = shared.map(|group| format!("{group}x"));
+        [Some(prefix), shared.as_deref()]
+            .into_iter()
             .flatten()
+            .find_map(|prefix| {
+                let of_pose = is_numbered.then(|| find(&format!("{prefix}_face_{number}")));
+                of_pose
+                    .flatten()
+                    .or_else(|| find(&format!("{prefix}_face")))
+            })
     })
 }
 
@@ -871,7 +884,14 @@ mod tests {
 
     #[test]
     fn faces_are_found_by_name() {
-        let names = ["cg_mr11_face", "bs_az11_face", "cg_face"];
+        let names = [
+            "cg_mr11_face",
+            "bs_az11_face",
+            "cg_face",
+            "bs_az1x_face",
+            "bs_mg1x_face",
+            "bs_mg1x_face_04",
+        ];
         let find = |name: &str| {
             let name = name.to_lowercase();
             names.iter().position(|n| *n == name)
@@ -879,6 +899,9 @@ mod tests {
         assert_eq!(face_name("CG_MR11_BASE___000", find), Some(0));
         assert_eq!(face_name("BS_AZ11_01B", find), Some(1));
         assert_eq!(face_name("CG_MS10_BASE", find), Some(2));
+        assert_eq!(face_name("BS_AZ10_01B", find), Some(3));
+        assert_eq!(face_name("BS_MG10_01B", find), Some(4));
+        assert_eq!(face_name("BS_MG10_04B", find), Some(5));
         assert_eq!(face_name("CG_MS10_0314", find), None);
         assert_eq!(face_name("CG_MR11_FACE_01B", find), None);
         assert_eq!(face_name("BG_01", find), None);

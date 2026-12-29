@@ -240,7 +240,11 @@ is over another, and in 534 some are.
 
 **Faces.** `CG_XX_BASE___000` and the sprite `BS_AZ11_01B` have no face: it is
 in `CG_XX_FACE` and `BS_AZ11_face`, with a region for each expression, as large
-as the picture.
+as the picture. Most dresses share the faces of their group, with an `x` for the
+last digit (`BS_RK30_01B` has `BS_RK3x_face`), and some poses have their own
+(`BS_MG10_04B` has `BS_MG1x_face_04`). 1 812 pictures have a file with faces by
+their name. That of 43 sprites (42 are `BU_RK3…`) has another size, and where
+it goes is not known.
 
 ## `.nwa` sound
 

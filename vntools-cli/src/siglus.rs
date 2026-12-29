@@ -10,7 +10,7 @@ use visualarts_siglus::{Key, Kind, ScenePck};
 use crate::members::MemberOptions;
 use crate::read_file;
 
-mod files;
+pub(crate) mod files;
 mod scripts;
 
 use files::{ExtractOptions, game_files};

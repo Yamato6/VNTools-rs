@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use kirikiri::sprite::{
-    LayerTable, SpriteInfo, compose, info_name, layer_name, smallest_tables, table_name,
+    LayerTable, SpriteInfo, Variant, compose, info_name, layer_name, smallest_tables, table_name,
 };
 use kirikiri::tlg::{self, TlgInfo};
 use kirikiri::{Entry, Kind, Picture, Psb};
@@ -242,9 +242,7 @@ fn extract_pack(
     if options.compose {
         let members: HashSet<&str> = entries.iter().map(|e| &e.name[..]).collect();
         let tables = smallest_tables(members.iter().copied());
-        let has_info = |table: &&str| {
-            table_name(table).is_some_and(|(pose, _)| members.contains(&info_name(pose)[..]))
-        };
+        let has_info = |table: &&str| is_sprite_table(table, &members);
         jobs.extend(tables.into_iter().filter(has_info).map(Job::Sprite));
     }
     if jobs.is_empty() {
@@ -417,7 +415,54 @@ fn extract_member(
     })
 }
 
-/// Draws every dress of a table of layers with the first face.
+/// Whether a member is a table of layers of a pose with dresses and faces.
+pub fn is_sprite_table(name: &str, members: &HashSet<&str>) -> bool {
+    table_name(name).is_some_and(|(pose, _)| members.contains(&info_name(pose)[..]))
+}
+
+/// The contents of the member with a name, if there is one.
+type ReadMember<'a> = dyn FnMut(&str) -> Result<Option<Vec<u8>>, String> + 'a;
+
+/// The sprites of a table of layers: every dress with the first face.
+pub struct Sprites {
+    /// The table's.
+    name: String,
+    table: LayerTable,
+    pub variants: Vec<Variant>,
+    /// The pictures of the layers looked for so far.
+    pictures: HashMap<i32, Picture>,
+    known: HashSet<i32>,
+}
+
+impl Sprites {
+    pub fn read(name: &str, read: &mut ReadMember) -> Result<Self, String> {
+        let (pose, _) = table_name(name).ok_or("not a table of layers")?;
+        let table = LayerTable::parse(&read(name)?.unwrap_or_default());
+        let info = SpriteInfo::parse(&read(&info_name(pose))?.unwrap_or_default());
+        Ok(Sprites {
+            name: name.to_owned(),
+            table,
+            variants: info.variants(false),
+            pictures: HashMap::new(),
+            known: HashSet::new(),
+        })
+    }
+
+    pub fn draw(&mut self, variant: &Variant, read: &mut ReadMember) -> Result<Picture, String> {
+        for layer in &self.table.layers {
+            if variant.layers.contains(&layer.name) && self.known.insert(layer.id) {
+                let picture = layer_name(&self.name, layer);
+                if let Some(data) = read(&picture)? {
+                    let decoded = tlg::decode(&data).map_err(|e| format!("{picture}: {e}"))?;
+                    self.pictures.insert(layer.id, decoded);
+                }
+            }
+        }
+        compose(&self.table, &variant.layers, &self.pictures).map_err(|e| e.to_string())
+    }
+}
+
+/// Draws the sprites of a table of layers.
 fn compose_sprites(pack: &mut Pack, name: &str, context: &Context) -> Result<Done, String> {
     let mut read = |name: &str| -> Result<Option<Vec<u8>>, String> {
         let entry = context.entries.iter().find(|entry| entry.name == name);
@@ -425,18 +470,14 @@ fn compose_sprites(pack: &mut Pack, name: &str, context: &Context) -> Result<Don
             .map(|entry| pack.read(entry).map_err(|e| format!("{name}: {e}")))
             .transpose()
     };
-    let (pose, _) = table_name(name).ok_or("not a table of layers")?;
-    let table = LayerTable::parse(&read(name)?.unwrap_or_default());
-    let info = SpriteInfo::parse(&read(&info_name(pose))?.unwrap_or_default());
+    let mut sprites = Sprites::read(name, &mut read)?;
     let folder = name.replace('\\', "/");
     let folder = folder
         .rsplit_once('.')
         .map_or(&folder[..], |(stem, _)| stem);
 
-    let mut pictures = HashMap::new();
-    let mut known = HashSet::new();
     let (mut written, mut skipped) = (0, 0);
-    for variant in info.variants(false) {
+    for variant in std::mem::take(&mut sprites.variants) {
         let label = match &variant.name[..] {
             "" => "sprite",
             name => name,
@@ -449,16 +490,7 @@ fn compose_sprites(pack: &mut Pack, name: &str, context: &Context) -> Result<Don
             skipped += 1;
             continue;
         }
-        for layer in &table.layers {
-            if variant.layers.contains(&layer.name) && known.insert(layer.id) {
-                let picture = layer_name(name, layer);
-                if let Some(data) = read(&picture)? {
-                    let decoded = tlg::decode(&data).map_err(|e| format!("{picture}: {e}"))?;
-                    pictures.insert(layer.id, decoded);
-                }
-            }
-        }
-        let sprite = compose(&table, &variant.layers, &pictures).map_err(|e| e.to_string())?;
+        let sprite = sprites.draw(&variant, &mut read)?;
         write_file(context.folder, &file, &encode_picture(&sprite))?;
         written += 1;
     }

@@ -305,8 +305,20 @@ fn encode(picture: &Picture, has_alpha: bool) -> Vec<u8> {
     encode_png(width, height, 3, &colours, PNG_LEVEL)
 }
 
+/// The file with the faces of a picture that comes without one. `find` looks a
+/// file up by its name in lower case, with the folders of `name`.
+pub fn face_of<T>(name: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
+    if Kind::of(name) != Kind::Picture {
+        return None;
+    }
+    let (folder, file) = stem(name).split_at(name.rfind('/').map_or(0, |at| at + 1));
+    g00::face_name(file, |face| {
+        find(&format!("{folder}{face}.g00").to_lowercase())
+    })
+}
+
 /// The picture with the first face of another, if they have the same size.
-fn compose(base: &G00, face: &Path) -> Result<Option<Picture>, String> {
+pub fn compose(base: &G00, face: &Path) -> Result<Option<Picture>, String> {
     let data = read_file(face)?;
     let error = |e: g00::G00Error| e.to_string();
     if g00::size(&data).map_err(error)? != (base.width, base.height) {
@@ -359,16 +371,7 @@ pub fn extract(game: &Path, output: &Path, options: &ExtractOptions) -> Result<(
     let by_name: HashMap<String, &Path> = (files.iter())
         .map(|(name, path)| (name.to_lowercase(), path.as_path()))
         .collect();
-    let face = |name: &str| {
-        let (folder, file) = stem(name).rsplit_once('/')?;
-        let find = |face: &str| {
-            let name = format!("{folder}/{face}.g00").to_lowercase();
-            by_name.get(&name).copied()
-        };
-        (Kind::of(name) == Kind::Picture)
-            .then(|| g00::face_name(file, find))
-            .flatten()
-    };
+    let face = |name: &str| face_of(name, |face| by_name.get(face).copied());
     let is_done = |record: &Record| {
         let made = record.files.iter().map(|(file, _)| file);
         made.chain(&record.composed)
@@ -698,6 +701,16 @@ mod tests {
         let edited = read_file(&new.join("Gameexe.dat")).unwrap();
         assert_eq!(gameexe::read(&edited, None).unwrap(), "#A = 2\r\n");
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn faces_are_in_the_folder_of_the_picture() {
+        let find = |name: &str| name.ends_with("bs_face.g00").then(|| name.to_owned());
+        let face = |name| face_of(name, find);
+        assert_eq!(face("g00/BS_01B.g00").as_deref(), Some("g00/bs_face.g00"));
+        assert_eq!(face("BS_01B.g00").as_deref(), Some("bs_face.g00"));
+        assert_eq!(face("BG_01.g00"), None);
+        assert_eq!(face("BS_01B.nwa"), None);
     }
 
     #[test]
