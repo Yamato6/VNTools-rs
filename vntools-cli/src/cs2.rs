@@ -1,0 +1,303 @@
+//! Ares' CatSystem2 engine (グリザイアの果実): `vntools cs2 ...`.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{self, File};
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+
+use ares_cs2::int::encode_name;
+use ares_cs2::{
+    Encryption, Entry, Int, IntError, IntWriter, Passphrase, find_passphrase, key,
+    key_from_passphrase,
+};
+use clap::{Args, Subcommand};
+
+use crate::{
+    check_output, files_in, finish_temporary, is_packable, read_file, safe_member_path,
+    write_temporary,
+};
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Show the game's passphrase and the key it gives.
+    Key {
+        /// The game folder or its .exe.
+        source: PathBuf,
+    },
+    /// List the members of a .int pack with their sizes.
+    List {
+        /// Path to a .int pack.
+        pack: PathBuf,
+        /// Only members whose name contains this text (any case).
+        #[arg(short, long)]
+        filter: Option<String>,
+        #[command(flatten)]
+        key: KeyOption,
+    },
+    /// Extract a .int pack, or every pack of the game folder, to
+    /// <output>/<pack>/. The members are written as they are.
+    Extract {
+        /// The game folder or one .int pack.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Only members whose name contains this text (any case).
+        #[arg(short, long)]
+        filter: Option<String>,
+        #[command(flatten)]
+        key: KeyOption,
+    },
+    /// Pack a folder and its subfolders into a .int. Files starting with
+    /// `_` are left out.
+    Pack {
+        /// Folder with the files.
+        folder: PathBuf,
+        /// The .int pack to write.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Follow this pack: same order and encryption, with new files at
+        /// the end. An unedited folder gives the same pack. It may be the
+        /// output. Without it the pack is not encrypted.
+        #[arg(long)]
+        like: Option<PathBuf>,
+        #[command(flatten)]
+        key: KeyOption,
+    },
+}
+
+#[derive(Args)]
+pub struct KeyOption {
+    /// The game's passphrase. By default it is read from the .exe or
+    /// config\startup.xml beside the pack.
+    #[arg(long = "key", value_name = "PASSPHRASE")]
+    passphrase: Option<String>,
+}
+
+pub fn run(command: Command) -> Result<(), String> {
+    match command {
+        Command::Key { source } => show_key(&source),
+        Command::List { pack, filter, key } => list(&pack, filter.as_deref(), &key),
+        Command::Extract {
+            source,
+            output,
+            filter,
+            key,
+        } => extract(&source, &output, filter.as_deref(), &key),
+        Command::Pack {
+            folder,
+            output,
+            like,
+            key,
+        } => pack(&folder, &output, like.as_deref(), &key),
+    }
+}
+
+fn find_in(folder: &Path) -> Result<Passphrase, String> {
+    find_passphrase(folder)
+        .map_err(|e| format!("{}: {e}", folder.display()))?
+        .ok_or_else(|| {
+            format!(
+                "no passphrase in the .exe files or config\\startup.xml of {}",
+                folder.display()
+            )
+        })
+}
+
+fn key_of(passphrase: &str) -> Result<u32, String> {
+    key_from_passphrase(passphrase)
+        .ok_or_else(|| format!("the passphrase {passphrase:?} is not Shift-JIS text"))
+}
+
+fn show_key(source: &Path) -> Result<(), String> {
+    let found = if source.is_file() {
+        let text = key::passphrase_from_program(&read_file(source)?)
+            .ok_or_else(|| format!("{}: no passphrase in its resources", source.display()))?;
+        Passphrase {
+            text,
+            source: source.to_owned(),
+        }
+    } else {
+        find_in(source)?
+    };
+    let key = key_of(&found.text)?;
+    println!(
+        "passphrase: {} (from {})",
+        found.text,
+        found.source.display()
+    );
+    println!("key: {key:#010x}");
+    Ok(())
+}
+
+type Pack = Int<BufReader<File>>;
+
+/// Opens a pack, looking for the passphrase beside it only if it is needed.
+fn open(path: &Path, key: &KeyOption) -> Result<Pack, String> {
+    let error = |e: IntError| format!("{}: {e}", path.display());
+    let given = key.passphrase.as_deref().map(key_of).transpose()?;
+    match Int::open(path, given) {
+        Err(IntError::KeyRequired) => {
+            let folder = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let found = find_in(folder)
+                .map_err(|e| format!("{} is encrypted: {e}; give it with --key", path.display()))?;
+            Int::open(path, Some(key_of(&found.text)?)).map_err(error)
+        }
+        other => other.map_err(error),
+    }
+}
+
+fn matches(entry: &Entry, filter: Option<&str>) -> bool {
+    filter.is_none_or(|f| entry.name.to_lowercase().contains(&f.to_lowercase()))
+}
+
+fn list(path: &Path, filter: Option<&str>, key: &KeyOption) -> Result<(), String> {
+    let pack = open(path, key)?;
+    let mut types: BTreeMap<String, usize> = BTreeMap::new();
+    for entry in pack.entries() {
+        *types.entry(entry.extension()).or_default() += 1;
+    }
+    let types: Vec<String> = types.iter().map(|(ext, n)| format!("{n} {ext}")).collect();
+    println!(
+        "{}: {} members ({}), {}",
+        path.display(),
+        pack.entries().len(),
+        types.join(", "),
+        match pack.encryption() {
+            Some(_) => "encrypted",
+            None => "not encrypted",
+        }
+    );
+    let mut total = 0;
+    for entry in pack.entries().iter().filter(|e| matches(e, filter)) {
+        println!("{:<44} {:>12}", entry.name, entry.size);
+        total += u64::from(entry.size);
+    }
+    println!("total: {total} bytes");
+    Ok(())
+}
+
+/// The pack itself, or the packs of the game folder by name.
+fn find_packs(source: &Path) -> Result<Vec<PathBuf>, String> {
+    if source.is_file() {
+        return Ok(vec![source.to_owned()]);
+    }
+    let read = fs::read_dir(source).map_err(|e| format!("{}: {e}", source.display()))?;
+    let mut packs = Vec::new();
+    for item in read {
+        let path = item
+            .map_err(|e| format!("{}: {e}", source.display()))?
+            .path();
+        let is_int = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("int"));
+        if is_int && path.is_file() {
+            packs.push(path);
+        }
+    }
+    if packs.is_empty() {
+        return Err(format!("{}: no .int packs", source.display()));
+    }
+    packs.sort();
+    Ok(packs)
+}
+
+fn extract(
+    source: &Path,
+    output: &Path,
+    filter: Option<&str>,
+    key: &KeyOption,
+) -> Result<(), String> {
+    for path in find_packs(source)? {
+        let mut pack = open(&path, key)?;
+        let folder = output.join(path.file_stem().unwrap_or_default());
+        let entries = pack.entries().to_vec();
+        let mut count = 0;
+        for entry in entries.iter().filter(|e| matches(e, filter)) {
+            let name = entry.name.replace('\\', "/");
+            if safe_member_path(&name).is_none() {
+                eprintln!("warning: skipped {name:?}: not a safe file name");
+                continue;
+            }
+            let target = folder.join(&name);
+            let parent = target.parent().unwrap_or(&folder);
+            fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            let temporary = write_temporary(&target, |out| {
+                pack.copy(entry, out).map_err(|e| format!("{name}: {e}"))
+            })?;
+            finish_temporary(&temporary, &target)?;
+            count += 1;
+        }
+        println!(
+            "extracted {count} of {} members to {}",
+            entries.len(),
+            folder.display()
+        );
+    }
+    Ok(())
+}
+
+fn pack(folder: &Path, output: &Path, like: Option<&Path>, key: &KeyOption) -> Result<(), String> {
+    check_output(output, folder)?;
+    let mut files = files_in(folder)?;
+    files.retain(|(name, _)| is_packable(name));
+    if files.is_empty() {
+        return Err(format!("{}: no files to pack", folder.display()));
+    }
+    let mut encryption: Option<Encryption> = None;
+    let (mut added, mut missing) = (0, 0);
+    if let Some(like) = like {
+        // It is closed right after, so it may be the output.
+        let original = open(like, key)?;
+        encryption = original.encryption().cloned();
+        let order: HashMap<String, usize> = (original.entries().iter().enumerate())
+            .map(|(i, e)| (e.name.replace('\\', "/").to_lowercase(), i))
+            .collect();
+        let place = |name: &str| order.get(&name.to_lowercase()).copied();
+        // New files, already sorted by name, go last.
+        files.sort_by_key(|(name, _)| place(name).unwrap_or(usize::MAX));
+        for (name, _) in files.iter().filter(|(name, _)| place(name).is_none()) {
+            println!("  added: {name}");
+            added += 1;
+        }
+        missing = order.len() - (files.len() - added);
+    }
+    let members = files
+        .iter()
+        .map(|(name, path)| {
+            let error = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+            let size = fs::metadata(path).map_err(|e| error(&e))?.len();
+            let size = u32::try_from(size).map_err(|_| error(&"too large for a pack"))?;
+            Ok((encode_name(name).map_err(|e| error(&e))?, size))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let temporary = write_temporary(output, |out| {
+        let mut writer =
+            IntWriter::new(out, &members, encryption.as_ref()).map_err(|e| e.to_string())?;
+        for (_, path) in &files {
+            let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            writer
+                .write(file)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        writer.finish().map(drop).map_err(|e| e.to_string())
+    })?;
+    finish_temporary(&temporary, output)?;
+    println!(
+        "packed {} members into {} ({})",
+        files.len(),
+        output.display(),
+        match (like, &encryption) {
+            (Some(_), Some(_)) => format!("encrypted like the original, {added} added"),
+            (Some(_), None) => format!("not encrypted, {added} added"),
+            _ => "not encrypted".to_owned(),
+        }
+    );
+    if missing > 0 {
+        println!("{missing} members of the original have no file and were left out");
+    }
+    Ok(())
+}

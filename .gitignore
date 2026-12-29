@@ -61,3 +61,11 @@
 *.SPM
 *.fil
 *.FIL
+
+# CatSystem2 engine data
+*.int
+*.INT
+*.hg3
+*.HG3
+*.cst
+*.CST

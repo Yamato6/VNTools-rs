@@ -9,7 +9,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use giga_nexas::pac::{encode_name, unique_paths};
 use giga_nexas::{Compression, Entry, Member, Pac, PacWriter};
 
-use crate::{finish_temporary, is_inside, write_temporary};
+use crate::{check_output, files_in, finish_temporary, is_packable, read_file, write_temporary};
 
 mod files;
 mod scripts;
@@ -361,36 +361,6 @@ fn find_packs(source: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(packs)
 }
 
-/// The files of a folder and its subfolders, by their path in it (with `/`).
-fn files_in(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
-    let mut files = Vec::new();
-    let mut pending = vec![(String::new(), folder.to_owned())];
-    while let Some((prefix, folder)) = pending.pop() {
-        let read = fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-        for item in read {
-            let item = item.map_err(|e| format!("{}: {e}", folder.display()))?;
-            let path = item.path();
-            let name = item
-                .file_name()
-                .into_string()
-                .map_err(|_| format!("{}: the name is not valid Unicode", path.display()))?;
-            let name = format!("{prefix}{name}");
-            if path.is_dir() {
-                pending.push((name + "/", path));
-            } else {
-                files.push((name, path));
-            }
-        }
-    }
-    files.sort_by_cached_key(|(name, _)| name.to_lowercase());
-    Ok(files)
-}
-
-/// Whether a file that no original member claims should be packed.
-fn is_packable(name: &str) -> bool {
-    !name.split('/').any(|part| part.starts_with('_')) && !name.ends_with(".tmp")
-}
-
 /// `pack` takes files as they are, so a converted mask would go in as a PNG
 /// that the game does not look for.
 fn refuse_converted<'a>(mut names: impl Iterator<Item = &'a String>) -> Result<(), String> {
@@ -402,19 +372,8 @@ fn refuse_converted<'a>(mut names: impl Iterator<Item = &'a String>) -> Result<(
     }
 }
 
-fn read_file(path: &Path) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
-}
-
 fn member_count(count: usize) -> Result<u32, String> {
     u32::try_from(count).map_err(|_| "too many files for a pack".to_owned())
-}
-
-fn check_output(output: &Path, folder: &Path) -> Result<(), String> {
-    if is_inside(output, folder) {
-        return Err("the output pack cannot be inside the folder being packed".to_owned());
-    }
-    Ok(())
 }
 
 fn pack(folder: &Path, output: &Path, compression: Compression) -> Result<(), String> {

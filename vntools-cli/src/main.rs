@@ -13,6 +13,7 @@ mod adv2;
 mod adv3;
 mod advhd;
 mod avi;
+mod cs2;
 mod flyingshine;
 mod fvp;
 mod lpp;
@@ -46,6 +47,9 @@ enum Engine {
     /// AVI movies (Indeo 5 video, PCM sound).
     #[command(subcommand)]
     Avi(avi::Command),
+    /// Ares' CatSystem2 engine (グリザイアの果実): .int packs.
+    #[command(subcommand)]
+    Cs2(cs2::Command),
     /// FlyingShine's FS engine (CROSS†CHANNEL): .pd packs.
     #[command(subcommand)]
     Fs(flyingshine::Command),
@@ -81,6 +85,7 @@ fn main() -> ExitCode {
         Engine::Adv3(command) => adv3::run(command),
         Engine::Advhd(command) => advhd::run(command),
         Engine::Avi(command) => avi::run(command),
+        Engine::Cs2(command) => cs2::run(command),
         Engine::Fs(command) => flyingshine::run(command),
         Engine::Fvp(command) => fvp::run(command),
         Engine::Lpp(command) => lpp::run(command),
@@ -207,6 +212,48 @@ pub(crate) fn is_inside(output: &Path, folder: &Path) -> bool {
         (Ok(folder), Some(parent)) => parent.starts_with(folder),
         _ => false,
     }
+}
+
+/// Refuses to write a pack inside the folder it is made from.
+pub(crate) fn check_output(output: &Path, folder: &Path) -> Result<(), String> {
+    if is_inside(output, folder) {
+        return Err("the output pack cannot be inside the folder being packed".to_owned());
+    }
+    Ok(())
+}
+
+/// The files of a folder and its subfolders, by their path in it (with `/`).
+pub(crate) fn files_in(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let mut files = Vec::new();
+    let mut pending = vec![(String::new(), folder.to_owned())];
+    while let Some((prefix, folder)) = pending.pop() {
+        let read = fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        for item in read {
+            let item = item.map_err(|e| format!("{}: {e}", folder.display()))?;
+            let path = item.path();
+            let name = item
+                .file_name()
+                .into_string()
+                .map_err(|_| format!("{}: the name is not valid Unicode", path.display()))?;
+            let name = format!("{prefix}{name}");
+            if path.is_dir() {
+                pending.push((name + "/", path));
+            } else {
+                files.push((name, path));
+            }
+        }
+    }
+    files.sort_by_cached_key(|(name, _)| name.to_lowercase());
+    Ok(files)
+}
+
+/// Whether a file that no original member claims should be packed.
+pub(crate) fn is_packable(name: &str) -> bool {
+    !name.split('/').any(|part| part.starts_with('_')) && !name.ends_with(".tmp")
+}
+
+pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Encodes 8-bit grey (1 channel), RGB (3) or RGBA (4) pixels as a PNG at

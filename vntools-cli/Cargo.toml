@@ -13,6 +13,7 @@ name = "vntools"
 path = "src/main.rs"
 
 [dependencies]
+ares-cs2.workspace = true
 criware.workspace = true
 favorite-fvp.workspace = true
 flyingshine-fs.workspace = true

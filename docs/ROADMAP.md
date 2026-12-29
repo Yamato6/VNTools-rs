@@ -135,6 +135,15 @@ when a step is done.
 - [x] Parity with the Python tool's commands (its JSON text export is left out: the PO files hold the same)
 - [x] Fuzz targets: pac, huffman, lzss, formats, text (5 min each clean); crate README and FORMATS.md (packs, masks, sprites, tables, scripts, message codes)
 
+### CatSystem2 — グリザイアの果実 (`ares-cs2`, ported from VNTools)
+- [x] `.int` packs, encrypted or not, with the passphrase read from the game: list, extract, pack
+- [ ] HG-3 pictures: every frame to PNG and back; repack edited members
+- [ ] `.cst` scripts: parse, list, rebuild
+- [ ] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files
+- [ ] Movies (`.mpg` members), parity with the Python tool's commands
+- [ ] Fuzz targets, crate README and FORMATS.md
+- [ ] See a translated scene in the running game
+
 ### Movies
 - [x] `indeo`: AVI, Indeo 5 key and inter frames, PCM and MS ADPCM sound (bit-exact with FFmpeg)
 - [ ] `indeo`: Indeo 5 scalable frames (type 2); no test data yet

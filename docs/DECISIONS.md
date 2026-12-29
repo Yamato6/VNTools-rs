@@ -167,3 +167,11 @@ the first member of each name, over all its packs. An edited `day10#2.png`
 would be named `day10.png` in a patch pack and replace the first one in the
 game, so `--patch` skips it with a warning. A whole pack is still written
 with it, also with a warning, as its place there is harmless.
+
+**D30. Blowfish comes from the RustCrypto `blowfish` crate.** CatSystem2
+encrypts its packs with plain Blowfish over little-endian words, which the
+crate has as `BlowfishLE`: maintained, permissively licensed, no `unsafe`
+needed here, and it builds with the workspace's Rust 1.85. Own code would
+carry the cipher's 1 042 table words for no gain. The rest (the seeding of
+the Mersenne Twister, the name cipher, the CRC of the passphrase) is the
+engine's own variant and stays in `ares-cs2`.
