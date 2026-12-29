@@ -244,3 +244,22 @@ member with zlib, which does better on the plain planes: a patch with 30
 edited pictures takes 4.4 MB, and 5.5 MB if the pictures are compressed with
 the format's own LZSS first. They are always TLG5. The tags of a TLG0 are lost
 when it is edited, as in the Python tool, but `extract` warns of it.
+
+**D41. SQLite databases are read and written by our own code.** `rusqlite`
+would bring a C compiler to the build and a newer Rust than the workspace's,
+for databases of plain tables that are only read whole and written anew. The
+module `kirikiri::sqlite` does that, and refuses to write what it does not
+know (virtual tables, `WITHOUT ROWID`, `CREATE INDEX`). It also keeps a
+translation such as `007` as text: SQLite, and with it the Python tool,
+stores it in these `STRING` columns as the number 7. SQLite reads the text
+back as it is; only its `integrity_check` remarks on it.
+
+**D42. KiriKiri text is keyed as in the Python tool, and names are checked.**
+The keys are `S`, `T`, `N`, `C` and `M` with the numbers of the databases. A
+shown name (`N`) is one message per script, as in D32. The `M` names are what
+the game looks characters up by in `envinit.tjs`, for their voices and
+sprites; the English patch changes the name shown with `nameAlias` there. A
+translated `M` name that `envinit.tjs` lacks is applied, but reported.
+`text apply` does not read the text of the patch it writes, so a translation
+can be applied again over itself; `--without` does the same for the other
+commands.

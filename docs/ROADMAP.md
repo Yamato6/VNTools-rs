@@ -162,7 +162,7 @@ when a step is done.
 - [x] Inventory: 13 `.xp3` packs, not encrypted, every checksum right; TLG5 pictures, layered sprites, PSB data; the text is in SQLite databases (57 690 lines), and a scene found in the patch database is read whole from it
 - [x] `.xp3` packs: list, extract, pack (`--like`); all 13 rebuild byte for byte
 - [x] TLG pictures, composed sprites, PSB to JSON; edited files as a patch pack (same pixels and JSON as the Python tool; TLG6 only tested with made-up pictures)
-- [ ] Text for translation: PO export, check, apply as a patch, import of the Python `.txt` files
+- [x] Text for translation: PO export (`--reference`), check, apply as a patch, import of the Python `.txt` files (D41, D42). The same translations applied by both tools give the same rows in every table, with and without the English patch
 - [ ] Parity with the Python tool's commands
 - [ ] Fuzz targets; crate README and FORMATS.md
 - [ ] See a translated scene in the running game

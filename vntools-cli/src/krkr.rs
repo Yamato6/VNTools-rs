@@ -5,7 +5,8 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use clap::Subcommand;
+use clap::{Args, Subcommand};
+use kirikiri::patch::patch_number;
 use kirikiri::xp3::adler32;
 use kirikiri::{Entry, Kind, LoadOrder, Xp3, Xp3Writer};
 
@@ -14,6 +15,7 @@ use crate::{
 };
 
 mod files;
+mod text;
 
 use files::ExtractOptions;
 
@@ -90,6 +92,81 @@ pub enum Command {
         #[arg(long)]
         like: Option<PathBuf>,
     },
+    /// The text of the game as PO files, for the games that keep it in scene
+    /// databases (scene.sdb).
+    #[command(subcommand)]
+    Text(TextCommand),
+}
+
+/// What every way of reading the text takes.
+#[derive(Args)]
+pub struct TextSource {
+    /// The game folder, whose patches count.
+    source: PathBuf,
+    /// Do not read the text of this pack, such as your own patch when the
+    /// game has it (patch4.xp3). It can be given several times.
+    #[arg(long, value_name = "PACK")]
+    without: Vec<String>,
+}
+
+/// What writing PO files takes.
+#[derive(Args)]
+pub struct TextOutput {
+    /// Output folder (created if missing).
+    #[arg(short, long)]
+    output: PathBuf,
+    /// Language code for the PO header (e.g. es, en, pt_BR).
+    #[arg(short, long, default_value = "")]
+    lang: String,
+    /// Add to each message, as a comment, the text without the last patch
+    /// that changes it, such as the Japanese under a translation.
+    #[arg(long)]
+    reference: bool,
+    /// Overwrite PO files that already exist.
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script (<name>.po): titles, lines, shown names
+    /// (once per script) and choices; and the characters' names (_names.po).
+    Export {
+        #[command(flatten)]
+        source: TextSource,
+        #[command(flatten)]
+        output: TextOutput,
+    },
+    /// Export as `export` does, with the texts of the Python VNTools' text
+    /// files (<name>.txt, KEY|TEXT) filled in as translations.
+    ImportTxt {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the <name>.txt files.
+        txt: PathBuf,
+        #[command(flatten)]
+        output: TextOutput,
+    },
+    /// Check a folder of translated PO files: stale or unknown entries,
+    /// broken codes, characters' names the game would not find, and progress.
+    Check {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+    },
+    /// Write the translations into a patch pack, which the game loads over
+    /// the others if it has the next free number. If the patch exists, its
+    /// text is replaced and its other files are kept.
+    Apply {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// The .xp3 patch to write.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 pub fn run(command: Command) -> Result<(), String> {
@@ -125,6 +202,23 @@ pub fn run(command: Command) -> Result<(), String> {
             output,
             like,
         } => pack(&folder, &output, like.as_deref()),
+        Command::Text(command) => match command {
+            TextCommand::Export { source, output } => text::export(&source, None, &output),
+            TextCommand::ImportTxt {
+                source,
+                txt,
+                output,
+            } => text::export(&source, Some(&txt), &output),
+            TextCommand::Check {
+                source,
+                translation,
+            } => text::check(&source, &translation),
+            TextCommand::Apply {
+                source,
+                translation,
+                output,
+            } => text::apply(&source, &translation, &output),
+        },
     }
 }
 
@@ -191,10 +285,10 @@ fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
 }
 
 /// The pack itself, or the packs of the game folder: the game's own and then
-/// the patches, in the order they load.
-fn find_packs(source: &Path) -> Result<Vec<PathBuf>, String> {
+/// the patches, in the order they load; and the patches that do not load.
+fn load_order(source: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
     if source.is_file() {
-        return Ok(vec![source.to_owned()]);
+        return Ok((vec![source.to_owned()], Vec::new()));
     }
     let error = |e: std::io::Error| format!("{}: {e}", source.display());
     let mut names = Vec::new();
@@ -208,15 +302,28 @@ fn find_packs(source: &Path) -> Result<Vec<PathBuf>, String> {
     for name in &order.ignored {
         eprintln!("warning: {name}: the game does not load it, as a patch before it is missing");
     }
-    let packs: Vec<PathBuf> = [order.base, order.patches, order.ignored]
-        .iter()
-        .flatten()
-        .map(|name| source.join(name))
-        .collect();
-    if packs.is_empty() {
+    let paths = |names: Vec<String>| names.into_iter().map(|name| source.join(name));
+    let packs: Vec<PathBuf> = paths(order.base).chain(paths(order.patches)).collect();
+    let ignored: Vec<PathBuf> = paths(order.ignored).collect();
+    if packs.is_empty() && ignored.is_empty() {
         return Err(format!("{}: no .xp3 packs", source.display()));
     }
+    Ok((packs, ignored))
+}
+
+/// Every pack of [`load_order`].
+fn find_packs(source: &Path) -> Result<Vec<PathBuf>, String> {
+    let (mut packs, ignored) = load_order(source)?;
+    packs.extend(ignored);
     Ok(packs)
+}
+
+/// Warns of a patch with a name the game does not look for.
+fn warn_patch_name(output: &Path) {
+    let name = output.file_name().unwrap_or_default().to_string_lossy();
+    if patch_number(&name).is_none() {
+        eprintln!("warning: {name}: the game only loads patches named patch.xp3, patch2.xp3…");
+    }
 }
 
 /// Whether a file has the contents of a member.

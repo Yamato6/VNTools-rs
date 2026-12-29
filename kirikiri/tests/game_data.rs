@@ -8,7 +8,8 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
-use kirikiri::{Kind, LoadOrder, Psb, Xp3, Xp3Writer, tlg};
+use kirikiri::text::{Databases, GameText, TextKind, Translation, export};
+use kirikiri::{Database, Kind, LoadOrder, Psb, Xp3, Xp3Writer, tlg};
 
 fn game_dir() -> Option<PathBuf> {
     std::env::var_os("KRKR_GAME_DIR").map(PathBuf::from)
@@ -165,4 +166,94 @@ fn psb_data() {
         }
     }
     assert_eq!(count, 21);
+}
+
+/// The databases of a pack, by name.
+fn databases(pack: &str) -> Vec<(String, Vec<u8>)> {
+    let Some(dir) = game_dir() else {
+        return Vec::new();
+    };
+    let mut pack = Xp3::open(dir.join(pack)).unwrap();
+    let entries = pack.entries().to_vec();
+    let databases = entries.iter().filter(|entry| entry.name.ends_with(".sdb"));
+    databases
+        .map(|entry| (entry.name.clone(), pack.read(entry).unwrap()))
+        .collect()
+}
+
+/// Reads every database of a pack, writes it and reads it again.
+fn check_databases(pack: &str) {
+    for (name, data) in databases(pack) {
+        let read = Database::parse(&data).unwrap();
+        let written = Database::parse(&read.to_bytes().unwrap()).unwrap();
+        assert!(read.tables == written.tables, "{pack} {name}");
+    }
+}
+
+#[test]
+fn databases_scenario() {
+    check_databases("scenario.xp3");
+}
+
+#[test]
+fn databases_patch() {
+    check_databases("patch.xp3");
+    check_databases("patch2.xp3");
+}
+
+#[test]
+fn databases_patch3() {
+    check_databases("patch3.xp3");
+}
+
+/// The text with the English patch, and a translation of all of it.
+#[test]
+fn every_text_is_translated() {
+    if game_dir().is_none() {
+        return;
+    }
+    let find = |pack, name| {
+        let mut found = databases(pack).into_iter();
+        found.find(|(n, _)| n.ends_with(name)).unwrap().1
+    };
+    let dbs = Databases::parse(
+        &find("patch3.xp3", "scene.sdb"),
+        &find("patch.xp3", "scenedata.sdb"),
+        Some(&find("patch3.xp3", "scenepatch.sdb")),
+    )
+    .unwrap();
+    let game = GameText::new(&dbs).unwrap();
+    let count = |kind| {
+        let keys = game.by_key();
+        keys.keys().filter(|key| key.kind == kind).count()
+    };
+    assert_eq!(count(TextKind::Title), 440);
+    assert_eq!(count(TextKind::Line), 57690);
+    assert_eq!(count(TextKind::ShownName), 525);
+    assert_eq!(count(TextKind::Choice), 107);
+    assert_eq!(count(TextKind::Name), 78);
+    assert_eq!(game.entries().count(), 58449);
+
+    let mut translation = Translation::default();
+    for script in &game.scripts {
+        let mut catalog = export(script, "es", &Default::default());
+        for message in &mut catalog.messages {
+            message.string = format!("{} ñ", message.id);
+        }
+        assert_eq!(translation.add_catalog(&script.name, &catalog), []);
+    }
+    let applied = translation.apply(&dbs, None).unwrap();
+    assert_eq!(applied.issues, []);
+    assert_eq!(applied.progress.changed, 58449);
+    let translated = GameText::new(&Databases {
+        scene: applied.scene,
+        data: dbs.data,
+        patch: Some(applied.patch),
+    })
+    .unwrap();
+    let originals = game.entries().zip(translated.entries());
+    for (original, translated) in originals {
+        assert_eq!(original.keys, translated.keys);
+        assert_eq!(translated.text, format!("{} ñ", original.text));
+    }
 }

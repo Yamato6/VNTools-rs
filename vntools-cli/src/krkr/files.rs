@@ -12,7 +12,7 @@ use kirikiri::sprite::{
     LayerTable, SpriteInfo, compose, info_name, layer_name, smallest_tables, table_name,
 };
 use kirikiri::tlg::{self, TlgInfo};
-use kirikiri::{Entry, Kind, LoadOrder, Picture, Psb};
+use kirikiri::{Entry, Kind, Picture, Psb};
 use serde_json::{Map, Value, json};
 
 use super::{Contents, Pack, find_packs, matches, open, path_name, print_notice, write_pack};
@@ -506,11 +506,7 @@ fn edited_member(folder: &Path, record: &Record) -> Result<Option<Vec<u8>>, Stri
 
 pub fn patch(folder: &Path, output: &Path) -> Result<(), String> {
     check_output(output, folder)?;
-    let name = output.file_name().unwrap_or_default().to_string_lossy();
-    let order = LoadOrder::new([&name]);
-    if order.patches.is_empty() && order.ignored.is_empty() {
-        eprintln!("warning: {name}: the game only loads patches named patch.xp3, patch2.xp3…");
-    }
+    super::warn_patch_name(output);
 
     // Patches have no folders: the game looks for the name alone.
     let mut files: BTreeMap<String, (String, Contents)> = BTreeMap::new();
