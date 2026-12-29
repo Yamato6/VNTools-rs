@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use vntools_po::charmap::CharMap;
 
 mod adv2;
 mod adv3;
@@ -47,8 +48,8 @@ enum Engine {
     /// AVI movies (Indeo 5 video, PCM sound).
     #[command(subcommand)]
     Avi(avi::Command),
-    /// Ares' CatSystem2 engine (グリザイアの果実): .int packs and HG-3
-    /// pictures.
+    /// Ares' CatSystem2 engine (グリザイアの果実): .int packs, HG-3
+    /// pictures, and the scripts and their text.
     #[command(subcommand)]
     Cs2(cs2::Command),
     /// FlyingShine's FS engine (CROSS†CHANNEL): .pd packs.
@@ -255,6 +256,23 @@ pub(crate) fn is_packable(name: &str) -> bool {
 
 pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub(crate) fn read_text(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub(crate) fn read_charmap(path: Option<&Path>) -> Result<Option<CharMap>, String> {
+    path.map(|p| CharMap::parse(&read_text(p)?).map_err(|e| format!("{}: {e}", p.display())))
+        .transpose()
+}
+
+/// The name of the text file of a pack's member, without folders.
+pub(crate) fn text_file(name: &str, extension: &str) -> Result<String, String> {
+    if safe_member_path(name).is_none() {
+        return Err(format!("{name:?}: not a safe file name"));
+    }
+    Ok(format!("{}.{extension}", name.replace(['/', '\\'], "_")))
 }
 
 /// Encodes 8-bit grey (1 channel), RGB (3) or RGBA (4) pixels as a PNG at

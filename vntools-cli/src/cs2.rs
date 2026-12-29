@@ -15,6 +15,7 @@ use clap::{Args, Subcommand};
 use crate::{check_output, files_in, finish_temporary, is_packable, read_file, write_temporary};
 
 mod files;
+mod scripts;
 
 use files::{Category, ExtractOptions};
 
@@ -97,6 +98,92 @@ pub enum Command {
         #[command(flatten)]
         key: KeyOption,
     },
+    /// List the lines of the scripts, one .txt per script.
+    Disasm {
+        /// scene.int, or an extracted .cst script.
+        source: PathBuf,
+        /// Output folder (created if missing).
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Only scripts whose name contains this text (any case).
+        #[arg(short, long)]
+        filter: Option<String>,
+        #[command(flatten)]
+        key: KeyOption,
+    },
+    /// The text of the scripts, for translation, as PO files.
+    #[command(subcommand)]
+    Text(TextCommand),
+}
+
+/// What every way of reading the text takes.
+#[derive(Args)]
+pub struct TextSource {
+    /// scene.int, or an extracted .cst script.
+    source: PathBuf,
+    /// Character map of a patched font (`á=ｱ` per line): what the
+    /// translation writes, and what the game's files hold for it.
+    #[arg(long)]
+    charmap: Option<PathBuf>,
+    #[command(flatten)]
+    key: KeyOption,
+}
+
+/// What writing PO files takes.
+#[derive(Args)]
+pub struct TextOutput {
+    /// Output folder (created if missing).
+    #[arg(short, long)]
+    output: PathBuf,
+    /// Language code for the PO header (e.g. es, en, pt_BR).
+    #[arg(short, long, default_value = "")]
+    lang: String,
+    /// Overwrite PO files that already exist.
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Subcommand)]
+pub enum TextCommand {
+    /// Write one PO file per script (<name>.po): messages, speakers' names
+    /// (once per script), scene titles and choices.
+    Export {
+        #[command(flatten)]
+        source: TextSource,
+        #[command(flatten)]
+        output: TextOutput,
+    },
+    /// Export as `export` does, with the texts of the Python VNTools' text
+    /// files (<name>.txt, LINE|TEXT) filled in as translations.
+    ImportTxt {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the <name>.txt files.
+        txt: PathBuf,
+        #[command(flatten)]
+        output: TextOutput,
+    },
+    /// Check a folder of translated PO files: stale or unknown entries,
+    /// text Shift-JIS cannot hold, changed codes, spaces in titles and
+    /// choices, and progress.
+    Check {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+    },
+    /// Write a copy of the pack (or script) with the translations applied.
+    /// Texts whose translation cannot be written keep the original (see
+    /// `check`).
+    Apply {
+        #[command(flatten)]
+        source: TextSource,
+        /// Folder with the translated PO files.
+        translation: PathBuf,
+        /// The file to write. It may be the original.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
 }
 
 #[derive(Args)]
@@ -143,6 +230,29 @@ pub fn run(command: Command) -> Result<(), String> {
             like,
             key,
         } => pack(&folder, &output, like.as_deref(), &key),
+        Command::Disasm {
+            source,
+            output,
+            filter,
+            key,
+        } => scripts::disasm(&source, &output, filter.as_deref(), &key),
+        Command::Text(command) => match command {
+            TextCommand::Export { source, output } => scripts::text_export(&source, None, &output),
+            TextCommand::ImportTxt {
+                source,
+                txt,
+                output,
+            } => scripts::text_export(&source, Some(&txt), &output),
+            TextCommand::Check {
+                source,
+                translation,
+            } => scripts::text_check(&source, &translation),
+            TextCommand::Apply {
+                source,
+                translation,
+                output,
+            } => scripts::text_apply(&source, &translation, &output),
+        },
     }
 }
 

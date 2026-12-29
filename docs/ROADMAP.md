@@ -138,8 +138,9 @@ when a step is done.
 ### CatSystem2 — グリザイアの果実 (`ares-cs2`, ported from VNTools)
 - [x] `.int` packs, encrypted or not, with the passphrase read from the game: list, extract, pack
 - [x] HG-3 pictures: every frame to PNG and back, pixel-equal to the Python tool, same streams before zlib; repack edited members
-- [ ] `.cst` scripts: parse, list, rebuild
-- [ ] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files
+- [x] `.cst` scripts: parse, list, rebuild (all give the same bytes before zlib)
+- [x] Text for translation: PO export, check, apply, character map, import of the Python `.txt` files; applied packs match the Python tool's
+- [ ] Find in the program how titles and choices with spaces are read
 - [ ] Movies (`.mpg` members), parity with the Python tool's commands
 - [ ] Fuzz targets, crate README and FORMATS.md
 - [ ] See a translated scene in the running game

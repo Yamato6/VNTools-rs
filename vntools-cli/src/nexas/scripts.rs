@@ -3,17 +3,17 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::BufReader;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use giga_nexas::pac::unique_paths;
 use giga_nexas::script::Script;
-use giga_nexas::text::{self, CharMap, Document, KnownTexts, Progress, Translation};
+use giga_nexas::text::{self, Document, KnownTexts, Progress, Translation};
 use giga_nexas::{Entry, Pac};
 
 use super::files::{refuse_replacing, write_edited};
 use super::{TextOutput, TextSource, matches, open, read_file};
 use crate::adv2::percent;
-use crate::{safe_member_path, write_atomic};
+use crate::{read_charmap, read_text, safe_member_path, text_file, write_atomic};
 
 /// A pack, or a single file taken out of one.
 struct Source {
@@ -124,25 +124,6 @@ fn read_texts(path: &Path) -> Result<Texts, String> {
     })
 }
 
-fn read_text(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn read_charmap(source: &TextSource) -> Result<Option<CharMap>, String> {
-    let read = |path: &PathBuf| {
-        CharMap::parse(&read_text(path)?).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    source.charmap.as_ref().map(read).transpose()
-}
-
-/// The name of a member's text file, without folders.
-fn text_file(name: &str, extension: &str) -> Result<String, String> {
-    if safe_member_path(name).is_none() {
-        return Err(format!("{name:?}: not a safe file name"));
-    }
-    Ok(format!("{}.{extension}", name.replace('/', "_")))
-}
-
 /// One PO file per member with text. With `txt`, a folder of the Python
 /// tool's text files, those are filled in as translations.
 pub fn text_export(
@@ -150,7 +131,7 @@ pub fn text_export(
     txt: Option<&Path>,
     output: &TextOutput,
 ) -> Result<(), String> {
-    let charmap = read_charmap(source)?;
+    let charmap = read_charmap(source.charmap.as_deref())?;
     let texts = read_texts(&source.source)?;
     let reference = output.reference.as_deref().map(read_texts).transpose()?;
     let reference: HashMap<String, &Document> = reference
@@ -210,7 +191,7 @@ fn translate(
     source: &TextSource,
     dir: &Path,
 ) -> Result<(HashMap<usize, Vec<u8>>, usize), String> {
-    let charmap = read_charmap(source)?;
+    let charmap = read_charmap(source.charmap.as_deref())?;
     let (translation, mut issues) =
         Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     issues.extend(

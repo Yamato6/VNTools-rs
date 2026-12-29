@@ -10,7 +10,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ares_cs2::hg3::Streams;
-use ares_cs2::{Hg3, Int, IntWriter, find_passphrase, key, key_from_passphrase};
+use ares_cs2::text::{self, TextKind, Translation, entries};
+use ares_cs2::{Cst, Hg3, Int, IntWriter, cst, find_passphrase, key, key_from_passphrase};
 
 const PASSPHRASE: &str = "FW-XGHSGKCJ";
 
@@ -187,4 +188,67 @@ picture_tests! {
     pictures_06: "image06.int", 16702, 16702;
     pictures_07: "image07.int", 10300, 10426;
     pictures_90: "update90.int", 216, 2474;
+}
+
+/// Reads every script and writes it again: it must give the same bytes
+/// before zlib. `texts` counts messages, lines with a name, titles and
+/// choices.
+fn check_scripts(name: &str, texts: [usize; 4]) {
+    let Some(dir) = game_dir() else { return };
+    let path = dir.join(name);
+    if name == "update90.int" && !path.is_file() {
+        return; // from the English patch
+    }
+    let mut pack = Int::open(&path, key_from_passphrase(PASSPHRASE)).unwrap();
+    let mut members = pack.entries().to_vec();
+    members.retain(|e| e.extension() == "cst");
+    assert_eq!(members.len(), 278);
+    let mut found = [0; 4];
+    for entry in &members {
+        let name = &entry.name;
+        let data = pack.read(entry).unwrap();
+        let script = Cst::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            script.to_unpacked() == cst::unpack(&data).unwrap(),
+            "{name}"
+        );
+        assert_eq!(Cst::parse(&script.to_bytes()).unwrap(), script, "{name}");
+
+        for text in entries(&script) {
+            assert!(!text.text.contains('\u{fffd}'), "{name}: {text:?}");
+            let kind = match text.kind {
+                TextKind::Message => 0,
+                TextKind::Name => 1,
+                TextKind::Title => 2,
+                TextKind::Choice => 3,
+            };
+            found[kind] += text.lines.len();
+        }
+
+        // Every text can be written: with an `x` before it.
+        let mut catalog = text::export(name, &script, "", None);
+        for message in &mut catalog.messages {
+            message.string = format!("x{}", message.id);
+        }
+        let mut translation = Translation::default();
+        assert_eq!(translation.add_catalog(name, &catalog), []);
+        let applied = translation.apply(name, &script, None);
+        assert_eq!(applied.issues, [], "{name}");
+        let back = entries(&applied.script);
+        assert_eq!(back.len(), catalog.messages.len(), "{name}");
+        for (text, message) in back.iter().zip(&catalog.messages) {
+            assert_eq!(text.text, message.string, "{name}");
+        }
+    }
+    assert_eq!(found, texts);
+}
+
+#[test]
+fn scripts_of_the_game() {
+    check_scripts("scene.int", [65909, 40279, 321, 25]);
+}
+
+#[test]
+fn scripts_of_the_patch() {
+    check_scripts("update90.int", [66353, 40277, 148, 25]);
 }

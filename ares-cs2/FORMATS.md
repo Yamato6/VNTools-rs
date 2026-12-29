@@ -158,3 +158,76 @@ Pixels are B, G, R, A (or B, G, R) and rows go from the bottom up.
 
 Encoding the decoded pixels this way gives the same two streams for every
 frame of the game; only the zlib bytes differ.
+
+## CatScene scripts (`.cst`) 🔶
+
+278 scripts in `scene.int`, and as many in the English patch.
+
+| Offset | Type | Field |
+|--------|------|-------|
+| 0x00 | char[8] | `CatScene` |
+| 0x08 | u32 | packed size |
+| 0x0C | u32 | size |
+| 0x10 | | the script, zlib |
+
+The script:
+
+| Offset | Type | Field |
+|--------|------|-------|
+| 0x00 | u32 | size without these 16 bytes |
+| 0x04 | u32 | block count |
+| 0x08 | u32 | offset of the line table, from 0x10 |
+| 0x0C | u32 | offset of the lines, from 0x10 |
+| 0x10 | | blocks: u32 line count, u32 first line |
+| | u32[] | line table: offset of each line, from the first one |
+| | | lines |
+
+- **Line**: u8 mark, always 1; u8 kind; Shift-JIS text that ends in a NUL.
+  Lines follow one another in table order, with nothing between or after.
+- **Blocks** follow one another and cover every line. Each ends in a pause
+  (0x02 or 0x03), but for the last one, which ends in a command in all
+  scripts but two.
+- The script refers to its lines by number, so a text may take any length.
+
+Writing the parsed scripts gives the same bytes before zlib for all 556.
+
+| Kind | Lines in `scene.int` | Meaning |
+|------|------|---------|
+| 0x02 | 58 663 | wait for a click; no text |
+| 0x03 | 2 795 | the same, then a new page; no text |
+| 0x20 | 67 771 | text, empty in 1 862 |
+| 0x21 | 40 279 | name of who speaks the next text |
+| 0x30 | 361 056 | command, with its arguments after spaces |
+
+### Commands with text 🔶
+
+| Command | Meaning |
+|---------|---------|
+| `scene <title>` | title of the scene |
+| `str <n> <text>` | keeps a text: 155 the title again, 60 a nickname, 50 a background's file name |
+| `fselect`, `select` | the lines that follow are choices: `<number> <script> <text>` |
+| `pcm <file>` | voice of the next text |
+
+The commands seem to split their arguments at spaces. The English patch
+writes `_` for each space of its titles (`scene Paper_Tiger`) and has the
+choices with spaces as `(:Help Sachi)`. But one original title has a space
+(`com16.cst`), so how the game reads them is to be checked in the program.
+
+### Codes in texts 🔶
+
+What they do is taken from how the scripts use them.
+
+| Code | Meaning |
+|------|---------|
+| `\n` | line break |
+| `\@` | no pause: the next text goes on with this one |
+| `\r` | like `\@`; mostly in a line of its own |
+| `\w0;` | a wait, by its number |
+| `\fss`, `\fl`, `\fn` | font: small, large, normal |
+| `\f54;`, `\f+20;`, `\f-20;` | font size, given or changed |
+| `\pc` | only in the patch: centred, it seems |
+| `$str60` | the text that `str 60` keeps |
+| `[text/reading]` | reading above the text |
+| `[text]` | seems to keep a word in one line: the patch has nearly every word in them |
+
+The English patch starts most texts with `\fn`.

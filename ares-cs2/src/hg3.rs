@@ -1,12 +1,9 @@
 //! HG-3 pictures (`.hg3`): one or more frames, each a list of named
 //! sections with its size, its pixels and whatever else the engine wants.
 
-use std::io::{Read, Write};
-
-use flate2::Compression;
-use flate2::read::ZlibDecoder;
-use flate2::write::ZlibEncoder;
 use thiserror::Error;
+
+use crate::zlib::{deflate, inflate};
 
 pub const MAGIC: &[u8; 4] = b"HG-3";
 /// Magic, header size and version.
@@ -272,8 +269,8 @@ impl Frame {
         // most two bits per byte it covers, so neither stream can be larger.
         let limit = planes_size(&info, channels) + 64;
         Ok(Streams {
-            data: inflate(data, data_size, limit)?,
-            control: inflate(control, control_size, limit)?,
+            data: inflate(data, data_size, limit).map_err(Hg3Error::Damaged)?,
+            control: inflate(control, control_size, limit).map_err(Hg3Error::Damaged)?,
         })
     }
 
@@ -322,30 +319,6 @@ impl Frame {
             .retain(|s| s.name() != JPEG && s.name() != JPEG_ALPHA);
         Ok(())
     }
-}
-
-fn inflate(packed: &[u8], size: u32, limit: usize) -> Result<Vec<u8>, Hg3Error> {
-    let size = size as usize;
-    if size > limit {
-        return Err(Hg3Error::Damaged("a stream is too large"));
-    }
-    let mut out = Vec::new();
-    ZlibDecoder::new(packed)
-        .take(size as u64 + 1)
-        .read_to_end(&mut out)
-        .map_err(|_| Hg3Error::Damaged("a stream does not inflate"))?;
-    if out.len() != size {
-        return Err(Hg3Error::Damaged("a stream has the wrong size"));
-    }
-    Ok(out)
-}
-
-fn deflate(data: &[u8]) -> Vec<u8> {
-    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
-    encoder
-        .write_all(data)
-        .and_then(|()| encoder.finish())
-        .expect("writing to memory does not fail")
 }
 
 /// Bytes of the pixels, up to a multiple of 4: the least the four planes

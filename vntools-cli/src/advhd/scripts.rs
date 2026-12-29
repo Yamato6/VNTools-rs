@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 
 use willplus_advhd::Script;
 use willplus_advhd::arc::write_arc;
-use willplus_advhd::text::{self, CharMap, Progress, Translation};
+use willplus_advhd::text::{self, Progress, Translation};
 use willplus_advhd::wsc;
 
 use crate::adv2::percent;
-use crate::safe_file_name;
+use crate::{read_charmap, read_text, safe_file_name};
 
 /// One script: its name in the pack (`CCA0001`), its file name
 /// (`CCA0001.wsc`) and the script.
@@ -60,15 +60,6 @@ pub fn read_scripts(path: &Path) -> Result<Vec<ScriptFile>, String> {
         });
     }
     Ok(scripts)
-}
-
-fn read_text(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn read_charmap(path: Option<&Path>) -> Result<Option<CharMap>, String> {
-    path.map(|p| CharMap::parse(&read_text(p)?).map_err(|e| format!("{}: {e}", p.display())))
-        .transpose()
 }
 
 /// Writes `<output>/<NAME>.txt`, the listing of each script.

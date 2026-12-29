@@ -443,7 +443,7 @@ fn find_files_folder(folder: &Path, pack: &Path) -> Result<PathBuf, String> {
 }
 
 /// What a member is replaced with.
-enum New {
+pub enum New {
     Data(Vec<u8>),
     File(PathBuf),
 }
@@ -451,7 +451,7 @@ enum New {
 impl New {
     fn size(&self) -> Result<u32, String> {
         let (size, name) = match self {
-            New::Data(data) => (data.len() as u64, "the picture".to_owned()),
+            New::Data(data) => (data.len() as u64, "its new contents".to_owned()),
             New::File(path) => {
                 let name = path.display().to_string();
                 let data = fs::metadata(path).map_err(|e| format!("{name}: {e}"))?;
@@ -582,6 +582,18 @@ pub fn repack(
         return Ok(());
     }
 
+    write_edited(pack, &replaced, &added, output)
+}
+
+/// Writes a copy of the pack with some members replaced, by their place, and
+/// new ones at the end. The output may be the original.
+pub fn write_edited(
+    mut pack: Pack,
+    replaced: &HashMap<usize, New>,
+    added: &[(String, New)],
+    output: &Path,
+) -> Result<(), String> {
+    let entries = pack.entries().to_vec();
     let mut members = Vec::with_capacity(entries.len() + added.len());
     for (i, entry) in entries.iter().enumerate() {
         let size = match replaced.get(&i) {
@@ -590,7 +602,7 @@ pub fn repack(
         };
         members.push((entry.name_bytes.clone(), size));
     }
-    for (name, new) in &added {
+    for (name, new) in added {
         members.push((encode_name(name).map_err(|e| e.to_string())?, new.size()?));
     }
     let encryption = pack.encryption().cloned();
@@ -607,7 +619,7 @@ pub fn repack(
             };
             written.map_err(|e| format!("{}: {e}", entry.name))?;
         }
-        for (name, new) in &added {
+        for (name, new) in added {
             println!("  added: {name}");
             writer
                 .write(new.open()?)

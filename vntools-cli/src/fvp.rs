@@ -12,7 +12,7 @@ use favorite_fvp::{Entry, Kind, NewMember, Pack, PackWriter};
 use serde_json::{Map, Value, json};
 
 use crate::adv2::percent;
-use crate::to_json;
+use crate::{read_charmap, read_text, to_json};
 
 /// Written next to extracted members: each file's member name, read back by
 /// `pack`. Same file and layout as the Python VNTools, so folders extracted
@@ -965,15 +965,6 @@ fn disasm(path: &Path, output: &Path, charmap: Option<&Path>) -> Result<(), Stri
         hcb.instrs.iter().filter(|i| i.name().is_none()).count()
     );
     Ok(())
-}
-
-fn read_text(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn read_charmap(path: Option<&Path>) -> Result<Option<CharMap>, String> {
-    path.map(|p| CharMap::parse(&read_text(p)?).map_err(|e| format!("{}: {e}", p.display())))
-        .transpose()
 }
 
 /// The file name the script is keyed by.

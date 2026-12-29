@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 
 use yeti_regista::lzss;
 use yeti_regista::script::{self, Script};
-use yeti_regista::text::{self, CharMap, FIXED_ONLY, Progress, Translation, script_name};
+use yeti_regista::text::{self, FIXED_ONLY, Progress, Translation, script_name};
 
 use crate::adv2::percent;
+use crate::{read_charmap, read_text};
 
 /// A decompressed `sn.bin`: every entry as stored (the tail table last)
 /// and the scripts parsed, by index.
@@ -59,15 +60,6 @@ pub fn disasm(path: &Path, output: &Path) -> Result<(), String> {
         output.display()
     );
     Ok(())
-}
-
-fn read_text(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn read_charmap(path: Option<&Path>) -> Result<Option<CharMap>, String> {
-    path.map(|p| CharMap::parse(&read_text(p)?).map_err(|e| format!("{}: {e}", p.display())))
-        .transpose()
 }
 
 fn po_file(output: &Path, index: usize) -> PathBuf {

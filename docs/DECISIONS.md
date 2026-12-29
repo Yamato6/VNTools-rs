@@ -183,3 +183,10 @@ decoder for it: `extract` writes the member as it is, with a warning, and
 another member's file. Damaged pictures are still errors. Small pictures are
 encoded with planes of at least 1024 bytes, as the game's are; the Python
 tool writes shorter ones, which are read too.
+
+**D32. CatSystem2 speakers' names are one message per script.** グリザイアの果実
+has 40 279 name lines, 13 192 of them the same name. The PO files hold each
+name once per script, at its first line, and the translation goes to all its
+lines; that leaves 67 543 messages instead of 106 534. The Python tool's text
+files have every line: importing them takes the first translation of a name
+and warns of others. A script can no longer give one name two translations.

@@ -66,6 +66,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "thiserror",
+ "vntools-po",
 ]
 
 [[package]]
