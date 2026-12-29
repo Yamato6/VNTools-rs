@@ -14,10 +14,11 @@ use serde_json::{Map, Value, json};
 use visualarts_siglus::{Dbs, G00, Key, Kind, Picture, g00, gameexe, nwa, omv, ovk};
 
 use super::{FOLDERS, find, open};
+use crate::members::Members;
 use crate::sha1::{Sha1, hex_digest};
 use crate::{
-    decode_png_rgba, default_workers, encode_png, files_in, read_file, safe_member_path, to_json,
-    wav, write_atomic,
+    decode_png_rgba, default_workers, encode_png, files_in, progress, read_file, safe_member_path,
+    to_json, wav, write_atomic,
 };
 
 const FILES_FILE: &str = "_files.json";
@@ -30,7 +31,7 @@ const PNG_LEVEL: u8 = 6;
 const SAVE_EVERY: usize = 500;
 
 pub struct ExtractOptions {
-    pub filter: Option<String>,
+    pub members: Members,
     pub resume: bool,
     /// Also save the pictures without a face complete.
     pub compose: bool,
@@ -348,7 +349,7 @@ pub fn extract(game: &Path, output: &Path, options: &ExtractOptions) -> Result<(
         return Err("the output folder must not be the game's".to_owned());
     }
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
-    let merge = options.resume || options.filter.is_some();
+    let merge = options.resume || !options.members.is_all();
     let mut records = if merge && output.join(FILES_FILE).exists() {
         read_records(output)?
     } else {
@@ -373,10 +374,9 @@ pub fn extract(game: &Path, output: &Path, options: &ExtractOptions) -> Result<(
         made.chain(&record.composed)
             .all(|file| output.join(file).is_file())
     };
-    let filter = options.filter.as_ref().map(|f| f.to_lowercase());
     let (mut jobs, mut skipped, mut errors) = (Vec::new(), 0, 0);
     for (name, path) in &files {
-        if (filter.as_ref()).is_some_and(|f| !name.to_lowercase().contains(f)) {
+        if !options.members.has(name) {
             continue;
         }
         if options.resume && records.get(name).is_some_and(is_done) {
@@ -456,6 +456,7 @@ pub fn extract(game: &Path, output: &Path, options: &ExtractOptions) -> Result<(
                 }
             }
             done += 1;
+            progress::report(done, jobs.len());
             if done % SAVE_EVERY == 0 {
                 write_records(output, game, &records)?;
                 println!("{done} of {} files", jobs.len());
@@ -645,7 +646,7 @@ mod tests {
 
         let out = folder.join("out");
         let options = |filter: Option<&str>, resume| ExtractOptions {
-            filter: filter.map(str::to_owned),
+            members: Members::containing(filter),
             resume,
             compose: true,
             workers: Some(2),

@@ -76,6 +76,7 @@ struct Engine {
 
 pub struct OpenPack {
     pub name: String,
+    pub path: PathBuf,
     pub members: Vec<Member>,
     reader: Box<dyn Pack>,
 }
@@ -124,6 +125,7 @@ impl Game {
                 match opened {
                     Ok((reader, members)) => game.packs.push(OpenPack {
                         name,
+                        path,
                         members,
                         reader,
                     }),

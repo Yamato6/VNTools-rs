@@ -9,7 +9,8 @@ use clap::Subcommand;
 use criware::Cpk;
 use yeti_regista::{lzss, unpack_member};
 
-use crate::{finish_temporary, safe_member_path, write_temporary};
+use crate::members::{MemberOptions, Members};
+use crate::{finish_temporary, progress, safe_member_path, write_temporary};
 
 mod images;
 mod scripts;
@@ -32,6 +33,8 @@ pub enum Command {
         /// Only these IDs: a list of numbers and ranges, e.g. `0-40,100`.
         #[arg(long, value_parser = parse_ids)]
         ids: Option<BTreeSet<u64>>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Write the XTX textures as PNG, named as `images` names them
         /// (<id>.png, <id>_<entry>.png…), and the rest of their paks as
         /// <id>_<entry>.bin.
@@ -55,6 +58,8 @@ pub enum Command {
         /// Only these IDs, added to an earlier extraction.
         #[arg(long, value_parser = parse_ids)]
         ids: Option<BTreeSet<u64>>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Members converted at the same time (default: half the cores).
         #[arg(long)]
         workers: Option<usize>,
@@ -107,6 +112,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Do not convert to WAV.
         #[arg(long)]
         no_wav: bool,
@@ -229,13 +236,15 @@ pub fn run(command: Command) -> Result<(), String> {
             pack,
             output,
             ids,
+            members,
             png,
-        } => extract(&pack, &output, ids.as_ref(), png),
+        } => extract(&pack, &output, ids.as_ref(), &members.read()?, png),
         Command::Images {
             source,
             output,
             resume,
             ids,
+            members,
             workers,
             png_level,
         } => images::images(
@@ -246,6 +255,7 @@ pub fn run(command: Command) -> Result<(), String> {
                 workers,
                 png_level,
                 ids,
+                members: members.read()?,
             },
         ),
         Command::ImagesPack {
@@ -264,9 +274,10 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Audio {
             source,
             output,
+            members,
             no_wav,
             workers,
-        } => images::audio(&source, &output, !no_wav, workers),
+        } => images::audio(&source, &output, &members.read()?, !no_wav, workers),
         Command::Pack {
             original,
             folder,
@@ -356,13 +367,16 @@ fn extract(
     path: &Path,
     output: &Path,
     ids: Option<&BTreeSet<u64>>,
+    members: &Members,
     png: bool,
 ) -> Result<(), String> {
     let mut cpk = open(path)?;
     let entries = cpk.entries().to_vec();
     let mut count = 0;
-    for entry in &entries {
-        if ids.is_some_and(|ids| entry.id.is_none_or(|id| !ids.contains(&id))) {
+    for (i, entry) in entries.iter().enumerate() {
+        progress::report(i, entries.len());
+        let is_out = ids.is_some_and(|ids| entry.id.is_none_or(|id| !ids.contains(&id)));
+        if is_out || !members.has(&entry.path) {
             continue;
         }
         let Some((dirs, file)) = safe_member_path(&entry.path) else {

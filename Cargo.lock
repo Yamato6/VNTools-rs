@@ -3538,6 +3538,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "visualarts-siglus",
+ "vntools-cli",
  "willplus-advhd",
  "winit",
  "yeti-regista",

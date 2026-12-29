@@ -15,11 +15,12 @@ use buriko_bgi::{
 };
 use serde_json::{Map, Value, json};
 
-use super::{Pack, find_packs, matches, open, path_name};
+use super::{Pack, find_packs, open, path_name};
+use crate::members;
 use crate::sha1::hex_digest;
 use crate::{
     check_output, decode_png_rgba, default_workers, encode_png, files_in, finish_temporary,
-    is_packable, read_file, safe_member_path, to_json, write_atomic, write_temporary,
+    is_packable, progress, read_file, safe_member_path, to_json, write_atomic, write_temporary,
 };
 
 /// The file and the SHA-1 of every member extracted.
@@ -119,7 +120,7 @@ fn write_records(folder: &Path, pack: &str, records: &Records) -> Result<(), Str
 }
 
 pub struct ExtractOptions {
-    pub filter: Option<String>,
+    pub members: members::Members,
     pub resume: bool,
     /// Pictures to PNG, sounds to Ogg, and extensions.
     pub convert: bool,
@@ -226,7 +227,7 @@ fn extract_group(
 ) -> Result<(), String> {
     let pack_name = pack.and_then(Path::file_name).unwrap_or_default();
     let pack_name = pack_name.to_string_lossy();
-    let mut records = if options.resume || options.filter.is_some() {
+    let mut records = if options.resume || !options.members.is_all() {
         find_records(folder)?
     } else {
         Records::new()
@@ -237,7 +238,7 @@ fn extract_group(
     for (name, item) in items {
         let file = name.replace('\\', "/");
         let is_new = names.insert(file.to_lowercase());
-        if !matches(&name, options.filter.as_deref()) {
+        if !options.members.has(&name) {
             continue;
         }
         if safe_member_path(&file).is_none() || !is_new {
@@ -308,6 +309,7 @@ fn extract_group(
                 }
             }
             finished += 1;
+            progress::report(finished, jobs.len());
             if finished % SAVE_EVERY == 0 {
                 write_records(folder, &pack_name, &records)?;
             }
@@ -883,7 +885,7 @@ mod tests {
     }
 
     const OPTIONS: ExtractOptions = ExtractOptions {
-        filter: None,
+        members: members::Members::ALL,
         resume: false,
         convert: true,
         loose: true,
@@ -999,7 +1001,7 @@ mod tests {
         write(&original, &members);
         let run = |filter: Option<&str>, resume, convert| {
             let options = ExtractOptions {
-                filter: filter.map(str::to_owned),
+                members: members::Members::containing(filter),
                 resume,
                 convert,
                 ..OPTIONS

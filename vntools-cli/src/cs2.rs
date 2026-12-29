@@ -12,6 +12,7 @@ use ares_cs2::{
 };
 use clap::{Args, Subcommand};
 
+use crate::members::MemberOptions;
 use crate::{check_output, files_in, finish_temporary, is_packable, read_file, write_temporary};
 
 mod files;
@@ -46,10 +47,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only members whose name contains this text (any case); they are
-        /// added to an earlier extraction.
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Only these kinds of file, separated by commas.
         #[arg(long, value_enum, value_delimiter = ',')]
         only: Vec<Category>,
@@ -211,7 +210,7 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             source,
             output,
-            filter,
+            members,
             only,
             resume,
             raw,
@@ -219,7 +218,7 @@ pub fn run(command: Command) -> Result<(), String> {
             key,
         } => {
             let options = ExtractOptions {
-                filter,
+                members: members.read()?,
                 only,
                 resume,
                 convert: !raw,

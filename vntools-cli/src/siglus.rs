@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand};
 use visualarts_siglus::{Key, Kind, ScenePck};
 
+use crate::members::MemberOptions;
 use crate::read_file;
 
 mod files;
@@ -43,10 +44,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only files whose path contains this text (any case); they are
-        /// added to an earlier extraction.
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Continue an extraction that was interrupted.
         #[arg(long)]
         resume: bool,
@@ -168,7 +167,7 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             game,
             output,
-            filter,
+            members,
             resume,
             no_composed,
             workers,
@@ -176,7 +175,7 @@ pub fn run(command: Command) -> Result<(), String> {
             &game,
             &output,
             &ExtractOptions {
-                filter,
+                members: members.read()?,
                 resume,
                 compose: !no_composed,
                 workers,

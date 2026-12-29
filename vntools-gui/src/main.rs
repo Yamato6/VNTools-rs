@@ -1,5 +1,5 @@
 //! `vntools-gui`: a window to browse the data of visual novels, whatever
-//! their engine, and see their files before extracting them.
+//! their engine, see their files, and extract and repack them.
 //!
 //! A game's folder or a pack can be given as an argument.
 
@@ -7,7 +7,10 @@
 
 mod app;
 mod browse;
+mod dialog;
+mod job;
 mod list;
+mod operations;
 mod preview;
 mod settings;
 mod texts;
@@ -17,10 +20,19 @@ mod worker;
 #[cfg(test)]
 mod tour;
 
+use std::process::ExitCode;
+
 use eframe::egui;
 
-fn main() -> eframe::Result {
-    let path = std::env::args_os().nth(1).map(Into::into);
+fn main() -> ExitCode {
+    let mut args = std::env::args_os();
+    let program = args.next();
+    let first = args.next();
+    if first.as_deref() == Some(job::AS_COMMAND.as_ref()) {
+        vntools_cli::progress::turn_on();
+        return vntools_cli::run(program.into_iter().chain(args));
+    }
+    let path = first.map(Into::into);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("VNTools")
@@ -28,7 +40,7 @@ fn main() -> eframe::Result {
             .with_min_inner_size([900.0, 520.0]),
         ..Default::default()
     };
-    eframe::run_native(
+    let window = eframe::run_native(
         "VNTools",
         options,
         Box::new(|creation| {
@@ -38,5 +50,12 @@ fn main() -> eframe::Result {
                 path,
             )))
         }),
-    )
+    );
+    match window {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }

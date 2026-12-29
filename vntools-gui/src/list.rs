@@ -137,6 +137,7 @@ mod tests {
     fn packs() -> Vec<PackInfo> {
         let pack = |name: &str, members: &[(&str, u64, Category)]| PackInfo {
             name: name.to_owned(),
+            path: name.into(),
             members: (members.iter())
                 .map(|&(name, size, category)| Member {
                     name: name.to_owned(),

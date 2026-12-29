@@ -21,8 +21,9 @@ use serde_json::Value;
 use yeti_regista::xtx::{self, Rgba};
 use yeti_regista::{is_xtx, leaves, lzss, pak, unpack_member};
 
+use crate::members::Members;
 use crate::sha1::hex_digest;
-use crate::{decode_png_rgba, default_workers, encode_png, write_atomic};
+use crate::{decode_png_rgba, default_workers, encode_png, progress, write_atomic};
 
 /// IDs finished by `images`, one per line, for `--resume`.
 const PROGRESS_FILE: &str = "_progreso.txt";
@@ -106,6 +107,7 @@ pub struct ImagesOptions {
     pub workers: Option<usize>,
     pub png_level: u8,
     pub ids: Option<BTreeSet<u64>>,
+    pub members: Members,
 }
 
 /// One member's line of `_images.json`.
@@ -245,8 +247,9 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
     let start = Instant::now();
     let workers = options.workers.unwrap_or_else(default_workers).max(1);
     let ids = options.ids.as_ref();
-    // A run on some IDs adds to an earlier extraction, as `--resume` does.
-    let merge = options.resume || ids.is_some();
+    let is_partial = ids.is_some() || !options.members.is_all();
+    // A run on some members adds to an earlier extraction, as `--resume` does.
+    let merge = options.resume || is_partial;
     let mut targets = Vec::new();
     let mut infos = Vec::new();
     let mut jobs = Vec::new();
@@ -255,7 +258,7 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
         let out = out_root.join(stem(&path));
         fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
         let progress = out.join(PROGRESS_FILE);
-        let done: HashSet<u64> = if options.resume && ids.is_none() {
+        let done: HashSet<u64> = if options.resume && !is_partial {
             fs::read_to_string(&progress)
                 .map(|t| {
                     t.split_whitespace()
@@ -276,7 +279,7 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
         });
         for entry in open(&path)?.entries() {
             let Some(id) = entry.id else { continue };
-            if ids.is_some_and(|ids| !ids.contains(&id)) {
+            if ids.is_some_and(|ids| !ids.contains(&id)) || !options.members.has(&entry.path) {
                 continue;
             }
             if done.contains(&id) {
@@ -332,7 +335,7 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
             });
         }
         drop(send);
-        let mut progress: HashMap<usize, File> = HashMap::new();
+        let mut logs: HashMap<usize, File> = HashMap::new();
         let mut finished = 0;
         for (i, result) in receive {
             let job = &jobs[i];
@@ -356,7 +359,7 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
                 infos[job.target].insert(key, record);
             }
             if result.done {
-                let file = match progress.entry(job.target) {
+                let file = match logs.entry(job.target) {
                     std::collections::hash_map::Entry::Occupied(file) => file.into_mut(),
                     std::collections::hash_map::Entry::Vacant(slot) => {
                         let path = targets[job.target].out.join(PROGRESS_FILE);
@@ -372,11 +375,12 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
                 writeln!(file, "{}", job.id).map_err(|e| e.to_string())?;
             }
             finished += 1;
-            if finished % 100 == 0 || finished == jobs.len() {
+            progress::report(finished, jobs.len());
+            if !progress::is_on() && (finished % 100 == 0 || finished == jobs.len()) {
                 eprint!("\r {finished}/{} members", jobs.len());
             }
         }
-        if !jobs.is_empty() {
+        if !progress::is_on() && !jobs.is_empty() {
             eprintln!();
         }
         Ok(())
@@ -536,7 +540,13 @@ fn find_vgmstream() -> Option<PathBuf> {
 
 /// `vntools yeti audio`: the HCA sound of `bgm`, `se` and `vo.cpk` as
 /// `<output>/<pack>/<id>.hca` and, with vgmstream-cli at hand, `.wav`.
-pub fn audio(src: &Path, out_root: &Path, wav: bool, workers: Option<usize>) -> Result<(), String> {
+pub fn audio(
+    src: &Path,
+    out_root: &Path,
+    members: &Members,
+    wav: bool,
+    workers: Option<usize>,
+) -> Result<(), String> {
     let cpks = find_cpks(src, true)?;
     if cpks.is_empty() {
         return Err("there are no sound packs (bgm.cpk, se.cpk, vo.cpk)".into());
@@ -546,10 +556,13 @@ pub fn audio(src: &Path, out_root: &Path, wav: bool, workers: Option<usize>) -> 
         let out = out_root.join(stem(path));
         fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
         let mut cpk = open(path)?;
-        for entry in cpk.entries().to_vec() {
+        let mut entries = cpk.entries().to_vec();
+        entries.retain(|entry| members.has(&entry.path));
+        for (i, entry) in entries.iter().enumerate() {
+            progress::report(i, entries.len());
             let Some(id) = entry.id else { continue };
             let data = cpk
-                .read(&entry)
+                .read(entry)
                 .map_err(|e| format!("{}: {}: {e}", path.display(), entry.path))?;
             let target = out.join(format!("{id:05}.hca"));
             write_atomic(&target, &data)?;
@@ -582,11 +595,16 @@ pub fn audio(src: &Path, out_root: &Path, wav: bool, workers: Option<usize>) -> 
                     let mut failures = Vec::new();
                     while let Some(hca) = written.get(next.fetch_add(1, Ordering::Relaxed)) {
                         let wav = hca.with_extension("wav");
-                        let status = Command::new(vgmstream)
-                            .arg("-o")
-                            .arg(&wav)
-                            .arg(hca)
-                            .output();
+                        let mut command = Command::new(vgmstream);
+                        command.arg("-o").arg(&wav).arg(hca);
+                        // Without a console window when there is none to share.
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                            command.creation_flags(CREATE_NO_WINDOW);
+                        }
+                        let status = command.output();
                         if !status.is_ok_and(|s| s.status.success()) || !wav.exists() {
                             failures.push(format!("{}: vgmstream-cli failed", hca.display()));
                         }

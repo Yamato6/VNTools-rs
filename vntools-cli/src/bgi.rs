@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use buriko_bgi::{Arc, Entry, HEAD_SIZE, Kind, Version, is_packed, unpack_head};
 use clap::{Args, Subcommand};
 
+use crate::members::MemberOptions;
+
 mod files;
 mod scripts;
 
@@ -34,10 +36,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only members whose name contains this text (any case); they are
-        /// added to an earlier extraction.
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Continue an extraction that was interrupted.
         #[arg(long)]
         resume: bool,
@@ -193,14 +193,14 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             source,
             output,
-            filter,
+            members,
             resume,
             raw,
             no_loose,
             workers,
         } => {
             let options = ExtractOptions {
-                filter,
+                members: members.read()?,
                 resume,
                 convert: !raw,
                 loose: !no_loose,

@@ -21,6 +21,8 @@ pub struct Settings {
     pub language: Language,
     /// The last one opened first.
     pub recent: Vec<Recent>,
+    /// Where the files of the games go, each in a folder of its own.
+    pub output: Option<PathBuf>,
     /// Where they are kept. Without it nothing is saved.
     file: Option<PathBuf>,
 }
@@ -74,6 +76,7 @@ impl Settings {
         Settings {
             language: language.unwrap_or_default(),
             recent: recent.take(MAX_RECENT).collect(),
+            output: value["output"].as_str().map(PathBuf::from),
             file: None,
         }
     }
@@ -87,8 +90,18 @@ impl Settings {
         let value = json!({
             "language": self.language.code(),
             "recent": recent.collect::<Vec<_>>(),
+            "output": self.output.as_ref().and_then(|path| path.to_str()),
         });
         format!("{value:#}\n")
+    }
+
+    /// The folder for the files of the games.
+    pub fn output_folder(&self) -> PathBuf {
+        let home = || std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+        (self.output.clone()).unwrap_or_else(|| {
+            let home = home().map_or_else(std::env::temp_dir, PathBuf::from);
+            home.join("VNTools")
+        })
     }
 
     /// Puts a game first in the list.
@@ -108,6 +121,7 @@ mod tests {
     fn settings_come_back() {
         let mut settings = Settings {
             language: Language::Spanish,
+            output: Some(PathBuf::from("D:/out")),
             ..Settings::default()
         };
         for i in 0..MAX_RECENT + 3 {

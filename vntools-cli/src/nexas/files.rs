@@ -18,13 +18,12 @@ use giga_nexas::spm::{Picture, Spm};
 use giga_nexas::{Entry, Member, Pac, PacWriter};
 use serde_json::{Map, Value, json};
 
-use super::{
-    check_output, files_in, find_packs, is_packable, matches, member_count, open, read_file,
-};
+use super::{check_output, files_in, find_packs, is_packable, member_count, open, read_file};
+use crate::members::Members;
 use crate::sha1::hex_digest;
 use crate::{
-    decode_png_rgba, default_workers, encode_png, finish_temporary, safe_member_path, to_json,
-    write_atomic, write_temporary,
+    decode_png_rgba, default_workers, encode_png, finish_temporary, progress, safe_member_path,
+    to_json, write_atomic, write_temporary,
 };
 
 /// The file and the SHA-1 of every member extracted.
@@ -62,7 +61,7 @@ impl Category {
 }
 
 pub struct ExtractOptions {
-    pub filter: Option<String>,
+    pub members: Members,
     /// Empty for all.
     pub only: Vec<Category>,
     pub resume: bool,
@@ -147,7 +146,7 @@ pub fn extract(source: &Path, output: &Path, options: &ExtractOptions) -> Result
     for path in find_packs(source)? {
         extract_pack(&path, output, options, &mut totals)?;
     }
-    if source.is_dir() && options.filter.is_none() && options.wants(Category::Video) {
+    if source.is_dir() && options.members.is_all() && options.wants(Category::Video) {
         copy_movies(source, output, options.resume, &mut totals)?;
     }
     println!(
@@ -168,7 +167,7 @@ fn extract_pack(
 ) -> Result<(), String> {
     let entries = open(path)?.entries().to_vec();
     let folder = output.join(path.file_stem().unwrap_or_default());
-    let merge = options.resume || options.filter.is_some();
+    let merge = options.resume || !options.members.is_all();
     let mut records = if merge && folder.join(FILES_FILE).exists() {
         read_records(&folder)?
     } else {
@@ -176,9 +175,7 @@ fn extract_pack(
     };
     let mut jobs: Vec<(&Entry, String)> = Vec::new();
     for (entry, file) in entries.iter().zip(unique_paths(&entries)) {
-        if !matches(entry, options.filter.as_deref())
-            || !options.wants(Category::of(&entry.extension()))
-        {
+        if !options.members.has(&entry.name) || !options.wants(Category::of(&entry.extension())) {
             continue;
         }
         if safe_member_path(&file).is_none() {
@@ -252,6 +249,7 @@ fn extract_pack(
                 }
             }
             finished += 1;
+            progress::report(finished, jobs.len());
             if finished % SAVE_EVERY == 0 {
                 write_records(&folder, path, &records)?;
             }

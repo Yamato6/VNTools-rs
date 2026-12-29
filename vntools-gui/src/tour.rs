@@ -6,7 +6,7 @@
 //! ```
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -14,6 +14,7 @@ use eframe::egui::{self, Event, Key, Modifiers, Ui};
 
 use crate::app::App;
 use crate::browse::Category;
+use crate::operations::Action;
 use crate::settings::Settings;
 use crate::texts::Language;
 
@@ -24,6 +25,10 @@ enum Step {
     Show(Option<Category>, Option<&'static str>),
     Press(Key, usize),
     Home,
+    /// Opens the window of a task.
+    Prepare(Action),
+    /// Starts it, with its result in this folder, or closes it.
+    Answer(Option<PathBuf>),
     Shot(String),
 }
 
@@ -59,6 +64,11 @@ impl Tour {
             Some(Step::Open(path)) => self.app.open(path),
             Some(Step::Show(category, pack)) => self.app.show(category, pack),
             Some(Step::Home) => self.app.go_home(),
+            Some(Step::Prepare(action)) => self.app.prepare(action),
+            Some(Step::Answer(output)) => {
+                let output_folder = output.as_deref().unwrap_or(Path::new(""));
+                self.app.answer(output.is_some(), output_folder);
+            }
             Some(Step::Press(key, times)) => (self.key, self.keys) = (key, times),
             Some(Step::Shot(name)) => {
                 let file = self.folder.join(format!("{name}.png"));
@@ -122,11 +132,21 @@ fn interface_tour() {
             continue;
         };
         let name = variable.trim_end_matches("_GAME_DIR").to_lowercase();
+        // One of the games shows a task that is done.
+        let output = (variable == "ADVHD_GAME_DIR").then(|| folder.join("out"));
         steps.extend([
             Step::Open(game.into()),
             Step::Show(pictures, pack),
             Step::Press(Key::ArrowDown, downs),
             Step::Shot(format!("{name}-picture")),
+            Step::Prepare(Action::Extract),
+            Step::Shot(format!("{name}-extract")),
+            Step::Answer(output),
+            Step::Shot(format!("{name}-extracted")),
+            Step::Answer(None),
+            Step::Prepare(Action::Repack),
+            Step::Shot(format!("{name}-repack")),
+            Step::Answer(None),
             Step::Show(Some(Category::Script), None),
             Step::Press(Key::ArrowDown, 3),
             Step::Shot(format!("{name}-script")),

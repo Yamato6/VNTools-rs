@@ -26,6 +26,7 @@ overflow-lpp = { path = "overflow-lpp" }
 overflow-mainsystem = { path = "overflow-mainsystem" }
 topcat-tcd3 = { path = "topcat-tcd3" }
 visualarts-siglus = { path = "visualarts-siglus" }
+vntools-cli = { path = "vntools-cli" }
 vntools-po = { path = "vntools-po" }
 willplus-advhd = { path = "willplus-advhd" }
 yeti-regista = { path = "yeti-regista" }

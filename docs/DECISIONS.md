@@ -308,3 +308,12 @@ line.** Lists and previews use the format crates directly, in a thread of
 their own. Extracting, repacking and translating will run the commands of
 `vntools`, so that each engine has the same options and gives the same files
 in both, and nothing is written twice.
+
+**D49. The window runs itself as `vntools` for its tasks.** `vntools-cli` is
+a library with a small program, and `vntools-gui --as-vntools <command>` is
+that program: one file to install, a fault in a command does not close the
+window, and stopping a task is ending its process. In that mode the commands
+also write lines of progress (`progress.rs`). The selection of the window goes
+in a file for `extract --members`, as names do not fit in a command line. The
+window refuses to write in the game's folder, and a test compares its options
+with those of the commands, so that a new one is not forgotten.

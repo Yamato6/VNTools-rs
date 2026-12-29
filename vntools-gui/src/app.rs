@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, Align2, Key, Panel, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 
 use crate::browse::{self, Category};
+use crate::dialog::{Dialog, Wish};
+use crate::job::Job;
 use crate::list::{List, Order};
+use crate::operations::Action;
 use crate::preview::Preview;
 use crate::settings::{Recent, Settings};
 use crate::theme::{self, Look};
@@ -24,6 +27,10 @@ pub struct App {
     error: Option<String>,
     /// The list has to show the current row.
     follow: bool,
+    /// The task being prepared or shown.
+    dialog: Option<Dialog>,
+    /// The last task, until it ends and its result was seen.
+    job: Option<Job>,
 }
 
 fn format_size(size: u64) -> String {
@@ -73,6 +80,8 @@ impl App {
             is_opening: false,
             error: None,
             follow: false,
+            dialog: None,
+            job: None,
         };
         if let Some(path) = path {
             app.open(path);
@@ -125,6 +134,8 @@ impl App {
                     self.settings.remember(game.path.clone(), game.engine);
                     self.save_settings();
                     self.game = Some(game);
+                    // It was about the packs of the game before.
+                    self.dialog = None;
                     self.list = List::default();
                     self.preview = Preview::default();
                     self.update_list();
@@ -134,8 +145,55 @@ impl App {
         }
     }
 
+    /// Prepares a task, or shows the one that is running.
+    pub fn prepare(&mut self, action: Action) {
+        if self.job.is_some() {
+            self.dialog = Some(Dialog::Job);
+        } else if let Some(game) = &self.game {
+            self.dialog = Dialog::prepare(action, game, &self.list, &self.settings);
+        }
+    }
+
+    fn dialog(&mut self, ctx: &egui::Context) {
+        if let Some(job) = &mut self.job {
+            job.update();
+        }
+        let (Some(dialog), Some(game)) = (&mut self.dialog, &self.game) else {
+            return;
+        };
+        let texts = self.settings.language.texts();
+        match dialog.show(ctx, texts, game, &self.list, self.job.as_ref()) {
+            None => {}
+            Some(Wish::Start(calls, output, base)) => {
+                if self.settings.output != Some(base.clone()) {
+                    self.settings.output = Some(base);
+                    self.save_settings();
+                }
+                match program() {
+                    Ok(program) => {
+                        let wake = ctx.clone();
+                        let wake = move || wake.request_repaint();
+                        self.job = Some(Job::start(program, calls, output, wake));
+                        self.dialog = Some(Dialog::Job);
+                    }
+                    Err(e) => (self.error, self.dialog) = (Some(e), None),
+                }
+            }
+            Some(Wish::Stop) => self.job.iter().for_each(Job::stop),
+            Some(Wish::Close) => {
+                self.dialog = None;
+                if self.job.as_ref().is_some_and(|job| job.outcome.is_some()) {
+                    self.job = None;
+                }
+            }
+        }
+    }
+
     /// Keys and dropped files, but for what a text field takes.
     fn input(&mut self, ctx: &egui::Context) {
+        if self.dialog.is_some() {
+            return;
+        }
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()));
         if let Some(path) = dropped {
             self.open(path);
@@ -281,10 +339,12 @@ impl App {
         let texts = self.settings.language.texts();
         let Some(game) = &self.game else { return };
         let mut wanted = None;
+        let mut action = None;
         theme::panel(ui, |ui| {
             theme::heading(ui, texts.packs);
             ScrollArea::vertical()
                 .auto_shrink([false, false])
+                .max_height((ui.available_height() - 80.0).max(60.0))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     let total = game.packs.iter().map(|pack| pack.members.len()).sum();
@@ -297,7 +357,31 @@ impl App {
                         }
                     }
                 });
+            ui.add_space(4.0);
+            if let Some(job) = &self.job {
+                let bar = egui::ProgressBar::new(job.fraction()).fill(theme::ACCENT);
+                ui.add(bar.desired_height(8.0));
+                let name = match job.outcome {
+                    None => texts.working,
+                    Some(outcome) => crate::dialog::outcome_text(texts, outcome),
+                };
+                if theme::wide_button(ui, name, Look::Chosen).clicked() {
+                    action = Some(Action::Extract);
+                }
+                return;
+            }
+            for (name, look, one) in [
+                (texts.extract, Look::Chosen, Action::Extract),
+                (texts.repack, Look::Plain, Action::Repack),
+            ] {
+                if theme::wide_button(ui, name, look).clicked() {
+                    action = Some(one);
+                }
+            }
         });
+        if let Some(action) = action {
+            self.prepare(action);
+        }
         if let Some(pack) = wanted {
             self.list.pack = pack;
             self.update_list();
@@ -454,12 +538,35 @@ impl App {
     }
 }
 
+/// The program that runs the tasks: this one.
+fn program() -> Result<PathBuf, String> {
+    // Tests are another program.
+    if cfg!(test)
+        && let Some(program) = std::env::var_os("VNTOOLS_GUI_PROGRAM")
+    {
+        return Ok(program.into());
+    }
+    std::env::current_exe().map_err(|e| e.to_string())
+}
+
 /// For the tour of the interface.
 #[cfg(test)]
 impl App {
     /// Something asked for is not here yet.
     pub fn is_busy(&self) -> bool {
-        self.is_opening || (self.list.current.is_some() && !self.preview.is_ready())
+        let is_working = self.job.as_ref().is_some_and(|job| job.outcome.is_none());
+        is_working || self.is_opening || (self.list.current.is_some() && !self.preview.is_ready())
+    }
+
+    /// Presses the button that starts the task prepared, or closes it.
+    pub fn answer(&mut self, start: bool, output: &Path) {
+        match &mut self.dialog {
+            Some(Dialog::Task(form)) if start => {
+                form.output = output.to_owned();
+                form.is_started = true;
+            }
+            _ => (self.dialog, self.job) = (None, None),
+        }
     }
 
     pub fn set_language(&mut self, language: crate::texts::Language) {
@@ -562,6 +669,7 @@ impl eframe::App for App {
         });
         let central = egui::CentralPanel::default().frame(theme::margin(0, 0));
         central.show(ui, |ui| self.files(ui));
+        self.dialog(&ctx);
     }
 }
 

@@ -19,8 +19,9 @@ use serde_json::{Map, Value, json};
 use willplus_advhd::wipf::{self, Pixels, indices_from_grey, planes_from_rgb};
 use willplus_advhd::{Arc, Entry, Frame, Wipf};
 
+use crate::members::Members;
 use crate::sha1::hex_digest;
-use crate::{default_workers, encode_png, safe_file_name, to_json, write_atomic};
+use crate::{default_workers, encode_png, progress, safe_file_name, to_json, write_atomic};
 
 /// Names finished by `images`, one per line, for `--resume`.
 const PROGRESS_FILE: &str = "_progreso.txt";
@@ -35,6 +36,8 @@ const IMAGE_TYPES: [&str; 4] = ["PNG", "WIP", "MSK", "MOS"];
 /// Options of `images`.
 pub struct ImagesOptions {
     pub resume: bool,
+    /// Of the parts of a picture, one is enough to take it whole.
+    pub members: Members,
     pub audio: bool,
     pub compose: bool,
     pub workers: Option<usize>,
@@ -451,6 +454,9 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
     let mut infos: Vec<Map<String, Value>> = Vec::new();
     let mut jobs = Vec::new();
     let mut skipped = 0;
+    let members = &options.members;
+    // A run on some members adds to an earlier extraction, as `--resume` does.
+    let merge = options.resume || !members.is_all();
     for path in find_arcs(src, options.audio)? {
         let arc = Arc::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         // Members grouped by name, in order of first appearance.
@@ -458,7 +464,8 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
         let mut index: HashMap<String, usize> = HashMap::new();
         for entry in arc.entries() {
             let ext = entry.ext.to_ascii_uppercase();
-            if ext == "WSC" || (ext == "OGG" && !options.audio) {
+            let is_asked = options.audio || members.lists(&entry.file_name());
+            if ext == "WSC" || (ext == "OGG" && !is_asked) {
                 continue;
             }
             let slot = *index.entry(entry.name.clone()).or_insert_with(|| {
@@ -467,6 +474,7 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
             });
             groups[slot].1.push(entry.clone());
         }
+        groups.retain(|(_, entries)| entries.iter().any(|e| members.has(&e.file_name())));
         if groups.is_empty() {
             continue;
         }
@@ -478,10 +486,12 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
                 .map(|t| t.lines().map(str::to_owned).collect())
                 .unwrap_or_default()
         } else {
-            fs::write(&progress, "").map_err(|e| format!("{}: {e}", progress.display()))?;
             HashSet::new()
         };
-        infos.push(if options.resume {
+        if !merge {
+            fs::write(&progress, "").map_err(|e| format!("{}: {e}", progress.display()))?;
+        }
+        infos.push(if merge {
             read_images_info(&out)
         } else {
             Map::new()
@@ -540,7 +550,7 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
             });
         }
         drop(send);
-        let mut progress: HashMap<usize, File> = HashMap::new();
+        let mut logs: HashMap<usize, File> = HashMap::new();
         let mut finished = 0;
         for (i, result) in receive {
             let job = &jobs[i];
@@ -553,7 +563,7 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
             match result.error {
                 Some(error) => errors.push(error),
                 None => {
-                    let file = match progress.entry(job.target) {
+                    let file = match logs.entry(job.target) {
                         std::collections::hash_map::Entry::Occupied(file) => file.into_mut(),
                         std::collections::hash_map::Entry::Vacant(slot) => {
                             let path = targets[job.target].out.join(PROGRESS_FILE);
@@ -570,11 +580,12 @@ pub fn images(src: &Path, out_root: &Path, options: &ImagesOptions) -> Result<()
                 }
             }
             finished += 1;
-            if finished % 100 == 0 || finished == jobs.len() {
+            progress::report(finished, jobs.len());
+            if !progress::is_on() && (finished % 100 == 0 || finished == jobs.len()) {
                 eprint!("\r {finished}/{} pictures", jobs.len());
             }
         }
-        if !jobs.is_empty() {
+        if !progress::is_on() && !jobs.is_empty() {
             eprintln!();
         }
         Ok(())
@@ -881,13 +892,15 @@ pub fn audio(src: &Path, out_root: &Path) -> Result<(), String> {
         let mut arc = Arc::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let out = out_root.join(stem(&path));
         fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-        for entry in arc.entries().to_vec() {
+        let entries = arc.entries().to_vec();
+        for (i, entry) in entries.iter().enumerate() {
+            progress::report(i, entries.len());
             let file = entry.file_name();
             let Some(file) = safe_file_name(&file) else {
                 eprintln!("warning: skipped {file:?}: not a safe file name");
                 continue;
             };
-            let data = arc.read(&entry).map_err(|e| e.to_string())?;
+            let data = arc.read(entry).map_err(|e| e.to_string())?;
             write_atomic(&out.join(file), &data)?;
             total += 1;
         }

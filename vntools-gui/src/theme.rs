@@ -273,12 +273,22 @@ pub fn item_back(painter: &Painter, rect: Rect, look: Look, response: &Response)
     }
 }
 
+/// A button as wide as the place it is in.
+pub fn wide_button(ui: &mut Ui, text: &str, look: Look) -> Response {
+    sized_button(ui, text, look, true, ui.available_width())
+}
+
 /// A button as wide as its text.
 pub fn button(ui: &mut Ui, text: &str, look: Look, enabled: bool) -> Response {
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font(TEXT_SIZE), TEXT);
-    let size = vec2(galley.size().x + 28.0, 32.0);
+    let width = galley.size().x + 28.0;
+    sized_button(ui, text, look, enabled, width)
+}
+
+fn sized_button(ui: &mut Ui, text: &str, look: Look, enabled: bool, width: f32) -> Response {
+    let size = vec2(width, 32.0);
     let sense = if enabled {
         Sense::click()
     } else {

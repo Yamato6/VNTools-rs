@@ -12,7 +12,8 @@ use flyingshine_fs::{Arg, Entry, Mode, NewMember, Pack, PackWriter, Script, Stat
 use serde_json::{Value, json};
 
 use crate::adv2::percent;
-use crate::{safe_file_name, safe_member_path, to_json};
+use crate::members::{MemberOptions, Members};
+use crate::{progress, safe_file_name, safe_member_path, to_json};
 
 /// Written next to extracted members: the pack's mode and member order,
 /// read back by `pack`. Same file and layout as the Python VNTools, so
@@ -37,9 +38,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only extract members whose name contains this text (case-insensitive).
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
     },
     /// Pack a folder (subfolders included) into a .pd pack. Members listed
     /// in _pdinfo.json keep their order; new files follow, sorted by name.
@@ -122,8 +122,8 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             pack,
             output,
-            filter,
-        } => extract(&pack, &output, filter.as_deref()),
+            members,
+        } => extract(&pack, &output, &members.read()?),
         Command::Pack {
             folder,
             output,
@@ -183,16 +183,17 @@ fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-fn extract(path: &Path, output: &Path, filter: Option<&str>) -> Result<(), String> {
+fn extract(path: &Path, output: &Path, members: &Members) -> Result<(), String> {
     let mut pack = open(path)?;
     let entries: Vec<Entry> = pack
         .entries()
         .iter()
-        .filter(|e| matches(e, filter))
+        .filter(|e| members.has(&e.name))
         .cloned()
         .collect();
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
-    for entry in &entries {
+    for (i, entry) in entries.iter().enumerate() {
+        progress::report(i, entries.len());
         let name = entry.name.replace('\\', "/");
         let (dirs, file) = safe_member_path(&name)
             .ok_or_else(|| format!("unsafe member name {:?}", entry.name))?;
@@ -205,7 +206,7 @@ fn extract(path: &Path, output: &Path, filter: Option<&str>) -> Result<(), Strin
 
     // A full extraction records the order; a partial one keeps the order of
     // an earlier full extraction into the same folder.
-    let order = if filter.is_none() {
+    let order = if members.is_all() {
         Some(pack.entries().iter().map(|e| e.name.clone()).collect())
     } else {
         read_info(output).and_then(|(_, order)| order)

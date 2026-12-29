@@ -1,7 +1,7 @@
 # vntools-gui
 
-A window to browse the data of visual novels, whatever their engine, and see
-their files before extracting them. It looks like
+A window to browse the data of visual novels, whatever their engine, see
+their files before extracting them, and extract and repack them. It looks like
 [VNRevival](https://github.com/Yamato6/VNRevival)'s interface.
 
 ```sh
@@ -26,7 +26,28 @@ read the most of them.
 | Yeti / Regista | `.cpk` | XTX textures with all the parts of a member |
 
 Any PNG, BMP, JPEG or text is shown too, and the first bytes of what has no
-better view. Nothing is ever written in the game's folder.
+better view.
+
+## Extract and repack
+
+The two buttons under the packs open a task, with the options that
+[`vntools`](../vntools-cli/) has for the engine (its name is shown over each
+one). A task goes on while the window is used for something else, and can be
+stopped.
+
+- **Extract** takes the whole game, the pack in sight or the files selected.
+  Those of a selection are added to what was extracted before to the folder.
+- **Repack** writes a new pack from the folder of an extraction: with the files
+  edited since then, or with a whole folder of files as they are. For the
+  engines that load patches, it can write only the changes, with the next name
+  that the game looks for. SiglusEngine's files go to a folder, to copy over
+  the game's.
+- FVP's edited pictures take two steps: the PNG back to pictures of the game,
+  and then the folder to a pack.
+
+Files go to a `VNTools` folder of the user's, or wherever is chosen, which is
+remembered. Files kept as they are in the pack get a folder apart (`(raw)`), as
+do new packs (`(new)`). Nothing is ever written in the game's folder.
 
 ## Keys
 
@@ -48,3 +69,6 @@ better view. Nothing is ever written in the game's folder.
 - `VNTOOLS_SHOT_DIR=<folder> cargo test -p vntools-gui -- --ignored
   interface_tour` opens the window, goes through the games whose
   `*_GAME_DIR` variables are set and saves pictures of it.
+- With `VNTOOLS_GUI_PROGRAM=<the built program>` too, the tests extract some
+  files of every pack and make a pack of each game again. FVP's takes over a
+  minute.

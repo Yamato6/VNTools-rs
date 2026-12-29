@@ -14,11 +14,12 @@ use ares_cs2::{Entry, Hg3, Hg3Error, IntWriter};
 use clap::ValueEnum;
 use serde_json::{Map, Value, json};
 
-use super::{KeyOption, Pack, find_packs, matches, open, open_with_key};
+use super::{KeyOption, Pack, find_packs, open, open_with_key};
+use crate::members::Members;
 use crate::sha1::{Sha1, hex_digest};
 use crate::{
     check_output, decode_png_rgba, default_workers, encode_png, files_in, finish_temporary,
-    is_packable, read_file, safe_member_path, to_json, write_atomic, write_temporary,
+    is_packable, progress, read_file, safe_member_path, to_json, write_atomic, write_temporary,
 };
 
 /// The files and the SHA-1 of every member extracted.
@@ -54,7 +55,7 @@ impl Category {
 }
 
 pub struct ExtractOptions {
-    pub filter: Option<String>,
+    pub members: Members,
     /// Empty for all.
     pub only: Vec<Category>,
     pub resume: bool,
@@ -178,7 +179,7 @@ fn extract_pack(
     let entries = pack.entries().to_vec();
     drop(pack);
     let folder = output.join(path.file_stem().unwrap_or_default());
-    let merge = options.resume || options.filter.is_some() || !options.only.is_empty();
+    let merge = options.resume || !options.members.is_all() || !options.only.is_empty();
     let mut records = if merge && folder.join(FILES_FILE).exists() {
         read_records(&folder)?
     } else {
@@ -186,9 +187,7 @@ fn extract_pack(
     };
     let mut jobs: Vec<(&Entry, String)> = Vec::new();
     for entry in &entries {
-        if !matches(entry, options.filter.as_deref())
-            || !options.wants(Category::of(&entry.extension()))
-        {
+        if !options.members.has(&entry.name) || !options.wants(Category::of(&entry.extension())) {
             continue;
         }
         let file = entry.name.replace('\\', "/");
@@ -253,6 +252,7 @@ fn extract_pack(
                 }
             }
             finished += 1;
+            progress::report(finished, jobs.len());
             if finished % SAVE_EVERY == 0 {
                 write_records(&folder, path, &records)?;
             }
@@ -742,7 +742,7 @@ mod tests {
         ];
         write_pack(&original, &members);
         let options = |resume, convert| ExtractOptions {
-            filter: None,
+            members: Members::ALL,
             only: Vec::new(),
             resume,
             convert,

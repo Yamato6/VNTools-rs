@@ -15,11 +15,12 @@ use kirikiri::tlg::{self, TlgInfo};
 use kirikiri::{Entry, Kind, Picture, Psb};
 use serde_json::{Map, Value, json};
 
-use super::{Contents, Pack, find_packs, matches, open, path_name, print_notice, write_pack};
+use super::{Contents, Pack, find_packs, open, path_name, print_notice, write_pack};
+use crate::members::Members;
 use crate::sha1::hex_digest;
 use crate::{
-    check_output, decode_png_rgba, default_workers, encode_png, files_in, is_packable, read_file,
-    safe_member_path, to_json, write_atomic,
+    check_output, decode_png_rgba, default_workers, encode_png, files_in, is_packable, progress,
+    read_file, safe_member_path, to_json, write_atomic,
 };
 
 /// The file and the SHA-1 of every member extracted.
@@ -30,7 +31,7 @@ const PNG_LEVEL: u8 = 6;
 const SAVE_EVERY: usize = 1000;
 
 pub struct ExtractOptions {
-    pub filter: Option<String>,
+    pub members: Members,
     pub resume: bool,
     /// Pictures to PNG and PSB data to JSON.
     pub convert: bool,
@@ -206,7 +207,7 @@ fn extract_pack(
     let has_notice = entries.len() < all;
 
     let folder = output.join(path.file_stem().unwrap_or_default());
-    let merge = options.resume || options.filter.is_some();
+    let merge = options.resume || !options.members.is_all();
     let mut records = if merge && folder.join(FILES_FILE).exists() {
         read_records(&folder)?
     } else {
@@ -216,7 +217,7 @@ fn extract_pack(
     let mut names = HashSet::new();
     for entry in &entries {
         let file = path_name(entry);
-        if !matches(&entry.name, options.filter.as_deref()) {
+        if !options.members.has(&entry.name) {
             continue;
         }
         let problem = if safe_member_path(&file).is_none() {
@@ -315,6 +316,7 @@ fn extract_pack(
                 }
             }
             finished += 1;
+            progress::report(finished, jobs.len());
             if finished % SAVE_EVERY == 0 {
                 write_records(&folder, path, &records)?;
             }
@@ -648,7 +650,7 @@ mod tests {
         let files = folder.join("out");
         let options = |filter: Option<&str>, resume| ExtractOptions {
             compose: filter.is_none(),
-            filter: filter.map(str::to_owned),
+            members: Members::containing(filter),
             resume,
             convert: true,
             workers: Some(2),

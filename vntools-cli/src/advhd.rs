@@ -9,7 +9,8 @@ use clap::Subcommand;
 use willplus_advhd::arc::sort_members;
 use willplus_advhd::{Arc, ArcWriter, Entry, NewMember};
 
-use crate::{is_inside, safe_file_name};
+use crate::members::{MemberOptions, Members};
+use crate::{is_inside, progress, safe_file_name};
 
 mod images;
 mod scripts;
@@ -31,9 +32,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only extract members whose file name contains this text (case-insensitive).
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
     },
     /// Pack every NAME.ext file of a folder into an .arc pack, sorted as the
     /// game's packs are, so an unchanged folder gives the same pack. Files
@@ -58,6 +58,8 @@ pub enum Command {
         /// Skip the pictures already done (listed in <pack>/_progreso.txt).
         #[arg(long)]
         resume: bool,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Also copy the sound of Bgm, Se and Voice.arc as .ogg.
         #[arg(long)]
         audio: bool,
@@ -199,13 +201,14 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             pack,
             output,
-            filter,
-        } => extract(&pack, &output, filter.as_deref()),
+            members,
+        } => extract(&pack, &output, &members.read()?),
         Command::Pack { folder, output } => pack(&folder, &output),
         Command::Images {
             source,
             output,
             resume,
+            members,
             audio,
             no_alpha,
             workers,
@@ -215,6 +218,7 @@ pub fn run(command: Command) -> Result<(), String> {
             &output,
             &images::ImagesOptions {
                 resume,
+                members: members.read()?,
                 audio,
                 compose: !no_alpha,
                 workers,
@@ -298,12 +302,16 @@ fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-fn extract(path: &Path, output: &Path, filter: Option<&str>) -> Result<(), String> {
+fn extract(path: &Path, output: &Path, members: &Members) -> Result<(), String> {
     let mut arc = open(path)?;
     let entries = arc.entries().to_vec();
+    let wanted: Vec<&Entry> = (entries.iter())
+        .filter(|entry| members.has(&entry.file_name()))
+        .collect();
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
     let mut count = 0;
-    for entry in entries.iter().filter(|e| matches(e, filter)) {
+    for (i, entry) in wanted.iter().enumerate() {
+        progress::report(i, wanted.len());
         let file = entry.file_name();
         let Some(file) = safe_file_name(&file) else {
             eprintln!("warning: skipped {file:?}: not a safe file name");

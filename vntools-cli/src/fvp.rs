@@ -1,5 +1,6 @@
 //! Favorite's FVP engine (星空のメモリア): `vntools fvp ...`.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,8 @@ use favorite_fvp::{Entry, Kind, NewMember, Pack, PackWriter};
 use serde_json::{Map, Value, json};
 
 use crate::adv2::percent;
-use crate::{read_charmap, read_text, to_json};
+use crate::members::{MemberOptions, Members};
+use crate::{progress, read_charmap, read_text, to_json};
 
 /// Written next to extracted members: each file's member name, read back by
 /// `pack`. Same file and layout as the Python VNTools, so folders extracted
@@ -22,6 +24,9 @@ const INFO_FILE: &str = "_bininfo.json";
 /// Written next to decoded pictures: each PNG's NVSG header, read back by
 /// `encode`. Same file and layout as the Python VNTools.
 const LOG_FILE: &str = "decode_log.txt";
+
+/// Where `extract --png` writes the pictures; `pack` does not look in it.
+const PNG_FOLDER: &str = "_png";
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -41,12 +46,15 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only extract members whose name contains this text (case-insensitive).
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Do not add extensions to recognised members.
         #[arg(long)]
         no_ext: bool,
+        /// Also write the NVSG pictures as PNG, in <output>/_png, with
+        /// decode_log.txt (their headers) for `encode`.
+        #[arg(long)]
+        png: bool,
     },
     /// Pack the files of a folder into a .bin pack, in the order of their
     /// NNNN_ prefix. Names come from _bininfo.json, or are the file names
@@ -216,9 +224,10 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             pack,
             output,
-            filter,
+            members,
             no_ext,
-        } => extract(&pack, &output, filter.as_deref(), !no_ext),
+            png,
+        } => extract(&pack, &output, &members.read()?, !no_ext, png),
         Command::Pack { folder, output } => pack(&folder, &output),
         Command::Decode { input, output } => {
             if input.is_dir() {
@@ -368,35 +377,69 @@ fn read_names(folder: &Path) -> Map<String, Value> {
 fn extract(
     path: &Path,
     output: &Path,
-    filter: Option<&str>,
+    members: &Members,
     extension: bool,
+    png: bool,
 ) -> Result<(), String> {
     let mut pack = open(path)?;
     let entries = pack.entries().to_vec();
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
     // Members extracted before into the same folder keep their names.
     let mut names = read_names(output);
-    let mut count = 0;
+    let png_folder = output.join(PNG_FOLDER);
+    // As the names, the headers of the pictures of before are kept.
+    let log_path = png_folder.join(LOG_FILE);
+    let mut log = BTreeMap::new();
+    if png {
+        fs::create_dir_all(&png_folder).map_err(|e| format!("{}: {e}", png_folder.display()))?;
+        for line in fs::read_to_string(&log_path).unwrap_or_default().lines() {
+            if let Some((name, _)) = parse_log_line(line) {
+                log.insert(name, line.to_owned());
+            }
+        }
+    }
+    let (mut count, mut errors) = (0, 0);
     for (index, entry) in entries.iter().enumerate() {
-        if !matches(entry, filter) {
+        progress::report(index, entries.len());
+        if !members.has(&entry.name) {
             continue;
         }
         let data = pack.read(entry).map_err(|e| e.to_string())?;
         let file = output_name(index, entry, &data, extension);
         let target = output.join(&file);
-        fs::write(&target, data).map_err(|e| format!("{}: {e}", target.display()))?;
+        fs::write(&target, &data).map_err(|e| format!("{}: {e}", target.display()))?;
+        if png && nvsg::is_nvsg(&data) {
+            let png_name = format!("{file}.png");
+            match decode_data(&data, &target, &png_folder.join(&png_name)) {
+                Ok(header) => {
+                    log.insert(png_name.clone(), log_line(&png_name, &header));
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    errors += 1;
+                }
+            }
+        }
         names.insert(file, json!(entry.name));
         count += 1;
     }
     let info_path = output.join(INFO_FILE);
     fs::write(&info_path, to_json(&json!({ "names": names })))
         .map_err(|e| format!("{}: {e}", info_path.display()))?;
+    if png {
+        let lines: Vec<String> = log.into_values().collect();
+        fs::write(&log_path, lines.join("\n"))
+            .map_err(|e| format!("{}: {e}", log_path.display()))?;
+    }
     println!(
         "extracted {count} of {} members to {}",
         entries.len(),
         output.display()
     );
-    Ok(())
+    match errors {
+        0 => Ok(()),
+        n => Err(format!("{n} pictures could not be decoded")),
+    }
 }
 
 /// Splits `NNNN_rest` (four or more digits) into the number and the rest.
@@ -513,8 +556,13 @@ fn describe(h: &Header) -> String {
 /// Decodes one picture to a PNG, warning about damaged data.
 fn decode_file(input: &Path, output: &Path) -> Result<Header, String> {
     let data = fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    decode_data(&data, input, output)
+}
+
+/// Decodes the picture that `input` has.
+fn decode_data(data: &[u8], input: &Path, output: &Path) -> Result<Header, String> {
     let (picture, damage) =
-        nvsg::decode_lenient(&data).map_err(|e| format!("{}: {e}", input.display()))?;
+        nvsg::decode_lenient(data).map_err(|e| format!("{}: {e}", input.display()))?;
     if let Some(damage) = damage {
         eprintln!("warning: {}: {damage}", input.display());
     }
@@ -625,7 +673,8 @@ fn decode_folder(input: &Path, output: &Path) -> Result<(), String> {
     files.sort();
     let mut log = Vec::new();
     let mut errors = 0;
-    for (name, path) in &files {
+    for (i, (name, path)) in files.iter().enumerate() {
+        progress::report(i, files.len());
         // The whole name: the Python tool drops what follows the last dot,
         // which turns graph\x1.0 … x1.8 into a single x1.png.
         let png_name = format!("{name}.png");

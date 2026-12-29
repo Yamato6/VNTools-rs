@@ -49,6 +49,7 @@ in `VC\Tools\MSVC\<version>\bin\Hostx64\x64`.
 vntools fvp list    "<game>/se.bin" --filter 01
 vntools fvp extract "<game>/bgm.bin" --output extracted/bgm
 vntools fvp extract "<game>/graph_bg.bin" --output extracted/bg --no-ext
+vntools fvp extract "<game>/graph_bg.bin" --output extracted/bg --png   # and the pictures in extracted/bg/_png
 vntools fvp pack    extracted/bg --output graph_bg.bin
 vntools fvp decode  extracted/bg --output png/bg          # every picture, + decode_log.txt
 vntools fvp encode  png/bg --output extracted/bg          # headers from png/bg/decode_log.txt

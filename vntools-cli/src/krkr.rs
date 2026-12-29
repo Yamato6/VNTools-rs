@@ -10,6 +10,7 @@ use kirikiri::patch::patch_number;
 use kirikiri::xp3::adler32;
 use kirikiri::{Entry, Kind, LoadOrder, Xp3, Xp3Writer};
 
+use crate::members::MemberOptions;
 use crate::{
     check_output, files_in, finish_temporary, is_packable, read_file, write_atomic, write_temporary,
 };
@@ -40,10 +41,8 @@ pub enum Command {
         /// Output folder (created if missing).
         #[arg(short, long)]
         output: PathBuf,
-        /// Only members whose name contains this text (any case); they are
-        /// added to an earlier extraction, without composed sprites.
-        #[arg(short, long)]
-        filter: Option<String>,
+        #[command(flatten)]
+        members: MemberOptions,
         /// Continue an extraction that was interrupted.
         #[arg(long)]
         resume: bool,
@@ -51,7 +50,8 @@ pub enum Command {
         /// sprites.
         #[arg(long)]
         raw: bool,
-        /// Do not compose the layered sprites.
+        /// Do not compose the layered sprites. They are only composed when every
+        /// member is extracted.
         #[arg(long)]
         no_composed: bool,
         /// Threads to use (half the cores by default).
@@ -175,22 +175,22 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Extract {
             source,
             output,
-            filter,
+            members,
             resume,
             raw,
             no_composed,
             workers,
-        } => files::extract(
-            &source,
-            &output,
-            &ExtractOptions {
+        } => {
+            let members = members.read()?;
+            let options = ExtractOptions {
                 resume,
                 convert: !raw,
-                compose: !raw && !no_composed && filter.is_none(),
-                filter,
+                compose: !raw && !no_composed && members.is_all(),
+                members,
                 workers,
-            },
-        ),
+            };
+            files::extract(&source, &output, &options)
+        }
         Command::Patch { folder, output } => files::patch(&folder, &output),
         Command::Psb { file, output } => {
             let json = files::psb_to_json(&read_file(&file)?);
@@ -492,7 +492,7 @@ mod tests {
 
         let files = folder.join("out");
         let options = ExtractOptions {
-            filter: None,
+            members: crate::members::Members::ALL,
             resume: false,
             convert: false,
             compose: false,

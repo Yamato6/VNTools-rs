@@ -21,6 +21,7 @@ visualarts-siglus.workspace = true
 willplus-advhd.workspace = true
 yeti-regista.workspace = true
 encoding_rs.workspace = true
+vntools-cli.workspace = true
 serde_json.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png"] }

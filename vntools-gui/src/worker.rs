@@ -15,6 +15,7 @@ pub enum Request {
 
 pub struct PackInfo {
     pub name: String,
+    pub path: PathBuf,
     pub members: Vec<Member>,
 }
 
@@ -23,6 +24,22 @@ pub struct GameInfo {
     pub engine: &'static str,
     pub packs: Vec<PackInfo>,
     pub warnings: Vec<String>,
+}
+
+impl GameInfo {
+    pub fn new(path: PathBuf, game: &Game) -> Self {
+        let packs = game.packs.iter().map(|pack| PackInfo {
+            name: pack.name.clone(),
+            path: pack.path.clone(),
+            members: pack.members.clone(),
+        });
+        GameInfo {
+            path,
+            engine: game.engine,
+            packs: packs.collect(),
+            warnings: game.warnings.clone(),
+        }
+    }
 }
 
 pub enum Event {
@@ -70,16 +87,7 @@ impl Worker {
                         Request::Open(path) => {
                             let opened = guarded(|| Game::open(&path));
                             Event::Opened(opened.map(|opened| {
-                                let packs = opened.packs.iter().map(|pack| PackInfo {
-                                    name: pack.name.clone(),
-                                    members: pack.members.clone(),
-                                });
-                                let info = GameInfo {
-                                    path,
-                                    engine: opened.engine,
-                                    packs: packs.collect(),
-                                    warnings: opened.warnings.clone(),
-                                };
+                                let info = GameInfo::new(path, &opened);
                                 game = Some(opened);
                                 info
                             }))
