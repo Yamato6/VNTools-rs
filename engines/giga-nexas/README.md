@@ -47,8 +47,12 @@ vntools nexas text apply  "<game>/Script.pac" po --patch --output patch.pac
 * Masks become `<name>.fil.png`, unless `--raw` is given.
 * Where a pack repeats a name, the first member keeps it and the rest get a
   number (`day10.png`, `Day10#2.png`).
-* `_spm` (JSON), `_csv`, `_frames` and, with `--sprites`, `_sprites` are only
-  to look at: editing them changes nothing.
+* The event pictures that are only the part of another that changes are also
+  saved complete, drawn on it as the game shows them, in `Visual/_composed`.
+  That reads `Visual.dat` and the other pictures from the packs beside.
+* `_spm` (JSON), `_csv`, `_frames`, `_composed` and, with `--sprites`,
+  `_sprites` are only to look at: editing them changes nothing.
+  `--no-extras` leaves them out.
 * The movies of the game's folder are copied too. They are MPEG-1, which
   [`vntools mpeg`](../../codecs/mpeg1/) reads.
 

@@ -19,7 +19,7 @@ same.
 | `.pac` | packs | [`.pac` packs](#pac-packs-), [Huffman coding](#huffman-coding), [LZSS](#lzss) | `list`, `extract`, `repack`, `pack` |
 | `.fil` | masks | [`.fil` masks](#fil-masks-) | PNG |
 | `.spm` | sprites | [`.spm` sprites](#spm-sprites-) | PNG, JSON |
-| `.dat` | tables | [`.dat` tables](#dat-tables-) | CSV, `text` |
+| `.dat` | tables | [`.dat` tables](#dat-tables) | CSV, `text` |
 | `.bin` | scripts | [`.bin` scripts](#bin-scripts-) | `disasm`, `text` |
 | `.nmv` | animations | [`.nmv` animations](#nmv-animations-) | JPEG frames |
 
@@ -32,7 +32,7 @@ of `re/ghidra/NexasNameFunctions.java`.
 * [`.pac` packs](#pac-packs-)
 * [`.fil` masks](#fil-masks-)
 * [`.spm` sprites](#spm-sprites-)
-* [`.dat` tables](#dat-tables-)
+* [`.dat` tables](#dat-tables)
 * [`.bin` scripts](#bin-scripts-)
 * [`.nmv` animations](#nmv-animations-)
 
@@ -204,17 +204,49 @@ patterns name pictures that are not in the pack (13 in
 name pictures that the pack holds twice with different contents: the first
 is used here.
 
-## `.dat` tables 🔶
+## `.dat` tables
 
 The tables of `Config.pac`: u32 column count; a u32 type per column (1 text,
-2 number); then the rows, to the end of the file. Text ends in NUL; numbers
-are i32. 18 of the 19 round trip; `TDM45.dat` is a leftover that is no table.
+2 number, 3 byte); then the rows, to the end of the file. Text ends in NUL;
+numbers are i32. No table of this game has bytes. 18 of the 19 round trip;
+`TDM45.dat` is a leftover that is no table.
+
+`Config_Load` (0x401fe0) reads them in the order `System.dat` names them,
+each with its own reader: `Visual.dat`, the first, with `Table_LoadVisual`
+(0x40d4e0) and `Visual_ReadTable` (0x40fbe0), which reads the three types.
 
 Seven hold text to translate, 1 102 cells. `System.dat` mixes messages with
 the game's registry key, window titles and font name, which should stay.
 `FontColor.dat` (11 rows) and `Char.dat` name speakers as the scripts do, so
 the game probably looks them up by name: translate a name the same way
 everywhere.
+
+**Event pictures.** `Visual.dat` has a row for each of the 961 pictures of
+`Visual.pac`, kept in 0x60 bytes:
+
+| Columns | Kept at | Field |
+|---------|---------|-------|
+| 0–2 | 0x00 | numbers, 255 in every row; `Visual_Construct` does not read them |
+| 3, 4 | 0x0C | x and y of the picture on the screen, 0 in every row |
+| 5, 6 | 0x14 | two numbers, 100 in every row; their use is not known |
+| 7 | 0x1C | a number, 100 in every row; its use is not known |
+| 8 | 0x20 | the picture |
+| 9 | 0x3C | a second picture, or nothing |
+| 10, 11 | 0x58 | where the second one goes on the first, from its top left |
+
+`Visual_Construct` (0x423600) draws the picture with `Visual_DrawPicture`
+(0x4245b0) at 0, 0, and the second one, if the row has it, at its x, y over
+the first. The second (578 rows) is only the part of the first that changes,
+a 24-bit BMP smaller than it. `Surface_FromBitmap` (0x512530) gives a pixel
+of a 24-bit BMP an opacity of 255, and the pixel 0 (pure black) none; a
+32-bit pixel with opacity 0 becomes 0. The part is drawn with
+`Surface_DrawBlended` (0x512410) and `Pixels_BlendAlpha` (0x5082c0), which
+keep what is under a pixel without opacity: black in the part is what stays as
+it was. None of its 18 501 892 pixels that are not black is the same as the
+one under it, and no part goes out of its picture nor is itself the first
+picture of a row. The English patch's `Update2.pac` and `Update4.pac` replace
+both kinds, so the first picture is looked up through all the packs, in the
+game's order.
 
 ## `.bin` scripts 🔶
 

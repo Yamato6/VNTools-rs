@@ -10,6 +10,8 @@ pub enum Column {
     Text,
     /// Code 2: a signed 32-bit number.
     Number,
+    /// Code 3: one byte. No table of マジこい！ has one.
+    Byte,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +19,7 @@ pub enum Cell {
     /// Shift-JIS, without the NUL.
     Text(Vec<u8>),
     Number(i32),
+    Byte(u8),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +41,7 @@ impl Table {
             columns.push(match reader.u32()? {
                 1 => Column::Text,
                 2 => Column::Number,
+                3 => Column::Byte,
                 code => {
                     return Err(FormatError::Invalid(format!("unknown column type {code}")));
                 }
@@ -51,6 +55,7 @@ impl Table {
                     Ok(match column {
                         Column::Text => Cell::Text(reader.c_string()?.to_vec()),
                         Column::Number => Cell::Number(reader.i32()?),
+                        Column::Byte => Cell::Byte(reader.bytes(1)?[0]),
                     })
                 })
                 .collect::<Result<_, FormatError>>()?;
@@ -65,6 +70,7 @@ impl Table {
             let code: u32 = match column {
                 Column::Text => 1,
                 Column::Number => 2,
+                Column::Byte => 3,
             };
             out.extend(code.to_le_bytes());
         }
@@ -75,6 +81,7 @@ impl Table {
                     out.push(0);
                 }
                 Cell::Number(n) => out.extend(n.to_le_bytes()),
+                Cell::Byte(b) => out.push(*b),
             }
         }
         out
@@ -89,6 +96,7 @@ impl Table {
             .map(|(i, column)| match column {
                 Column::Text => format!("col{i}:str"),
                 Column::Number => format!("col{i}:int"),
+                Column::Byte => format!("col{i}:byte"),
             })
             .collect();
         let mut out = header.join(",") + "\n";
@@ -98,6 +106,7 @@ impl Table {
                 .map(|cell| match cell {
                     Cell::Text(text) => quote(decode_text(text), row.len() == 1),
                     Cell::Number(n) => n.to_string(),
+                    Cell::Byte(b) => b.to_string(),
                 })
                 .collect();
             out += &cells.join(",");
@@ -138,10 +147,19 @@ mod tests {
     }
 
     #[test]
+    fn bytes_take_one_byte() {
+        let data = [2, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 200, 9, 0, 0, 0];
+        let table = Table::parse(&data).unwrap();
+        assert_eq!(table.rows, vec![vec![Cell::Byte(200), Cell::Number(9)]]);
+        assert_eq!(table.to_bytes(), data);
+        assert_eq!(table.to_csv(), "col0:byte,col1:int\n200,9\n");
+    }
+
+    #[test]
     fn other_files_are_refused() {
         assert!(Table::parse(&[]).is_err());
         assert!(Table::parse(&[0; 8]).is_err());
-        assert!(Table::parse(&[1, 0, 0, 0, 3, 0, 0, 0]).is_err());
+        assert!(Table::parse(&[1, 0, 0, 0, 4, 0, 0, 0]).is_err());
         assert!(Table::parse(&[255; 8]).is_err());
     }
 }

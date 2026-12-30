@@ -104,6 +104,7 @@ pub mod views {
     pub use crate::fvp::hcb_listing;
     pub use crate::krkr::files::{Sprites as KrkrSprites, is_sprite_table, psb_to_json};
     pub use crate::mainsystem::profile_text;
+    pub use crate::nexas::visual::Visuals as NexasVisuals;
     pub use crate::siglus::files::{compose as siglus_with_face, face_of as siglus_face_of};
     pub use crate::tcd3::listing as tcd3_listing;
     pub use crate::yeti::scripts as yeti_scripts;

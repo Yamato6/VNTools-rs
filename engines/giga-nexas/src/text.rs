@@ -64,7 +64,7 @@ impl Document {
             (Self::Table(table), Key::Cell(row, column)) => {
                 match table.rows.get(row)?.get(column)? {
                     Cell::Text(text) => Some(text),
-                    Cell::Number(_) => None,
+                    Cell::Number(_) | Cell::Byte(_) => None,
                 }
             }
             _ => None,

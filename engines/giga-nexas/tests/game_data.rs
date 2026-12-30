@@ -4,6 +4,7 @@
 //! Without it these tests are skipped, so CI never needs copyrighted data.
 //! Run them in release: the packs hold 7 GB.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
@@ -12,8 +13,9 @@ use giga_nexas::dat::Table;
 use giga_nexas::fil::Mask;
 use giga_nexas::pac::unique_paths;
 use giga_nexas::script::{Layout, Script, TextKind};
-use giga_nexas::spm::Spm;
+use giga_nexas::spm::{Picture, Spm};
 use giga_nexas::text::{self, Document, Translation};
+use giga_nexas::visual;
 use giga_nexas::{Compression, Member, Pac, PacWriter, lzss};
 
 /// The English patch replaces some packs and keeps the original ones in
@@ -191,6 +193,55 @@ fn masks_and_tables_round_trip() {
             Err(_) => assert_eq!(name, "TDM45.dat"),
         }
     }
+}
+
+/// Black is what a part leaves as it was: nothing else it draws is as it was,
+/// and no part goes out of its picture.
+#[test]
+fn parts_of_event_pictures_fit_on_their_base() {
+    if game_file("Visual.pac").is_none() {
+        return;
+    }
+    let tables = members("Config.pac", "dat");
+    let (_, table) = tables
+        .iter()
+        .find(|(name, _)| name == "Visual.dat")
+        .unwrap();
+    let table = Table::parse(table).unwrap();
+    assert_eq!(table.rows.len(), 961);
+    let partials = visual::partials(&table).unwrap();
+    assert_eq!(partials.len(), 578);
+    let pictures: HashMap<String, Picture> = members("Visual.pac", "bmp")
+        .into_iter()
+        .map(|(name, data)| (name, visual::decode_bmp(&data).unwrap()))
+        .collect();
+    assert_eq!(pictures.len(), 961);
+    let (mut kept, mut drawn) = (0usize, 0usize);
+    for partial in &partials {
+        let (base, part) = (&pictures[&partial.base], &pictures[&partial.name]);
+        assert!(!partials.iter().any(|p| p.name == partial.base));
+        let (x, y) = (partial.x as u32, partial.y as u32);
+        assert!(x + part.width <= base.width && y + part.height <= base.height);
+        let whole = visual::compose(base, part, partial);
+        for row in 0..part.height {
+            for column in 0..part.width {
+                let at = |p: &Picture, x: u32, y: u32| {
+                    let i = ((y * p.width + x) * 4) as usize;
+                    p.pixels[i..i + 4].to_vec()
+                };
+                let over = at(part, column, row);
+                let under = at(base, x + column, y + row);
+                if over[..3] == [0, 0, 0] {
+                    kept += 1;
+                    assert_eq!(at(&whole, x + column, y + row), under);
+                } else {
+                    drawn += 1;
+                    assert_ne!(over, under, "{}", partial.name);
+                }
+            }
+        }
+    }
+    assert_eq!((kept, drawn), (76_103_043, 18_501_892));
 }
 
 #[test]

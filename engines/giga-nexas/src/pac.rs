@@ -154,6 +154,30 @@ impl Entry {
     }
 }
 
+/// The packs in the order the game opens them; where they share a name the
+/// first wins. The first eight are those `System.dat` names.
+pub const LOAD_ORDER: [&str; 19] = [
+    "Voice4",
+    "Voice3",
+    "Voice2",
+    "Update5",
+    "Update4",
+    "Update3",
+    "Update2",
+    "Update",
+    "Voice",
+    "Stand",
+    "Face",
+    "Thumbnail",
+    "System",
+    "Script",
+    "Bgm",
+    "Visual",
+    "Movie",
+    "Se",
+    "Config",
+];
+
 /// A pack open for reading.
 pub struct Pac<R> {
     reader: R,

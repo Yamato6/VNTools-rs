@@ -14,6 +14,7 @@ use crate::{check_output, files_in, finish_temporary, is_packable, read_file, wr
 
 mod files;
 mod scripts;
+pub(crate) mod visual;
 
 use files::Category;
 
@@ -49,7 +50,9 @@ pub enum Command {
         #[arg(long)]
         raw: bool,
         /// Leave out the files that are only to look at: sprites as JSON
-        /// (_spm), .dat tables as CSV (_csv), .nmv frames (_frames).
+        /// (_spm), .dat tables as CSV (_csv), .nmv frames (_frames) and the
+        /// event pictures that are a part of another, completed as the game
+        /// shows them (_composed).
         #[arg(long, conflicts_with = "sprites")]
         no_extras: bool,
         /// Put every sprite (.spm) together as PNG too, in _sprites.

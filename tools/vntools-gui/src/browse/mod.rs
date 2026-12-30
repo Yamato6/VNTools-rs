@@ -375,6 +375,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn parts_of_nexas_pictures_come_on_their_base() {
+        // A part, its base, and one whose base the English patch replaces.
+        let names = ["HG040140.bmp", "HG040121.bmp", "HG010601.bmp"];
+        let is_wanted = |m: &Member| names.contains(&m.name.as_str());
+        let Some(views) = views_of("NEXAS_GAME_DIR", is_wanted) else {
+            return;
+        };
+        // Update4 has HG040140 and HG010601 too.
+        assert_eq!(views.len(), 5);
+        for (name, view) in views {
+            assert!(view.notes.is_empty(), "{name}: {:?}", view.notes);
+            if name == "HG040121.bmp" {
+                assert_eq!(view.frames.len(), 1);
+                continue;
+            }
+            assert_eq!(view.frames.len(), 2, "{name}");
+            let (whole, part) = (&view.frames[0], &view.frames[1]);
+            assert!(whole.label.starts_with("+ HG0"), "{name}");
+            assert_eq!((whole.width, whole.height), (800, 600), "{name}");
+            assert!(part.width < 800 && part.label.is_empty(), "{name}");
+        }
+    }
+
     /// Decodes some sounds of every pack: each has to have as many samples as
     /// it says. Skipped without the variable of the game's folder.
     fn listen(variable: &str) {

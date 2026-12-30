@@ -13,6 +13,7 @@ mod reader;
 pub mod script;
 pub mod spm;
 pub mod text;
+pub mod visual;
 
 pub use pac::{Compression, Entry, Member, Pac, PacError, PacWriter};
 pub use reader::{FormatError, decode_text};

@@ -84,7 +84,11 @@ pub const ALL: &[Engine] = &[
         extension: "pac",
         open: |path| {
             let pack = giga_nexas::pac::Pac::open(path).map_err(text)?;
-            Ok(Box::new(Nexas(pack)))
+            Ok(Box::new(Nexas {
+                pack,
+                path: path.to_owned(),
+                visuals: None,
+            }))
         },
         find: |folder| files_with(folder, "pac"),
     },
@@ -587,9 +591,42 @@ impl Pack for Krkr {
     }
 }
 
-struct Nexas(giga_nexas::pac::Pac<Reader>);
+struct Nexas {
+    pack: giga_nexas::pac::Pac<Reader>,
+    path: PathBuf,
+    /// The packs beside this one and `Visual.dat`, once a picture is seen.
+    visuals: Option<Result<Option<views::NexasVisuals>, String>>,
+}
 
 impl Nexas {
+    /// A picture, and before it, if it is a part of another, both together
+    /// as the game shows them.
+    fn picture(&mut self, name: &str, data: Vec<u8>) -> Result<View, String> {
+        let visuals = (self.visuals).get_or_insert_with(|| views::NexasVisuals::beside(&self.path));
+        let visuals = match visuals {
+            Ok(Some(visuals)) if visuals.partial(name).is_some() => visuals,
+            _ => return View::of_file(name, data),
+        };
+        let part = decode_picture(&data)?;
+        let picture = giga_nexas::spm::Picture {
+            width: part.width,
+            height: part.height,
+            pixels: part.rgba.clone(),
+        };
+        let mut view = View::pictures(vec![part]);
+        match visuals.compose(name, &picture) {
+            Some(Ok(whole)) => {
+                let base = visuals.partial(name).map(|p| p.base.as_str()).unwrap_or("");
+                let label = format!("+ {base}");
+                let frame = Frame::new(label, whole.width, whole.height, 4, whole.pixels);
+                view.frames.insert(0, frame);
+            }
+            Some(Err(e)) => view.notes.push(format!("not drawn on its picture: {e}")),
+            None => {}
+        }
+        Ok(view)
+    }
+
     /// A sprite's patterns, drawn with the pictures of its pack.
     fn sprite(&mut self, data: &[u8]) -> Result<View, String> {
         use giga_nexas::spm::{Picture, Spm};
@@ -597,12 +634,12 @@ impl Nexas {
         let mut pictures: HashMap<usize, Picture> = HashMap::new();
         let mut notes = Vec::new();
         for (i, name) in spm.images.iter().enumerate() {
-            let entry = (self.0.entries().iter()).find(|e| e.name.eq_ignore_ascii_case(name));
+            let entry = (self.pack.entries().iter()).find(|e| e.name.eq_ignore_ascii_case(name));
             let Some(entry) = entry.cloned() else {
                 notes.push(format!("{name} is not in this pack"));
                 continue;
             };
-            let frame = decode_picture(&self.0.read(&entry).map_err(text)?)?;
+            let frame = decode_picture(&self.pack.read(&entry).map_err(text)?)?;
             let picture = Picture {
                 width: frame.width,
                 height: frame.height,
@@ -639,7 +676,7 @@ impl Nexas {
 
 impl Pack for Nexas {
     fn members(&mut self) -> Result<Vec<Member>, String> {
-        let members = self.0.entries().iter().map(|entry| Member {
+        let members = self.pack.entries().iter().map(|entry| Member {
             name: entry.name.clone(),
             size: entry.size.into(),
             category: match entry.extension().as_str() {
@@ -652,8 +689,8 @@ impl Pack for Nexas {
     }
 
     fn read(&mut self, index: usize) -> Result<Vec<u8>, String> {
-        let entry = at(self.0.entries(), index)?;
-        self.0.read(&entry).map_err(text)
+        let entry = at(self.pack.entries(), index)?;
+        self.pack.read(&entry).map_err(text)
     }
 
     fn view(&mut self, index: usize, name: &str) -> Result<View, String> {
@@ -673,6 +710,7 @@ impl Pack for Nexas {
                 Ok(table) => Ok(View::text(table.to_csv())),
                 Err(_) => View::of_file(name, data),
             },
+            "bmp" => self.picture(name, data),
             _ => View::of_file(name, data),
         }
     }

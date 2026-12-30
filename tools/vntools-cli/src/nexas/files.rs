@@ -18,6 +18,7 @@ use giga_nexas::spm::{Picture, Spm};
 use giga_nexas::{Entry, Member, Pac, PacWriter};
 use serde_json::{Map, Value, json};
 
+use super::visual::Visuals;
 use super::{check_output, files_in, find_packs, is_packable, member_count, open, read_file};
 use crate::members::Members;
 use crate::sha1::hex_digest;
@@ -28,6 +29,8 @@ use crate::{
 
 /// The file and the SHA-1 of every member extracted.
 const FILES_FILE: &str = "_files.json";
+/// The event pictures that are a part of another, completed.
+const COMPOSED: &str = "_composed";
 /// What a converted mask is called: `<name>.fil.png`.
 pub const MASK_SUFFIX: &str = ".fil.png";
 const PNG_LEVEL: u8 = 6;
@@ -196,6 +199,16 @@ fn extract_pack(
         return Ok(());
     }
     fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let has_pictures = jobs.iter().any(|(entry, _)| entry.extension() == "bmp");
+    let visuals = if options.extras && has_pictures {
+        Visuals::beside(path).unwrap_or_else(|e| {
+            eprintln!("warning: the parts of pictures are not completed: {e}");
+            None
+        })
+    } else {
+        None
+    };
+    let visuals = visuals.as_ref();
 
     // Where a name repeats, sprites use the first member, as on disk.
     let mut by_name: HashMap<String, &Entry> = HashMap::new();
@@ -220,7 +233,8 @@ fn extract_pack(
                     let result = match &mut pac {
                         Ok(pac) => {
                             let mut read = |e: &Entry| pac.read(e).map_err(|e| e.to_string());
-                            extract_member(&mut read, entry, file, folder, by_name, options)
+                            let member = (*entry, file.as_str());
+                            extract_member(&mut read, member, folder, by_name, visuals, options)
                         }
                         Err(e) => Err(e.clone()),
                     };
@@ -284,10 +298,10 @@ type ReadMember<'a> = dyn FnMut(&Entry) -> Result<Vec<u8>, String> + 'a;
 
 fn extract_member(
     read: &mut ReadMember,
-    entry: &Entry,
-    file: &str,
+    (entry, file): (&Entry, &str),
     folder: &Path,
     by_name: &HashMap<String, &Entry>,
+    visuals: Option<&Visuals>,
     options: &ExtractOptions,
 ) -> Result<Extracted, String> {
     let data = read(entry)?;
@@ -326,6 +340,10 @@ fn extract_member(
             "spm" => sprite_extras(read, &data, file, folder, by_name, options, &mut done),
             "dat" => table_extras(&data, file, folder, &mut done),
             "nmv" => animation_extras(&data, file, folder, &mut done),
+            "bmp" => match visuals {
+                Some(visuals) => composed_extra(visuals, &data, file, folder, &mut done),
+                None => Ok(()),
+            },
             _ => Ok(()),
         };
         if let Err(e) = result {
@@ -333,6 +351,34 @@ fn extract_member(
         }
     }
     Ok(done)
+}
+
+/// A part of an event picture, drawn on its base as the game shows it, in
+/// `_composed`.
+fn composed_extra(
+    visuals: &Visuals,
+    data: &[u8],
+    file: &str,
+    folder: &Path,
+    done: &mut Extracted,
+) -> Result<(), String> {
+    if visuals.partial(file).is_none() {
+        return Ok(());
+    }
+    let part = giga_nexas::visual::decode_bmp(data).map_err(|e| e.to_string())?;
+    let Some(picture) = visuals.compose(file, &part) else {
+        return Ok(());
+    };
+    let picture = picture?;
+    let rgb: Vec<u8> = (picture.pixels.chunks_exact(4))
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let png = encode_png(picture.width, picture.height, 3, &rgb, PNG_LEVEL);
+    let (parent, name) = file.rsplit_once('/').map_or(("", file), |(p, n)| (p, n));
+    let target = format!("{parent}/{COMPOSED}/{}.png", without_extension(name));
+    write_in(folder, target.trim_start_matches('/'), &png)?;
+    done.extras += 1;
+    Ok(())
 }
 
 fn table_extras(
