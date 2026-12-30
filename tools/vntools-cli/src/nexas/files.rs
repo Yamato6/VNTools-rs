@@ -438,7 +438,7 @@ fn sprite_json(spm: &Spm) -> Value {
                 .collect();
             let [a, b, c] = p.unknown;
             json!({
-                "size": p.size, "box": p.bounds, "extra": [a, b, c, p.areas.len() as i32],
+                "size": p.size, "box": p.bounds, "extra": [a, b, c], "area_slots": p.area_slots,
                 "areas": p.areas, "parts": parts,
             })
         })
@@ -454,12 +454,12 @@ fn sprite_json(spm: &Spm) -> Value {
                     let frames: Vec<Value> = a
                         .frames
                         .iter()
-                        .map(|f| json!([f.duration, f.pattern]))
+                        .map(|f| json!([f.duration, f.patterns]))
                         .collect();
                     json!({ "name": a.name, "extra": a.unknown, "frames": frames })
                 })
                 .collect();
-            json!({ "kind": group.kind, "animations": animations })
+            json!({ "patterns_per_frame": group.patterns_per_frame, "animations": animations })
         })
         .collect();
     json!({ "images": spm.images, "patterns": patterns, "groups": groups })

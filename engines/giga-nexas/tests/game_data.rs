@@ -157,7 +157,7 @@ fn check_sprites(pack: &str, sprites: usize, groups: usize) {
         assert!(spm.rest.is_empty(), "{name}");
         assert_eq!(spm.groups.len(), groups, "{name}");
         assert!(spm.groups.iter().all(|g| *g == spm.groups[0]), "{name}");
-        assert!(spm.groups[0].kind == 1, "{name}");
+        assert!(spm.groups[0].patterns_per_frame == 1, "{name}");
         for pattern in &spm.patterns {
             assert_eq!(pattern.unknown, [0; 3], "{name}");
         }

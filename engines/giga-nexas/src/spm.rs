@@ -8,6 +8,9 @@ pub const MAGIC: &[u8; 13] = b"SPM VER-2.00\0";
 /// Larger sprites are refused by [`Spm::compose`].
 pub const MAX_PIXELS: u64 = 1 << 26;
 
+/// More patterns a frame than this is taken for a damaged file.
+const MAX_PATTERNS_PER_FRAME: u32 = 256;
+
 /// Left, top, right, bottom.
 pub type Rect = [i32; 4];
 
@@ -32,7 +35,9 @@ pub struct Pattern {
     pub bounds: Rect,
     /// Always zero in the files seen.
     pub unknown: [i32; 3],
-    /// Extra areas: a number, a rectangle and two values, zero so far.
+    /// Which of 32 slots hold an area: bit n for slot n.
+    pub area_slots: u32,
+    /// The areas, seven values each, in the order of their slots.
     pub areas: Vec<[i32; 7]>,
     pub parts: Vec<Part>,
 }
@@ -45,19 +50,20 @@ pub struct Animation {
     pub frames: Vec<Frame>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub duration: i32,
-    /// Index in [`Spm::patterns`]. The last frame of the game's
-    /// `EF_02_B.spm` is one too many.
-    pub pattern: u32,
+    /// Indexes in [`Spm::patterns`], [`Group::patterns_per_frame`] of them.
+    /// The last frame of the game's `EF_02_B.spm` is one too many.
+    pub patterns: Vec<u32>,
 }
 
-/// A set of animations. Some files hold the same one twice.
+/// The animations. The game reads one group; some files hold a copy of it
+/// after, which is read here too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
-    /// Always 1 in the files seen.
-    pub kind: i32,
+    /// How many patterns each frame names; 1 in the whole game.
+    pub patterns_per_frame: u32,
     pub animations: Vec<Animation>,
 }
 
@@ -162,8 +168,9 @@ fn read_pattern(reader: &mut Reader) -> Result<Pattern, FormatError> {
     let size = reader.ints()?;
     let bounds = reader.ints()?;
     let unknown = reader.ints()?;
+    let area_slots = reader.u32()?;
     let mut areas = Vec::new();
-    for _ in 0..reader.u32()? {
+    for _ in 0..area_slots.count_ones() {
         areas.push(reader.ints()?);
     }
     let mut parts = Vec::new();
@@ -180,13 +187,19 @@ fn read_pattern(reader: &mut Reader) -> Result<Pattern, FormatError> {
         size,
         bounds,
         unknown,
+        area_slots,
         areas,
         parts,
     })
 }
 
 fn read_group(reader: &mut Reader) -> Result<Group, FormatError> {
-    let kind = reader.i32()?;
+    let patterns_per_frame = reader.u32()?;
+    if patterns_per_frame > MAX_PATTERNS_PER_FRAME {
+        return Err(FormatError::Invalid(format!(
+            "{patterns_per_frame} patterns a frame"
+        )));
+    }
     let mut animations = Vec::new();
     for _ in 0..reader.u32()? {
         let name = reader.text()?;
@@ -194,10 +207,12 @@ fn read_group(reader: &mut Reader) -> Result<Group, FormatError> {
         let unknown = reader.ints()?;
         let mut frames = Vec::new();
         for _ in 0..count {
-            frames.push(Frame {
-                duration: reader.i32()?,
-                pattern: reader.u32()?,
-            });
+            let duration = reader.i32()?;
+            let mut patterns = Vec::new();
+            for _ in 0..patterns_per_frame {
+                patterns.push(reader.u32()?);
+            }
+            frames.push(Frame { duration, patterns });
         }
         animations.push(Animation {
             name,
@@ -205,7 +220,10 @@ fn read_group(reader: &mut Reader) -> Result<Group, FormatError> {
             frames,
         });
     }
-    Ok(Group { kind, animations })
+    Ok(Group {
+        patterns_per_frame,
+        animations,
+    })
 }
 
 /// Blends a part, of the same size in both places, over the canvas. What
@@ -306,12 +324,24 @@ mod tests {
         assert_eq!(spm.groups[0], spm.groups[1]);
         let animation = &spm.groups[0].animations[0];
         assert_eq!(animation.name, "怒る");
+        assert_eq!(spm.groups[0].patterns_per_frame, 1);
         let frame = |duration| Frame {
             duration,
-            pattern: 0,
+            patterns: vec![0],
         };
         assert_eq!(animation.frames, [frame(3), frame(4)]);
         assert!(spm.rest.is_empty());
+    }
+
+    #[test]
+    fn areas_go_by_their_slots() {
+        let mut data = sample([-1, -1, 1, 0], [0, 0, 2, 1]);
+        // Slot 7 alone: still one area, as the game reads it.
+        data[MAGIC.len() + 11 * 4] = 0x80;
+        let spm = Spm::parse(&data).unwrap();
+        assert_eq!(spm.patterns[0].area_slots, 0x80);
+        assert_eq!(spm.patterns[0].areas, [[2, -5, -5, 5, 5, 0, 0]]);
+        assert_eq!(spm.patterns[0].parts.len(), 1);
     }
 
     #[test]

@@ -18,7 +18,7 @@ same.
 |---|---|---|---|
 | `.pac` | packs | [`.pac` packs](#pac-packs), [Huffman coding](#huffman-coding), [LZSS](#lzss) | `list`, `extract`, `repack`, `pack` |
 | `.fil` | masks | [`.fil` masks](#fil-masks) | PNG |
-| `.spm` | sprites | [`.spm` sprites](#spm-sprites-) | PNG, JSON |
+| `.spm` | sprites | [`.spm` sprites](#spm-sprites) | PNG, JSON |
 | `.dat` | tables | [`.dat` tables](#dat-tables) | CSV, `text` |
 | `.bin` | scripts | [`.bin` scripts](#bin-scripts-) | `disasm`, `text` |
 | `.nmv` | animations | [`.nmv` animations](#nmv-animations-) | JPEG frames |
@@ -31,7 +31,7 @@ of `re/ghidra/NexasNameFunctions.java`.
 * [Install layout](#install-layout)
 * [`.pac` packs](#pac-packs)
 * [`.fil` masks](#fil-masks)
-* [`.spm` sprites](#spm-sprites-)
+* [`.spm` sprites](#spm-sprites)
 * [`.dat` tables](#dat-tables)
 * [`.bin` scripts](#bin-scripts-)
 * [`.nmv` animations](#nmv-animations-)
@@ -194,50 +194,70 @@ wide dash "－" as a straight line at 16 × 21 and 22 × 30, with levels 0 and
 255 only. No script or table of the game or of the English patch uses `@g`,
 so they are never drawn.
 
-## `.spm` sprites 🔶
+## `.spm` sprites
 
 A sprite is a set of stills (patterns) put together from rectangles of PNG
 members of the same pack, and the animations that play them. All 6 633 of
-the game are read to their last byte.
+the game, and the 5 of the English patch, are read to their last byte.
+
+`AnimeManager_Load` (0x52f1a0) makes a `CAnime` (`Anime_Construct`,
+0x52a080) and fills it with `Spm_Load` (0x52d850), which reads the file in
+this order:
 
 | Size | Field |
 |------|-------|
-| 13 | `SPM VER-2.00\0` |
+| 13 | `SPM VER-2.00\0`: read up to the NUL; `Spm_IsMagic` (0x49aab0) only checks that it starts with `SPM` |
 | u32 | pattern count, then the patterns |
 | u32 | picture count, then their names, each ending in NUL |
-| | animation groups, to the end of the file |
+| | the animations |
 
 **Pattern**, all i32: part count; width, height; bounds (left, top, right,
-bottom) from the sprite's origin; three values, always 0; area count; the
-areas; the parts.
+bottom) from the sprite's origin; a drawing word and two values, all 0 in
+the game; the area slots; the areas; the parts.
 
-- **Area**, 7 values: a number, a rectangle, and two values. Only 13
-  patterns have one, in the 13 `MCSD-*.spm` of `System.pac`, always
-  `2, −120, −240, 120, 0, 0, 0`. What it is for is not known.
+- **Area slots**: bit n set means area n of 32 follows, in the order of the
+  bits. Only 13 patterns have one, in slot 0, in the 13 `MCSD-*.spm` of
+  `System.pac`: always `2, −120, −240, 120, 0, 0, 0`. What areas are for is
+  not known.
 - **Part**, 14 values: picture index; destination rectangle, from the
-  sprite's origin; width, height; source rectangle in the picture; three
-  flags, `0, 0, 0` in `Stand.pac` and mostly `0, 256, 0` in `System.pac`.
-  Source and destination have the same size in the whole game.
+  sprite's origin; width, height; source rectangle in the picture; drawing
+  word, opacity and a third value.
 
-The Python tool does not know the areas: it refuses 12 of those files and
-misreads `MCSD-miyako.spm`. It also leaves the rest of the file undecoded:
+`Anime_DrawPattern` (0x52a330) draws a pattern's parts in order, each from
+its source rectangle to its destination, placed at the sprite's position.
+Neither the part's width and height nor its third value are used there:
+`BGMName.spm` has widths that are not those of the rectangles, and source
+and destination have the same size in the whole game. The drawing word, with
+that of the pattern xored in, mirrors the part when bit 28 is set (left
+becomes −right) and turns it upside down with bit 29; its other bits and the
+opacity, out of 256, are used only when the caller gives no mode of its own,
+and are otherwise replaced by the caller's. In the game the words are 0 but
+for 3 parts of `System.pac` (0x80); the opacity is 256 in `System.pac` and
+the patch (but for 2 parts) and 0 in `Stand.pac`, whose sprites are drawn
+with the caller's.
 
-**Animation group**: i32, always 1; u32 animation count; the animations.
-`Stand.pac` files have one group; `System.pac` ones have the same group
-twice.
+**Animations**: i32 patterns per frame, 1 in the whole game; u32 animation
+count; the animations. Each one: name ending in NUL (often empty; 怒る,
+目パチ…); u32 frame count; two i32, 0 but for one animation with `7, 0`; the
+frames, each an i32 duration (its unit is not known) and as many u32 pattern
+indexes as each frame has. The last frame of `EF_02_B.spm` points one past
+the last pattern.
 
-**Animation**: name ending in NUL (often empty; 怒る, 目パチ…); u32 frame
-count; two i32, 0 but for one animation with
-`7, 0`; the frames, each an i32 duration
-(its unit is not known) and a u32 pattern index. The last frame of
-`EF_02_B.spm` points one past the last pattern.
+The 126 sprites of `System.pac` and the 5 of the patch then repeat the
+animations, patterns per frame included; the game reads no further than the
+first.
 
-To draw a pattern, each part is blended in order over a transparent canvas
-of the pattern's size, with the bounds' left and top at its corner. A few
-patterns name pictures that are not in the pack (13 in
-`CharSelectChar.spm`, 2 in `Interface.spm`). `Day.spm` and `EF_00_day.spm`
-name pictures that the pack holds twice with different contents: the first
-is used here.
+The Python tool reads the area slots as a count: it refuses 12 of the
+`MCSD-*.spm` files and misreads `MCSD-miyako.spm`. It also leaves the
+animations undecoded.
+
+To draw a pattern here, each part is blended in order over a transparent
+canvas of the pattern's size, with the bounds' left and top at its corner;
+the drawing words and the opacity are left aside. A few patterns name
+pictures that are not in the pack (13 in `CharSelectChar.spm`, 2 in
+`Interface.spm`). `Day.spm` and `EF_00_day.spm` name pictures that the pack
+holds twice with different contents: the first is used here, as the game
+does (see [`.pac` packs](#pac-packs)).
 
 ## `.dat` tables
 

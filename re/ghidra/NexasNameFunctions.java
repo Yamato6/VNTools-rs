@@ -1,8 +1,8 @@
 // Names the functions of マジこい！ まじこい.exe (1 566 208 bytes, SHA-256
 // 92bb353f…5d9d7f) that engines/giga-nexas/FORMATS.md refers to: how the packs are
 // opened and their members found, how messages are laid out, how event
-// pictures are drawn and how masks are read. Keeping the names here means a
-// lost Ghidra project can be named again in one run.
+// pictures are drawn and how masks and sprites are read. Keeping the names
+// here means a lost Ghidra project can be named again in one run.
 //
 // A function that does not exist yet is created. One that already has a
 // non-default name keeps it, unless "overwrite" is answered yes.
@@ -50,6 +50,7 @@ public class NexasNameFunctions extends GhidraScript {
         {0x496c10L, "RuleFade_Construct"},
         {0x4992d0L, "MemberMap_Insert"},
         {0x4997f0L, "MemberMap_NameLess"},
+        {0x49aab0L, "Spm_IsMagic"},
         {0x4ff320L, "Zlib_Decode"},
         {0x4ff490L, "Huffman_ReadTree"},
         {0x4ff500L, "Huffman_Decode"},
@@ -62,12 +63,19 @@ public class NexasNameFunctions extends GhidraScript {
         {0x514520L, "Surface_LoadMaskMember"},
         {0x51d990L, "MemorySurface_DrawBlended"},
         {0x521900L, "Path_Extension"},
+        {0x5243a0L, "File_Read"},
+        {0x5244a0L, "File_ReadText"},
+        {0x524570L, "File_ReadU32"},
         {0x5246f0L, "Pack_OpenMember"},
         {0x528090L, "Pack_FindMember"},
         {0x528330L, "Pack_ReadMember"},
         {0x5287c0L, "Pack_AddLooseFile"},
         {0x528960L, "Pack_Open"},
         {0x529020L, "Pack_AddFolder"},
+        {0x52a080L, "Anime_Construct"},
+        {0x52a330L, "Anime_DrawPattern"},
+        {0x52d850L, "Spm_Load"},
+        {0x52f1a0L, "AnimeManager_Load"},
     };
 
     @Override
