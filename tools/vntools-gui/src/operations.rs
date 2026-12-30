@@ -408,7 +408,7 @@ const ALL: &[Operation] = &[
             Setting {
                 flag: "--compression",
                 name: |t| t.compression,
-                control: Control::Choice(&["none", "lzss", "huffman", "zlib", "zlib-if-smaller"]),
+                control: Control::Choice(&["none", "lzss", "huffman", "zlib", "zlib-except-media"]),
             },
         ],
         writes: Writes::File("pac"),

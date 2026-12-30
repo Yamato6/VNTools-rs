@@ -16,7 +16,7 @@ same.
 
 | Files | Format | Section | `vntools nexas` |
 |---|---|---|---|
-| `.pac` | packs | [`.pac` packs](#pac-packs-), [Huffman coding](#huffman-coding), [LZSS](#lzss) | `list`, `extract`, `repack`, `pack` |
+| `.pac` | packs | [`.pac` packs](#pac-packs), [Huffman coding](#huffman-coding), [LZSS](#lzss) | `list`, `extract`, `repack`, `pack` |
 | `.fil` | masks | [`.fil` masks](#fil-masks-) | PNG |
 | `.spm` | sprites | [`.spm` sprites](#spm-sprites-) | PNG, JSON |
 | `.dat` | tables | [`.dat` tables](#dat-tables) | CSV, `text` |
@@ -29,7 +29,7 @@ program, but for the functions named with their address. Their names are those
 of `re/ghidra/NexasNameFunctions.java`.
 
 * [Install layout](#install-layout)
-* [`.pac` packs](#pac-packs-)
+* [`.pac` packs](#pac-packs)
 * [`.fil` masks](#fil-masks-)
 * [`.spm` sprites](#spm-sprites-)
 * [`.dat` tables](#dat-tables)
@@ -53,28 +53,41 @@ of `re/ghidra/NexasNameFunctions.java`.
 | `Thumbnail.pac` | 973 BMP | LZSS |
 | `Movie\*.mpg` | opening and six endings, MPEG-1, outside the packs: read by [`mpeg1`](../../codecs/mpeg1/FORMATS.md) | |
 
-## `.pac` packs 🔶
+## `.pac` packs
 
 | Offset | Size | Field |
 |-------:|------|-------|
 | 0x00 | 4 | `PAC\0` |
 | 0x04 | u32 | member count |
-| 0x08 | u32 | compression, for every member |
+| 0x08 | u32 | compression, for the whole pack |
 | 0x0C | | members' data, in index order with no gaps |
 | end − 4 − n | n | index, Huffman-coded, every byte inverted |
 | end − 4 | u32 | n |
 
-An index entry is 0x4C bytes: the name (64 bytes, padded with NULs), then
-u32 offset, u32 size and u32 stored size. Names may hold `\` folders (none
-in this game).
+`Pack_Open` (0x528960) reads the header, takes n from the end, reads the n
+bytes before it, inverts them and decodes them with `Huffman_Decode`
+(0x4ff500) into count × 0x4C bytes. An index entry is 0x4C bytes: the name
+(64 bytes, padded with NULs), then u32 offset, u32 size and u32 stored size.
+Names may hold `\` folders (none in this game).
 
-| Compression | Members |
-|---:|---|
-| 0 | stored |
-| 1 | LZSS |
-| 2 | Huffman |
-| 3 | zlib |
-| 4 | zlib, stored when that is not smaller (sizes equal) |
+The pack's compression is given to each member, except 4, which goes by the
+member's name. `Pack_ReadMember` (0x528330) then reads it:
+
+| Compression | Members | Read by |
+|---:|---|---|
+| 0 | stored | |
+| 1 | LZSS | `Lzss_Decode` (0x4ff6b0) |
+| 2 | Huffman | `Huffman_Decode` (0x4ff500) |
+| 3 | zlib | `Zlib_Decode` (0x4ff320) |
+| 4 | `ogg`, `wav`, `png`, `fnt`, `mpg`, `mpeg` and `avi` stored, the rest zlib | |
+| 5 | stored | |
+
+For 4, `Path_Extension` (0x521900) takes what follows the last dot and
+`lstrcmpiA` compares it, so upper and lower case are the same; a name
+without a dot is zlib. The sizes play no part: a member of another kind that
+zlib does not make smaller is still compressed. Only the English patch's
+`Update3.pac` and `Update4.pac` use 4, with scripts and BMP only. No pack
+uses 5. Any other value leaves the member unread.
 
 Games before this one keep a plain index right after the header, with
 names of 64 or 32 bytes (from GARbro; no such pack was at hand).
@@ -120,12 +133,17 @@ and reads `System.dat` and the other tables again from all of them: a patch
 pack may replace tables too.
 
 **Rewriting.** Taking the members as stored, all 14 packs are rebuilt byte
-for byte, index included. Edited members are compressed as the pack does;
-the zlib ones come out different from what the game's packer would write.
+for byte, index included. The English patch's `Update2.pac` to
+`Update4.pac`, made by another packer, come out alike but
+for the Huffman tree of the index, which settles ties differently. Edited
+members are compressed as the pack does; the zlib ones come out different
+from what the game's packer would write.
 
 ### Huffman coding
 
-Bits are read from the highest of each byte. The tree comes first, in
+`Huffman_ReadTree` (0x4ff490) reads the tree and `Huffman_Decode` (0x4ff500)
+the codes. Bits are read from the highest of each byte; past the end, the
+bytes read as 0xFF. The tree comes first, in
 preorder: bit 1 is an inner node, followed by its left and right children;
 bit 0 is a leaf, followed by its 8-bit symbol. The codes follow: 0 goes
 left, 1 goes right.
@@ -144,7 +162,7 @@ found by trying variants until all 14 indexes came out the same:
 
 ### LZSS
 
-The common one: a window of 4 096 bytes, all zeros, written from 0xFEE; a
+`Lzss_Decode` (0x4ff6b0) is the common one: a window of 4 096 bytes, all zeros, written from 0xFEE; a
 flag byte before each 8 items, read from its lowest bit; 1 is a literal
 byte, 0 is two bytes: position (low 8 bits, then 4 in the high half of the
 second byte) and length − 3 in the low half.

@@ -204,7 +204,9 @@ pub enum Method {
     Lzss,
     Huffman,
     Zlib,
-    ZlibIfSmaller,
+    /// zlib, but sounds, PNG, fonts and movies stored as they are.
+    #[value(alias = "zlib-if-smaller")]
+    ZlibExceptMedia,
 }
 
 impl From<Method> for Compression {
@@ -214,7 +216,7 @@ impl From<Method> for Compression {
             Method::Lzss => Compression::Lzss,
             Method::Huffman => Compression::Huffman,
             Method::Zlib => Compression::Zlib,
-            Method::ZlibIfSmaller => Compression::ZlibIfSmaller,
+            Method::ZlibExceptMedia => Compression::ZlibExceptMedia,
         }
     }
 }

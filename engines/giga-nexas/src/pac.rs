@@ -74,8 +74,25 @@ pub enum Compression {
     Lzss,
     Huffman,
     Zlib,
-    /// zlib, but members it does not make smaller are stored as they are.
-    ZlibIfSmaller,
+    /// zlib, but sounds, PNG pictures, fonts and movies ([`STORED_EXTENSIONS`])
+    /// are stored as they are. The game goes by the name alone.
+    ZlibExceptMedia,
+}
+
+/// Extensions that [`Compression::ZlibExceptMedia`] stores as they are, as
+/// `Pack_Open` (0x528960) tells them, upper and lower case alike.
+pub const STORED_EXTENSIONS: [&str; 7] = ["ogg", "wav", "png", "fnt", "mpg", "mpeg", "avi"];
+
+/// Whether a member with this name is stored as it is in a
+/// [`Compression::ZlibExceptMedia`] pack. The extension is what follows the
+/// last dot; a name without one is compressed.
+pub fn is_stored_media(name: &[u8]) -> bool {
+    name.iter().rposition(|&b| b == b'.').is_some_and(|dot| {
+        let extension = &name[dot + 1..];
+        STORED_EXTENSIONS
+            .iter()
+            .any(|stored| extension.eq_ignore_ascii_case(stored.as_bytes()))
+    })
 }
 
 impl Compression {
@@ -85,7 +102,7 @@ impl Compression {
             1 => Compression::Lzss,
             2 => Compression::Huffman,
             3 => Compression::Zlib,
-            4 => Compression::ZlibIfSmaller,
+            4 => Compression::ZlibExceptMedia,
             _ => return None,
         })
     }
@@ -96,24 +113,30 @@ impl Compression {
             Compression::Lzss => 1,
             Compression::Huffman => 2,
             Compression::Zlib => 3,
-            Compression::ZlibIfSmaller => 4,
+            Compression::ZlibExceptMedia => 4,
         }
     }
 
-    fn compress(self, data: &[u8]) -> io::Result<Vec<u8>> {
+    /// Whether the member named `name` is stored as it is.
+    pub fn stores(self, name: &[u8]) -> bool {
+        match self {
+            Compression::None => true,
+            Compression::ZlibExceptMedia => is_stored_media(name),
+            _ => false,
+        }
+    }
+
+    fn compress(self, name: &[u8], data: &[u8]) -> io::Result<Vec<u8>> {
+        if self.stores(name) {
+            return Ok(data.to_vec());
+        }
         Ok(match self {
-            Compression::None => data.to_vec(),
             Compression::Lzss => lzss::encode(data),
             Compression::Huffman => huffman::encode(data),
-            Compression::Zlib | Compression::ZlibIfSmaller => {
+            _ => {
                 let mut encoder = ZlibEncoder::new(Vec::new(), flate2::Compression::best());
                 encoder.write_all(data)?;
-                let packed = encoder.finish()?;
-                if self == Compression::ZlibIfSmaller && packed.len() >= data.len() {
-                    data.to_vec()
-                } else {
-                    packed
-                }
+                encoder.finish()?
             }
         })
     }
@@ -126,7 +149,7 @@ impl fmt::Display for Compression {
             Compression::Lzss => "LZSS",
             Compression::Huffman => "Huffman",
             Compression::Zlib => "zlib",
-            Compression::ZlibIfSmaller => "zlib when smaller",
+            Compression::ZlibExceptMedia => "zlib but media",
         })
     }
 }
@@ -264,8 +287,7 @@ impl<R: Read + Seek> Pac<R> {
         let name = || entry.name.clone();
         let size = entry.size as usize;
         let data = match self.compression {
-            Compression::None => stored,
-            Compression::ZlibIfSmaller if entry.stored == entry.size => stored,
+            _ if self.compression.stores(&entry.name_bytes) => stored,
             Compression::Lzss => lzss::decode(&stored, size).map_err(|source| PacError::Lzss {
                 name: name(),
                 source,
@@ -276,7 +298,7 @@ impl<R: Read + Seek> Pac<R> {
                     source,
                 })?
             }
-            Compression::Zlib | Compression::ZlibIfSmaller => {
+            Compression::None | Compression::Zlib | Compression::ZlibExceptMedia => {
                 let mut data = Vec::new();
                 // One byte more than expected is enough to tell a mismatch.
                 ZlibDecoder::new(&stored[..])
@@ -450,7 +472,7 @@ impl<W: Write> PacWriter<W> {
         let compressed;
         let (bytes, size) = match member {
             Member::Data(data) => {
-                compressed = self.compression.compress(data)?;
+                compressed = self.compression.compress(name, data)?;
                 let size = u32::try_from(data.len()).map_err(|_| PacError::TooLarge)?;
                 (&compressed[..], size)
             }
@@ -538,7 +560,7 @@ mod tests {
         Compression::Lzss,
         Compression::Huffman,
         Compression::Zlib,
-        Compression::ZlibIfSmaller,
+        Compression::ZlibExceptMedia,
     ];
 
     fn sample(compression: Compression) -> Vec<u8> {
@@ -553,6 +575,27 @@ mod tests {
         pac.write_member(&name, Member::Data(b"xyz")).unwrap();
         pac.write_member(b"A.TXT", Member::Data(b"again")).unwrap();
         pac.finish().unwrap()
+    }
+
+    #[test]
+    fn zlib_except_media_goes_by_the_extension() {
+        let picture = b"\x89PNG and some bytes and some bytes and some bytes";
+        let mut pac = PacWriter::new(Vec::new(), 3, Compression::ZlibExceptMedia).unwrap();
+        pac.write_member(b"face.PNG", Member::Data(picture))
+            .unwrap();
+        // zlib makes these larger; they are compressed all the same.
+        pac.write_member(b"a.bmp", Member::Data(b"xyz")).unwrap();
+        pac.write_member(b"ogg", Member::Data(b"xyz")).unwrap();
+        let bytes = pac.finish().unwrap();
+        let mut pac = Pac::new(Cursor::new(&bytes)).unwrap();
+        let entries = pac.entries().to_vec();
+        assert_eq!(pac.read_stored(&entries[0]).unwrap(), picture);
+        for entry in &entries[1..] {
+            assert_ne!(entry.stored, entry.size);
+            assert_eq!(pac.read(entry).unwrap(), b"xyz");
+        }
+        assert!(is_stored_media(b"op.mpeg"));
+        assert!(!is_stored_media(b"ogg.bin"));
     }
 
     #[test]
