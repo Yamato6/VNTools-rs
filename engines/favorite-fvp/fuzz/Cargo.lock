@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "favorite-fvp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -242,8 +242,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "vntools-po"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
+ "encoding_rs",
  "thiserror",
 ]
 

@@ -32,7 +32,7 @@ What is done, what is open and what comes next.
   - [x] Listen to sound: Ogg Vorbis, WAV, NWA, HCA, ADP4 and ADPS, with their drawing; MIDI music is only told
   - [x] Icon, and the user manual
   - [x] Packages for each system: `.zip`, `.dmg`, `.AppImage` and `.tar.gz`, built by `release.yml`
-  - [ ] First release
+  - [x] First release, 1.0.0
   - [ ] Later: watch movies (MPEG-1 and Indeo 5 have decoders here; WMV, MP4 and Theora do not)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
 
