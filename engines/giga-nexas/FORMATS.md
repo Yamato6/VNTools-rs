@@ -17,7 +17,7 @@ same.
 | Files | Format | Section | `vntools nexas` |
 |---|---|---|---|
 | `.pac` | packs | [`.pac` packs](#pac-packs), [Huffman coding](#huffman-coding), [LZSS](#lzss) | `list`, `extract`, `repack`, `pack` |
-| `.fil` | masks | [`.fil` masks](#fil-masks-) | PNG |
+| `.fil` | masks | [`.fil` masks](#fil-masks) | PNG |
 | `.spm` | sprites | [`.spm` sprites](#spm-sprites-) | PNG, JSON |
 | `.dat` | tables | [`.dat` tables](#dat-tables) | CSV, `text` |
 | `.bin` | scripts | [`.bin` scripts](#bin-scripts-) | `disasm`, `text` |
@@ -30,7 +30,7 @@ of `re/ghidra/NexasNameFunctions.java`.
 
 * [Install layout](#install-layout)
 * [`.pac` packs](#pac-packs)
-* [`.fil` masks](#fil-masks-)
+* [`.fil` masks](#fil-masks)
 * [`.spm` sprites](#spm-sprites-)
 * [`.dat` tables](#dat-tables)
 * [`.bin` scripts](#bin-scripts-)
@@ -172,10 +172,27 @@ the encoder here follows: all 973 members of `Thumbnail.pac` begin with its
 exact output. After it they carry up to 16 leftover bytes, which mean
 nothing: decoding stops at the member's size.
 
-## `.fil` masks 🔶
+## `.fil` masks
 
-Transition masks: u32 width, u32 height, then one grey byte per pixel. All
+u32 width, u32 height, then one grey byte per pixel, rows from the top.
+`Surface_LoadMask` (0x514360) reads no more than width × height bytes. All
 19 of `System.pac` round trip.
+
+**Transition masks**, `Rule01.fil` to `Rule17.fil` (800 × 600). The
+transitions `RuleCrossFade_Construct` (0x496930) and `RuleFade_Construct`
+(0x496c10) take a number n: its low 16 bits pick `Rule<n + 1>.fil`, two
+digits. `Surface_LoadMaskMember` (0x514520) opens it and the bytes become the
+opacity of a surface. Bit 16 of n mirrors the mask left to right, bit 17
+turns it upside down and bit 18 inverts it (255 − v).
+
+**Glyphs**, `Gaiji<character><width><height>.fil`: `Char_DrawGlyph`
+(0x467540) loads one in place of the font for a character drawn with `@g`
+([markup](#bin-scripts-)), width and height being those of the text as two
+digits each; each byte is shifted right by 2, to the 0–64 levels of a font
+glyph. `System.pac` has two, `Gaiji－1621.fil` and `Gaiji－2230.fil`: the
+wide dash "－" as a straight line at 16 × 21 and 22 × 30, with levels 0 and
+255 only. No script or table of the game or of the English patch uses `@g`,
+so they are never drawn.
 
 ## `.spm` sprites 🔶
 
@@ -371,7 +388,7 @@ check.
 | `@l` | the voices that follow are played with −1 in place of the speaker; effect not known |
 | `@c` | centre the lines |
 | `@d` | the text that follows takes its place but is not drawn |
-| `@g` + character | draw it from the mask `Gaiji<character><width><height>.fil` (none in this game) |
+| `@g` + character | draw it from the mask `Gaiji<character><width><height>.fil` ([`.fil` masks](#fil-masks); none in this game) |
 | `@r` + text + `@` + reading + `@` | the text with its reading above |
 | `@@` | an `@` |
 

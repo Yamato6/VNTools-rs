@@ -1,8 +1,8 @@
 // Names the functions of マジこい！ まじこい.exe (1 566 208 bytes, SHA-256
 // 92bb353f…5d9d7f) that engines/giga-nexas/FORMATS.md refers to: how the packs are
-// opened and their members found, how messages are laid out and how event
-// pictures are drawn. Keeping the names here means a lost Ghidra project can
-// be named again in one run.
+// opened and their members found, how messages are laid out, how event
+// pictures are drawn and how masks are read. Keeping the names here means a
+// lost Ghidra project can be named again in one run.
 //
 // A function that does not exist yet is created. One that already has a
 // non-default name keeps it, unless "overwrite" is answered yes.
@@ -46,6 +46,8 @@ public class NexasNameFunctions extends GhidraScript {
         {0x46b7f0L, "Text_WrapLine"},
         {0x46b8d0L, "Text_NewLine"},
         {0x46c200L, "Text_CentreLine"},
+        {0x496930L, "RuleCrossFade_Construct"},
+        {0x496c10L, "RuleFade_Construct"},
         {0x4992d0L, "MemberMap_Insert"},
         {0x4997f0L, "MemberMap_NameLess"},
         {0x4ff320L, "Zlib_Decode"},
@@ -56,6 +58,8 @@ public class NexasNameFunctions extends GhidraScript {
         {0x512410L, "Surface_DrawBlended"},
         {0x5124d0L, "Surface_Draw"},
         {0x512530L, "Surface_FromBitmap"},
+        {0x514360L, "Surface_LoadMask"},
+        {0x514520L, "Surface_LoadMaskMember"},
         {0x51d990L, "MemorySurface_DrawBlended"},
         {0x521900L, "Path_Extension"},
         {0x5246f0L, "Pack_OpenMember"},
