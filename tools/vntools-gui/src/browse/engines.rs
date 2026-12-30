@@ -614,7 +614,7 @@ impl Nexas {
             pixels: part.rgba.clone(),
         };
         let mut view = View::pictures(vec![part]);
-        match visuals.compose(name, &picture) {
+        match visuals.compose(&self.path, name, &picture) {
             Some(Ok(whole)) => {
                 let base = visuals.partial(name).map(|p| p.base.as_str()).unwrap_or("");
                 let label = format!("+ {base}");

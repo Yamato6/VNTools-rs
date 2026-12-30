@@ -208,7 +208,7 @@ fn extract_pack(
     } else {
         None
     };
-    let visuals = visuals.as_ref();
+    let visuals = visuals.as_ref().map(|visuals| (visuals, path));
 
     // Where a name repeats, sprites use the first member, as on disk.
     let mut by_name: HashMap<String, &Entry> = HashMap::new();
@@ -301,7 +301,7 @@ fn extract_member(
     (entry, file): (&Entry, &str),
     folder: &Path,
     by_name: &HashMap<String, &Entry>,
-    visuals: Option<&Visuals>,
+    visuals: Option<(&Visuals, &Path)>,
     options: &ExtractOptions,
 ) -> Result<Extracted, String> {
     let data = read(entry)?;
@@ -341,7 +341,9 @@ fn extract_member(
             "dat" => table_extras(&data, file, folder, &mut done),
             "nmv" => animation_extras(&data, file, folder, &mut done),
             "bmp" => match visuals {
-                Some(visuals) => composed_extra(visuals, &data, file, folder, &mut done),
+                Some((visuals, pack)) => {
+                    composed_extra((visuals, pack), &data, file, folder, &mut done)
+                }
                 None => Ok(()),
             },
             _ => Ok(()),
@@ -356,7 +358,7 @@ fn extract_member(
 /// A part of an event picture, drawn on its base as the game shows it, in
 /// `_composed`.
 fn composed_extra(
-    visuals: &Visuals,
+    (visuals, pack): (&Visuals, &Path),
     data: &[u8],
     file: &str,
     folder: &Path,
@@ -366,7 +368,7 @@ fn composed_extra(
         return Ok(());
     }
     let part = giga_nexas::visual::decode_bmp(data).map_err(|e| e.to_string())?;
-    let Some(picture) = visuals.compose(file, &part) else {
+    let Some(picture) = visuals.compose(pack, file, &part) else {
         return Ok(());
     };
     let picture = picture?;

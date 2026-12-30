@@ -49,7 +49,8 @@ vntools nexas text apply  "<game>/Script.pac" po --patch --output patch.pac
   number (`day10.png`, `Day10#2.png`).
 * The event pictures that are only the part of another that changes are also
   saved complete, drawn on it as the game shows them, in `Visual/_composed`.
-  That reads `Visual.dat` and the other pictures from the packs beside.
+  That reads `Visual.dat` and the other pictures from the packs beside. A
+  part that a patch pack replaces goes on the base of its own pack.
 * `_spm` (JSON), `_csv`, `_frames`, `_composed` and, with `--sprites`,
   `_sprites` are only to look at: editing them changes nothing.
   `--no-extras` leaves them out.

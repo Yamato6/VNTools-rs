@@ -246,7 +246,10 @@ it was. None of its 18 501 892 pixels that are not black is the same as the
 one under it, and no part goes out of its picture nor is itself the first
 picture of a row. The English patch's `Update2.pac` and `Update4.pac` replace
 both kinds, so the first picture is looked up through all the packs, in the
-game's order.
+game's order. They replace 196 parts, whole rectangles without black whose
+original has a mosaic, with their base; an original part on a patched base
+shows it again, broken. The 128 parts they keep over a patched base still fit
+it.
 
 ## `.bin` scripts 🔶
 
