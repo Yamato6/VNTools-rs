@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "ares-cs2"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blowfish",
  "encoding_rs",
@@ -580,7 +580,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "buriko-bgi"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "thiserror 2.0.21",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "criware"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1241,7 +1241,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "favorite-fvp"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -1306,7 +1306,7 @@ dependencies = [
 
 [[package]]
 name = "flyingshine-fs"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "thiserror 2.0.21",
@@ -1473,7 +1473,7 @@ dependencies = [
 
 [[package]]
 name = "giga-nexas"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -1785,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "indeo"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1917,7 +1917,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kirikiri"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -2089,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "mpeg1"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "overflow-adv2"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "thiserror 2.0.21",
@@ -2648,7 +2648,7 @@ dependencies = [
 
 [[package]]
 name = "overflow-adv3"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "overflow-adv2",
  "thiserror 2.0.21",
@@ -2657,7 +2657,7 @@ dependencies = [
 
 [[package]]
 name = "overflow-lpp"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "overflow-adv2",
@@ -2667,7 +2667,7 @@ dependencies = [
 
 [[package]]
 name = "overflow-mainsystem"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "mpeg1",
  "thiserror 2.0.21",
@@ -3547,7 +3547,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "topcat-tcd3"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "mpeg1",
@@ -3740,7 +3740,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "visualarts-siglus"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "thiserror 2.0.21",
@@ -3749,7 +3749,7 @@ dependencies = [
 
 [[package]]
 name = "vntools-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "ares-cs2",
  "buriko-bgi",
@@ -3777,7 +3777,7 @@ dependencies = [
 
 [[package]]
 name = "vntools-gui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "ares-cs2",
  "buriko-bgi",
@@ -3809,7 +3809,7 @@ dependencies = [
 
 [[package]]
 name = "vntools-po"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "thiserror 2.0.21",
@@ -4134,7 +4134,7 @@ dependencies = [
 
 [[package]]
 name = "willplus-advhd"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "encoding_rs",
  "thiserror 2.0.21",
@@ -4528,7 +4528,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "yeti-regista"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "criware",
  "encoding_rs",

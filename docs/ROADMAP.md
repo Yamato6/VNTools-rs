@@ -33,6 +33,7 @@ What is done, what is open and what comes next.
   - [x] Icon, and the user manual
   - [x] Packages for each system: `.zip`, `.dmg`, `.AppImage` and `.tar.gz`, built by `release.yml`
   - [x] First release, 1.0.0
+  - [x] 1.1.0: NeXAS event pictures drawn on their base, packs and sprites read as the game does
   - [ ] Later: watch movies (MPEG-1 and Indeo 5 have decoders here; WMV, MP4 and Theora do not)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
 
