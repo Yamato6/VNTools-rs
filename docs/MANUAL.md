@@ -35,6 +35,9 @@ is nothing to install.
 | Linux, only the window | `…-linux-x64.AppImage` | Make it executable (`chmod +x VNTools-*.AppImage`) and open it. |
 | Linux, both programs | `…-linux-x64.tar.gz` | Extract it and open `vntools-gui`. |
 
+On Linux the packages need glibc 2.35 or newer: Ubuntu 22.04, Debian 12, or
+later ones.
+
 Keep the `fonts` folder beside the programs: it has the letters for the
 Japanese names.
 
