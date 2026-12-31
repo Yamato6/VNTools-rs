@@ -926,6 +926,13 @@ within a file (11 927 in all, up to 1 119): they are the "already read" and
 `<` 12, `<=` 13, `>` 14, `>=` 15, `&&` 16, `||` 17, `MINUS` 18, `NOT` 19.
 The scripts use the 12 listed in the table above.
 
+`&`, `|` and `^` are methods of the value (vtable `0x100213d0` + `0x34`,
+`+0x38`, `+0x3c`: `0x10009a40`, `0x10009be0`, `0x10009d80`; Ghidra does
+not make them functions). A `NIL` operand counts as `INT` 0; an `INT` on
+the left with a right side that `Value_GetInt` reads gives the bitwise
+result as an `INT`, and anything else gives `NIL`. 1.1 never uses them;
+Summer Radish 2 does (see its "Scripts").
+
 #### Control flow
 
 - A file runs from a block on (`ScriptFile_Execute` `0x100130c0`):
@@ -1033,6 +1040,21 @@ with the last name plate and no text, over wipes too.
   as the widest text + 16, plus `Left` and `Right`, centred on the screen; the
   middle piece is stretched. Plate `i` of `n` is at y = height / 2 −
   (`Height` + 8) n / 2 + 4 + (`Height` + 8) i, its text centred.
+  In detail: the middle is `w` = widest text + 16 wide at x = (800 − `w`) / 2,
+  `Left` just before it and `Right` just after it. `Right` is drawn
+  squeezed to `Left`'s width (`FUN_1000cb00(right, [+0x73], h)`, `+0x73`
+  holding `Left`'s width), and every stretch picks source columns in 16.16
+  fixed-point steps from the left. A text `tw` wide starts at x =
+  (800 − (`tw` + 16)) / 2 + 8 and y = plate top + (`Height` − font
+  size) / 2, all halves truncated. A plate is clicked anywhere on `Left`,
+  the middle and `Right`. Widths are GDI's (hinted advances).
+- Drawing: the window, name plate, marks, buttons and choice plates, and
+  the pieces of the game's own screens (uniforms, maps), are blended with
+  a 7-bit alpha: `a7 = a × 128 / 255`, each channel `c × a7 / 128 + d ×
+  (128 − a7) / 128`, both terms truncated. Fitted on screenshots of the
+  original window of Summer Radish 2: 156 402 of the 156 438 window
+  pixels outside the glyphs match, the other 36 being in the bottom bar.
+  Not traced in the code.
 
 The player sees these texts and one more: the scripts hold no speaker
 names (the name plate is a picture), and the other `STR` constants are jump
@@ -1146,11 +1168,23 @@ speed (`CONFIG.INI` `WipeSpeed` = 500, so as listed; inferred):
 | 3 | white at once, then the new screen fades in, 1 000 ms | 5 |
 | 4 | black at once, then the new screen fades in, 1 000 ms | 4 |
 | 5 | cross-fade, 3 000 ms | 0 |
-| `0x100` to `0x6ff` | mask `ALPMASK<nnnn>.ALP`, `nnnn` = low byte; the high byte picks the mask mode (1, 2, 3), from `0x400` up 3 000 ms instead of 1 000 | 0 |
+| `0x100` to `0x6ff` | mask `GRAPHIC/ALPMASK/<nnnn>.ALP`, `nnnn` = the low byte in decimal (`%04d`); from `0x400` up, 3 000 ms instead of 1 000 and the kind less `0x300`; the high byte then picks the edge's sharpness (below) | 0 |
 | `0x8000` | cross-fade, 4 000 ms, whatever the speed | 8 |
 
 A click or Enter ends a wipe (`Fn_WIPE` asks the engine's top input handler,
 which is the message window's `Message_OnInput` `0x100087e0`).
+
+A mask wipe goes through `Wipe_AlphaFade.mod`, whose methods
+(`0x10001280` to `0x10001730`) Ghidra does not make functions. The high
+byte 1, 2 or 3 sets the sharpness `s` to 0, 1 or 2 (`SetMode`
+`0x10001320`, held between 0 and 2). `WipeBase.mod` (`0x100017c0`) gives
+the elapsed time over the length, `p` from 0.0 to 1.0, with no easing;
+the mask module turns it into `t = trunc((128 + (128 >> s)) * p) − 128`
+(`0x10001523`). Each 4 × 4 block whose mask value is `m` (0 to 128) shows
+the new picture with weight `ALPHA[(m + t) << s]` of `Wipe_ALPHA64.dll`'s
+table (0 below index 0, `2i` up to 128, 256 past it). When the mask is not
+in the packs, nothing moves: the new screen is shown at once. 1.1's
+scripts use no mask wipe and 1.1 has no `ALPMASK` folder.
 
 `WIPE` and `PLAYMOVIE` do nothing when the second value `SCRIPT.mod` passes
 to every handler (not a script argument) is `0x8000` or more. `WIPE` also
@@ -2155,7 +2189,7 @@ the 65 that run (12 from `SCRIPT.cmp`, 53 from `SCRIPT000.cmp`) hold
 10 574 messages (10 570 voiced, none with a second voice for a renamed
 hero), 34 choices, 385 literal `JUMP`/`CALL` targets (6 without a label)
 and 101 through a variable; every literal target names a script and a
-label of the set. Three things 1.1 never wrote:
+label of the set. Four things 1.1 never wrote:
 
 - `&apos;` in text (two French lines of `S2_R00`) and an empty `CREATE`
   written open and closed (`<CREATE type="STR"></CREATE>`, `S2_SAYU`);
@@ -2164,6 +2198,9 @@ label of the set. Three things 1.1 never wrote:
   `SCRIPT` between the blocks `0801朝` and `0801昼`. `SCRIPT.mod` keeps it
   (see "XML scripts"), but it never runs: the block before it ends with
   `RETURN`, and a `JUMP` to `0801昼` starts after it.
+- The operator `&`, in `START.XML`: `global:baseOMAKE` is set to −1 and then
+  anded with every `global:repNNN` and `global:repENNN` flag, so it stays
+  non-zero only when every replay flag is set (see "Values and operators").
 - Calls 1.1 never makes, of functions of the shared modules:
   `ADDVOICEANIMECHAR` 1, 3, 4 before the toast of `S2_002` (`かんぱーい！`,
   speaker 8), and `SCROLLCG` in `S2_RINN`: `EV10` (1200 x 600) is loaded
@@ -2232,8 +2269,10 @@ The 1.1 readers handle every file (`ini::Profile`, `xml_save`); tests
 with `##` comment lines; `ini::read_profile` takes both. Unlike 1.1 it
 loads eleven modules: Graphic, Message, Sound, Config, PopupMenu,
 EasyConfig, EasySelect, EasyTitle, SummerRadish2, EasySaveLoad,
-EasyOmakeMode. NameEntry is not loaded, so no `PlayerName0n` variable
-exists. `[SaveFile]` `INI = @INI/EASYSAVELOAD.INI` names the save dialog's
+EasyOmakeMode. NameEntry is not loaded, and `CONFIG.INI` has no `[Player]`
+section for `Config_Load` to read (see "The hero's name" under 1.1), so no
+`PlayerName0n` variable exists (none in the original's `GLOBAL.DAT`
+either). `[SaveFile]` `INI = @INI/EASYSAVELOAD.INI` names the save dialog's
 profile.
 
 `INI.cmp` holds ten profiles; `INI000.cmp` replaces two of them, each
@@ -2393,6 +2432,10 @@ New in this module, the map also shows, from `MAP/TIME.TEXB`, the day (cell
 the scripts set `DATE` to 801 to 814) and the time of day (cell = the
 map, 4 of 55 × 32 at x 0, put at (741, 37)), and the name of the lit place
 from `MAP/MAPNAME.TEXB` (11 cells of 210 × 75 in a column, at (28, 494)).
+The click areas of `MAP/map.CMAP` are ids `n` + 1 for area `n`. They mostly lie
+inside the highlights, but area 0 (id 1) also covers x 440 to 537, y 494
+to 599, past its highlight's right edge (439); 1 147 of those pixels are
+inside area 1's highlight, where a click still goes to `店の前`.
 It reads `時間` but does not use it. Layers, back to front: the picture
 (1000), the names (250 + area), the day (150 + cell) and time (200 + cell),
 the highlights (100 + area) and the faces (area). Opening plays
@@ -2425,7 +2468,9 @@ Enter plays `SE/SELUNI/008` and shows the question of `KAKUNIN.TEXB` (387 ×
 at (257, 410) and (416, 410); areas of `KAKUNIN.CMAP` from (209, 363)), left
 and right toggling between them. はい plays `SE/SELUNI/014` and ends the
 screen; いいえ or the right button plays `systemmsg_0024` and cross-fades
-back.
+back. That name is 1.1's: Summer Radish 2's packs have no `systemmsg_*`
+sound, so it finds none (as `SE/111`, see "Scripts"). `SE/SELUNI/012` is
+in `SOUND.cmp`, but no string of the module names it.
 
 #### Affection meter
 
