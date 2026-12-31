@@ -2020,3 +2020,62 @@ The `+6` word is 0 in the main packs and 1 in every member of
 Opened by name, the engine takes the first, whose `CONFIG.INI` reads
 `Version 1.0  update 1` and changes a font colour; the second copy differs
 from it only in reading `Version 1.0`.
+
+### Pictures
+
+Every GRAPHIC member, and both of `GRAPHIC000.cmp`, decodes with the
+妹でいこう！ decoders and passes the same checks as 1.1's
+(`tests/summer_radish2_game_data.rs`):
+
+| | Summer Radish Vacation!! | Summer Radish 2 |
+|---|---|---|
+| `.BGD` / `.CGD` / `.CHR` | 45 / 175 / 136 | 39 / 236 / 253 |
+| `.CGD` without an animation block | none | none |
+| animated parts | 234 (116 in events, 118 in sprites), characters 2-8 and 14 | 311 (184 in events, 127 in sprites), characters 1-4 |
+| mouths | 3 frames | 3 frames |
+| sprite parts outside the sprite | none | none |
+| `.CMAP` / `.TEXB` | 10 / 13 | 11 / 18 |
+| `.ALP` | none | 29 (`ALPMASK/`) |
+| picture sizes | 800x600, the 5 `BYTE/` scenes 368x278 | 800x600, `EV10.CGD` 1200x600 |
+
+New in Summer Radish 2:
+
+- `ALPMASK/0001`…`0030.ALP` are byte for byte the 29 wipe masks of
+  妹でいこう！ (200x150). The module that uses them, `Wipe_AlphaFade.mod`
+  (sha256 f511a405…), is 1.1's, not 妹でいこう！'s (ab3efa12…); 1.1 ships it
+  without masks.
+- `EV10.CGD` is a 1200x600 panorama (used in `S2_RINN.XML`).
+- `KANJYO/h_<who>01`…`10.CHR` (`rid`, `rik`, `rin`, `say`) are the affection
+  meter of each heroine: 1 to 10 hearts of 46x40, one pixel apart, so
+  `h_<who>NN` is 46 by `41 * NN - 1` (`kanjyou.XML`). `KANJYO/hart.TEXB`
+  is the single heart.
+- 21 sprites `ST_<who>0<pose>s.CHR` (`mar`, `ran`, `szu`, …) are
+  super-deformed busts, 800x600 (or 720x398 and 723x600) with the drawing
+  in the middle.
+- `GRAPHIC000.cmp` replaces `MODE/REPLAY.TEXB` (540x2143) and
+  `UNIFORM/KAKUNIN.CMAP` (387x92) with pictures of the same size.
+
+### Sound
+
+Every `.ogg` of SOUND, VOICE and VOICE000 is a whole Ogg Vorbis file
+(libVorbis I 20030909, a year newer than 1.1's encoder) with the same checks as 1.1 (one logical stream, pages in order with valid
+checksums up to the member's last byte, beginning and end flagged), all
+44 100 Hz. FFmpeg decodes all 7 101 without an error.
+
+| Pack / folder | Files | Channels |
+|---|--:|--:|
+| `SOUND/BGM/` | 20 | 2 |
+| `SOUND/BGM/INTORO/` | 16 | 2 |
+| `SOUND/SE/` | 15 / 76 | 1 / 2 |
+| `SOUND/SE/SELMAP/`, `SE/SELUNI/` | 9, 8 | 1 |
+| `VOICE` (39 folders) | 6 954 | 1 |
+| `VOICE000` | 3 | 1 |
+
+Two members are not sound, and the game never opens them, since
+`Voice_Start` asks for `VOICE/<name>.ogg`:
+
+- `VOICE000/WaveOgg.rb`: the studio's Ruby script (Shift-JIS) that ran
+  `oggenc -b 64` on the `.wav` of each voice folder and deleted them.
+- `VOICE/S2_RIKA/264.wav`: one WAV it left behind, 16-bit mono PCM at
+  44 100 Hz with an editor's chunks (`bext`, `minf`, `elmo`, `regn`,
+  `ovwf`, `umid`); it holds as many samples (66 653) as `S2_RIKA/264.ogg`.

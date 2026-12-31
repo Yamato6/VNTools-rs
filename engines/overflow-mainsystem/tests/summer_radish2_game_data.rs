@@ -3,6 +3,8 @@
 //! Set `SUMMER_RADISH2_GAME_DIR` to the folder that contains `PACK\`. Without
 //! it these tests are skipped, so CI never needs copyrighted data.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Cursor;
@@ -367,4 +369,189 @@ fn patch_packs_hide_main_members() {
     let group = PackGroup::open(&dir, "SCRIPT").unwrap();
     assert_eq!(group.find("S2_000.XML").unwrap().0, 0);
     assert_eq!(group.find_version("S2_000.XML", 0).unwrap().0, 1);
+}
+
+#[test]
+fn summer_radish2_every_graphic_decodes() {
+    use overflow_mainsystem::graphic::Chr;
+
+    let Some(path) = pack_path("GRAPHIC") else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pictures = common::Pictures::default();
+    let mut hearts: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
+    let mut pack = Pack::open(&path).unwrap();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let ext = common::extension(&e.name);
+        let what = format!("GRAPHIC/{}", e.name);
+        assert!(pictures.check(&ext, &data, &what), "{what}: not a picture");
+        if let Some(stem) = e.name.strip_prefix("KANJYO/h_")
+            && ext == "CHR"
+        {
+            let (image, _) = Chr::decode(&data).unwrap();
+            let (who, n) = stem.trim_end_matches(".CHR").split_at(3);
+            let n: u32 = n.parse().unwrap();
+            hearts
+                .entry(who.to_owned())
+                .or_default()
+                .push((n, image.height));
+            assert_eq!(image.width, 46, "{what}");
+        }
+    }
+    let counts: Vec<(&str, usize)> = pictures
+        .counts
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("ALP", 29),
+            ("BGD", 39),
+            ("CGD", 236),
+            ("CHR", 253),
+            ("CMAP", 11),
+            ("TEXB", 18)
+        ]
+    );
+    // As in 1.1, every .CGD carries an animation block.
+    assert_eq!(pictures.cgd_without_block, 0);
+    assert_eq!(pictures.cgd_parts, 184);
+    assert_eq!(pictures.chr_parts, 127);
+    assert_eq!(pictures.chr_outside, 0);
+    assert_eq!(pictures.shapes, BTreeMap::from([((3, 0, 0), 311)]));
+    assert_eq!(
+        pictures.characters.iter().copied().collect::<Vec<_>>(),
+        [1, 2, 3, 4]
+    );
+    // Full screen backgrounds and events, but EV10 is 1200x600, wider than
+    // the screen. The wipe masks are 妹でいこう！'s, 200x150.
+    for ((ext, w, h), n) in &pictures.sizes {
+        match ext.as_str() {
+            "BGD" => assert_eq!((*w, *h, *n), (800, 600, 39)),
+            "CGD" => assert!((*w, *h, *n) == (800, 600, 235) || (*w, *h, *n) == (1200, 600, 1)),
+            "ALP" => assert_eq!((*w, *h, *n), (200, 150, 29)),
+            _ => {}
+        }
+    }
+    // The affection meter of each heroine: h_<who>01..10 stack 1 to 10
+    // hearts of 40 pixels, one pixel apart.
+    assert_eq!(
+        hearts.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["rid", "rik", "rin", "say"]
+    );
+    for (who, mut stacks) in hearts {
+        stacks.sort_unstable();
+        let expected: Vec<(u32, u32)> = (1..=10).map(|n| (n, 41 * n - 1)).collect();
+        assert_eq!(stacks, expected, "{who}");
+    }
+}
+
+#[test]
+fn summer_radish2_patch_pictures_decode() {
+    let Some(dir) = pack_path("GRAPHIC").and_then(|p| p.parent().map(PathBuf::from)) else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    // The two pictures GRAPHIC000.cmp replaces keep their sizes.
+    let group = PackGroup::open(&dir, "GRAPHIC").unwrap();
+    let mut main = Pack::open(dir.join("GRAPHIC.cmp")).unwrap();
+    let mut patch = Pack::open(dir.join("GRAPHIC000.cmp")).unwrap();
+    let mut pictures = common::Pictures::default();
+    for e in patch.entries().to_vec() {
+        let data = patch.read(&e).unwrap();
+        let what = format!("GRAPHIC000/{}", e.name);
+        assert!(pictures.check(&common::extension(&e.name), &data, &what));
+        assert_eq!(group.find(&e.name).unwrap().0, 0, "{what}");
+        let old = main.find(&e.name).cloned().unwrap();
+        let old = main.read(&old).unwrap();
+        assert_eq!(old[..8], data[..8], "{what}: size");
+    }
+    let sizes: Vec<(&str, u32, u32)> = pictures
+        .sizes
+        .keys()
+        .map(|(ext, w, h)| (ext.as_str(), *w, *h))
+        .collect();
+    assert_eq!(sizes, [("CMAP", 387, 92), ("TEXB", 540, 2143)]);
+}
+
+#[test]
+fn summer_radish2_every_sound_is_ogg_vorbis() {
+    let mut formats: BTreeMap<(&str, String, (u8, u32)), usize> = BTreeMap::new();
+    let mut others = Vec::new();
+    for name in ["SOUND", "VOICE", "VOICE000"] {
+        let Some(path) = pack_path(name) else {
+            eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+            return;
+        };
+        let mut pack = Pack::open(&path).unwrap();
+        for e in pack.entries().to_vec() {
+            let data = pack.read(&e).unwrap();
+            let what = format!("{name}/{}", e.name);
+            if common::extension(&e.name) != "OGG" {
+                others.push((what, data));
+                continue;
+            }
+            // Voices are counted per pack, sounds per folder.
+            let folder = match name {
+                "SOUND" => e.name.rsplit_once('/').map_or("", |(d, _)| d).to_owned(),
+                _ => String::new(),
+            };
+            let format = common::check_ogg(&data, &what);
+            *formats.entry((name, folder, format)).or_default() += 1;
+        }
+    }
+    let formats: Vec<(&str, &str, u8, u32, usize)> = formats
+        .iter()
+        .map(|((pack, folder, (channels, rate)), n)| (*pack, folder.as_str(), *channels, *rate, *n))
+        .collect();
+    assert_eq!(
+        formats,
+        [
+            ("SOUND", "BGM", 2, 44100, 20),
+            ("SOUND", "BGM/INTORO", 2, 44100, 16),
+            ("SOUND", "SE", 1, 44100, 15),
+            ("SOUND", "SE", 2, 44100, 76),
+            ("SOUND", "SE/SELMAP", 1, 44100, 9),
+            ("SOUND", "SE/SELUNI", 1, 44100, 8),
+            ("VOICE", "", 1, 44100, 6954),
+            ("VOICE000", "", 1, 44100, 3),
+        ]
+    );
+
+    // Two members the game never opens (it asks for VOICE/<name>.ogg): the
+    // studio's WAV to Ogg script, and one WAV it left behind, a 16-bit mono
+    // PCM take as long as the Ogg beside it.
+    let names: Vec<&str> = others.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["VOICE/S2_RIKA/264.wav", "VOICE000/WaveOgg.rb"]);
+    assert!(others[1].1.starts_with(b"#!/usr/local/bin/ruby"));
+    let wav = &others[0].1;
+    assert_eq!(&wav[..4], b"RIFF");
+    assert_eq!(&wav[8..12], b"WAVE");
+    assert_eq!(
+        u32::from_le_bytes(wav[4..8].try_into().unwrap()) as usize + 8,
+        wav.len()
+    );
+    let mut chunks = BTreeMap::new();
+    let mut at = 12;
+    while at < wav.len() {
+        let size = u32::from_le_bytes(wav[at + 4..at + 8].try_into().unwrap()) as usize;
+        chunks.insert(&wav[at..at + 4], &wav[at + 8..at + 8 + size]);
+        at += 8 + size + (size & 1);
+    }
+    assert_eq!(at, wav.len());
+    // format 1 (PCM), 1 channel, 44 100 Hz, 88 200 bytes/s, block 2, 16 bits
+    assert_eq!(
+        chunks[&b"fmt "[..]],
+        [1, 0, 1, 0, 0x44, 0xac, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0]
+    );
+    let samples = chunks[&b"data"[..]].len() / 2;
+    let mut voice = Pack::open(pack_path("VOICE").unwrap()).unwrap();
+    let ogg = voice.find("S2_RIKA/264.ogg").cloned().unwrap();
+    let ogg = voice.read(&ogg).unwrap();
+    let last = ogg.windows(4).rposition(|w| w == b"OggS").unwrap();
+    let granule = u64::from_le_bytes(ogg[last + 6..last + 14].try_into().unwrap());
+    assert_eq!(granule, samples as u64);
 }

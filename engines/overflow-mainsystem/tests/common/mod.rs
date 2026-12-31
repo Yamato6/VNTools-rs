@@ -185,3 +185,67 @@ pub fn extension(name: &str) -> String {
         .map_or("", |(_, x)| x)
         .to_ascii_uppercase()
 }
+
+/// The Ogg CRC: polynomial 0x04C11DB7, no reflection, starting at 0.
+#[allow(dead_code)] // 妹でいこう！ has no Ogg
+fn ogg_crc(data: &[u8]) -> u32 {
+    data.iter().fold(0u32, |mut crc, &b| {
+        crc ^= u32::from(b) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 != 0 {
+                (crc << 1) ^ 0x04C1_1DB7
+            } else {
+                crc << 1
+            };
+        }
+        crc
+    })
+}
+
+/// Walks the Ogg pages of a whole file: one logical stream, pages in order
+/// with good checksums up to the last byte, beginning and end flagged, and a
+/// Vorbis identification header first. Returns (channels, sample rate).
+#[allow(dead_code)]
+pub fn check_ogg(data: &[u8], what: &str) -> (u8, u32) {
+    let mut at = 0;
+    let mut sequence = 0;
+    let mut serial = None;
+    let mut last_flags = 0;
+    let mut first_page = Vec::new();
+    while at < data.len() {
+        let page = &data[at..];
+        assert!(
+            page.len() >= 27 && &page[..4] == b"OggS",
+            "{what}: page at {at:#x}"
+        );
+        assert_eq!(page[4], 0, "{what}: version");
+        let flags = page[5];
+        assert_eq!(flags & 2 != 0, at == 0, "{what}: beginning flag at {at:#x}");
+        let page_serial = u32::from_le_bytes(page[14..18].try_into().unwrap());
+        assert_eq!(*serial.get_or_insert(page_serial), page_serial, "{what}");
+        let page_sequence = u32::from_le_bytes(page[18..22].try_into().unwrap());
+        assert_eq!(page_sequence, sequence, "{what}: page at {at:#x}");
+        let segments = usize::from(page[26]);
+        let body: usize = page[27..27 + segments]
+            .iter()
+            .map(|&n| usize::from(n))
+            .sum();
+        let size = 27 + segments + body;
+        let mut copy = page[..size].to_vec();
+        copy[22..26].fill(0);
+        let crc = u32::from_le_bytes(page[22..26].try_into().unwrap());
+        assert_eq!(ogg_crc(&copy), crc, "{what}: checksum of page at {at:#x}");
+        if at == 0 {
+            first_page = page[27 + segments..size].to_vec();
+        }
+        last_flags = flags;
+        sequence += 1;
+        at += size;
+    }
+    assert_eq!(at, data.len(), "{what}");
+    assert!(last_flags & 4 != 0, "{what}: no end flag");
+    assert_eq!(&first_page[..7], b"\x01vorbis", "{what}");
+    let channels = first_page[11];
+    let rate = u32::from_le_bytes(first_page[12..16].try_into().unwrap());
+    (channels, rate)
+}
