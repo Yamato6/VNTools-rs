@@ -30,8 +30,10 @@ A RIFF file of type `AVI `. What the reader uses:
   `vids`/`auds`, `dwScale` at 20, `dwRate` at 24) and `strf`
   (`BITMAPINFOHEADER` for video: width at 4, height at 8, compression
   FourCC at 16; `WAVEFORMATEX` for sound).
-* `LIST movi` → chunks `NNdc`/`NNdb` (video frame of stream `NN`) and
-  `NNwb` (sound), possibly grouped in `LIST rec `. OpenDML files continue
+* `LIST movi` → chunks `NNxx` of stream `NN`, possibly grouped in
+  `LIST rec `. A chunk belongs to the stream its number names, whatever
+  its two letters: video frames are usually `dc`/`db` but some encoders
+  write `iv`, sound is `wb`; only `pc` (palette change) is not a frame. OpenDML files continue
   in further `RIFF AVIX` blocks with their own `movi`.
 
 The `idx1` index is ignored: walking `movi` gives the same order and
@@ -277,11 +279,17 @@ supported.
   single-band plane, four for the bands of a scalable plane) and a pair of
   4×4 ones, with a scale table of 24 entries for each.
 
+マジカル★ユニティー's movies: `IV50` at 512 × 384; the four long ones at 24
+fps tag their frames `00iv` and carry Microsoft ADPCM stereo at 44 100 Hz,
+the six boss clips (12 fps, `00db`) are silent. Two clips run past their
+`RIFF` with a longer file's leftovers; the reader stops at the `RIFF`'s
+end.
+
 ### Not supported yet
 
 Scalable (multi-band) planes and their type 2 frames, transparency.
 Neither Pure Mail nor Imouto de Ikou uses them.
 
-Every frame of Pure Mail's two movies and of Imouto de Ikou's
-`OPEN.avi`, its five inter frames included, decodes identical to
-FFmpeg's `indeo5` decoder.
+Every frame of Pure Mail's two movies, of Imouto de Ikou's `OPEN.avi`
+(its five inter frames included) and of マジカル★ユニティー's ten movies
+decodes identical to FFmpeg's `indeo5` decoder.

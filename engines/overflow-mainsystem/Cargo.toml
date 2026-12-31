@@ -13,6 +13,7 @@ thiserror.workspace = true
 vntools-po.workspace = true
 
 [dev-dependencies]
+indeo.workspace = true
 mpeg1.workspace = true
 
 [lints]

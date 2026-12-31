@@ -357,3 +357,59 @@ fn magical_unity_quiz_reads_and_writes_back() {
     }
     assert_eq!(line_counts, BTreeMap::from([(1, 167), (2, 215), (3, 117)]));
 }
+
+/// The ten movies in `MOVIE\`: Indeo 5 at 512 × 384. The four long ones
+/// tag their frames `00iv` and carry Microsoft ADPCM stereo sound; the
+/// boss clips are silent. Every frame decodes; `indeo`'s reference test
+/// compares them with another decoder (FORMATS.md).
+#[test]
+fn magical_unity_every_movie_decodes() {
+    let Some(dir) = std::env::var_os("MAGICAL_UNITY_GAME_DIR") else {
+        eprintln!("MAGICAL_UNITY_GAME_DIR not set, skipping");
+        return;
+    };
+    // (name, frames, fps, bytes of 16-bit sound)
+    const MOVIES: &[(&str, usize, f64, usize)] = &[
+        ("1bosskaiten1", 8, 12.0, 0),
+        ("1bosskaiten2", 8, 12.0, 0),
+        ("2bos2", 20, 12.0, 0),
+        ("4henkei", 20, 12.0, 0),
+        ("4kaiten1", 8, 12.0, 0),
+        ("4kaiten2", 8, 12.0, 0),
+        ("prorogue", 4109, 24.0, 30_197_952),
+        ("stage1", 3042, 24.0, 22_355_280),
+        ("stage2", 2604, 24.0, 19_138_400),
+        ("stage3", 3378, 24.0, 24_822_912),
+    ];
+    let folder = PathBuf::from(dir).join("MOVIE");
+    for &(name, frames, fps, sound) in MOVIES {
+        let mut avi = indeo::Avi::open(folder.join(format!("{name}.avi"))).unwrap();
+        let video = avi.video().unwrap().clone();
+        assert_eq!(&video.codec, b"IV50", "{name}");
+        assert_eq!((video.width, video.height), (512, 384), "{name}");
+        assert_eq!((video.frame_count(), video.fps()), (frames, fps), "{name}");
+        let mut decoder = indeo::Decoder::new();
+        for i in 0..frames {
+            let packet = avi.read_video(i).unwrap();
+            let frame = decoder
+                .decode(&packet)
+                .unwrap_or_else(|e| panic!("{name} frame {i}: {e}"));
+            assert_eq!((frame.width, frame.height), (512, 384), "{name} frame {i}");
+        }
+        match avi.audio().cloned() {
+            None => assert_eq!(sound, 0, "{name}"),
+            Some(audio) => {
+                assert_eq!(
+                    (audio.format, audio.channels, audio.sample_rate),
+                    (2, 2, 44_100),
+                    "{name}"
+                );
+                let samples = audio.decode(&avi.read_audio().unwrap()).unwrap();
+                assert_eq!(samples.len() * 2, sound, "{name}");
+                // The sound lasts as long as the pictures, to a frame.
+                let seconds = samples.len() as f64 / 2.0 / 44_100.0;
+                assert!((seconds - frames as f64 / fps).abs() < 1.0 / fps, "{name}");
+            }
+        }
+    }
+}

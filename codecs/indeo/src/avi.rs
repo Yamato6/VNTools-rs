@@ -227,22 +227,19 @@ impl<R: Read + Seek> Avi<R> {
             let Some(stream) = stream_number(&id) else {
                 continue;
             };
-            match &id[2..4] {
-                b"dc" | b"db" => {
-                    if let Some((n, video)) = self.video.as_mut()
-                        && *n == stream
-                    {
-                        video.frames.push(chunk);
-                    }
+            // The stream number decides, not the two letters after it:
+            // besides `dc`/`db`, some encoders tag Indeo frames `iv`.
+            // Only `pc` (palette change) is not a frame.
+            if let Some((n, video)) = self.video.as_mut()
+                && *n == stream
+            {
+                if &id[2..4] != b"pc" {
+                    video.frames.push(chunk);
                 }
-                b"wb" => {
-                    if let Some((n, audio)) = self.audio.as_mut()
-                        && *n == stream
-                    {
-                        audio.chunks.push(chunk);
-                    }
-                }
-                _ => {}
+            } else if let Some((n, audio)) = self.audio.as_mut()
+                && *n == stream
+            {
+                audio.chunks.push(chunk);
             }
         }
         Ok(())
@@ -495,6 +492,31 @@ mod tests {
         assert_eq!(avi.read_video(2).unwrap(), [4, 5]);
         assert!(matches!(avi.read_video(3), Err(AviError::NoFrame(3))));
         assert_eq!(avi.read_audio().unwrap(), [9, 9, 9, 9, 8, 8]);
+    }
+
+    #[test]
+    fn takes_frames_by_stream_number() {
+        // マジカル★ユニティー tags its Indeo frames `00iv`.
+        let movi = list(
+            b"movi",
+            &[
+                chunk(b"00iv", &[1]),
+                chunk(b"00pc", &[0; 4]),
+                chunk(b"01wb", &[7]),
+                chunk(b"ix00", &[0; 8]),
+                chunk(b"00iv", &[2]),
+            ],
+        );
+        let mut file = sample();
+        let at = file.windows(4).position(|w| w == b"movi").unwrap() - 8;
+        file.truncate(at);
+        file.extend(movi);
+        let size = (file.len() - 8) as u32;
+        file[4..8].copy_from_slice(&size.to_le_bytes());
+        let mut avi = Avi::new(Cursor::new(file)).unwrap();
+        assert_eq!(avi.video().unwrap().frame_count(), 2);
+        assert_eq!(avi.read_video(1).unwrap(), [2]);
+        assert_eq!(avi.read_audio().unwrap(), [7]);
     }
 
     #[test]

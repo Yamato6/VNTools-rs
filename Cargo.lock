@@ -2669,6 +2669,7 @@ dependencies = [
 name = "overflow-mainsystem"
 version = "1.2.0"
 dependencies = [
+ "indeo",
  "mpeg1",
  "thiserror 2.0.21",
  "vntools-po",

@@ -2640,6 +2640,37 @@ The three stereo takes outside the music are `SE/000.ogg`,
 the speaker or scene and a number (`アメリア_010`, `2面ボス_004`), the names
 `M-UNITY.sdll` holds.
 
+### Movies (`MOVIE\*.avi`)
+
+All ten are AVI files with Indeo 5 (`IV50`) video at 512x384, read by the
+`indeo` crate and `vntools avi`:
+
+| Movie | Frames | Rate | Sound | Video chunks |
+|---|--:|--:|---|---|
+| `prorogue` | 4 109 | 24 fps (171.2 s) | Microsoft ADPCM, stereo, 44 100 Hz | `00iv` |
+| `stage1` | 3 042 | 24 fps (126.8 s) | same | `00iv` |
+| `stage2` | 2 604 | 24 fps (108.5 s) | same | `00iv` |
+| `stage3` | 3 378 | 24 fps (140.8 s) | same | `00iv` |
+| `1bosskaiten1`, `1bosskaiten2`, `4kaiten1`, `4kaiten2` | 8 | 12 fps | none | `00db` |
+| `2bos2`, `4henkei` | 20 | 12 fps | none | `00db` |
+
+The four long movies tag their video chunks `00iv`, not `00dc`/`00db`;
+the reader takes a chunk by its stream number, whatever its two letters
+(only `pc`, a palette change, is not a frame). Their `idx1` sits at the
+end and marks every `00iv` as a key frame, and the frame counts agree with
+`avih`. Sound and pictures last as long as each other, to a frame.
+
+`4kaiten1.avi` and `4kaiten2.avi` are longer than their `RIFF` chunk:
+after the `idx1` comes leftover data of a longer file (zeros, then a stray
+`00db` chunk). The reader stops at the end of the `RIFF`, as `avih` and
+`idx1` say (8 frames); FFmpeg scans on and shows a ninth.
+
+Compared with FFmpeg 8.1.2 (`indeo`'s reference test, `-f rawvideo
+-pix_fmt yuv410p`): every frame of all ten movies is identical, and the
+sound of the four long ones (`vntools avi audio`) is identical sample for
+sample. `tests/magical_unity_game_data.rs` decodes every frame and the
+sound.
+
 ### The quiz (`QUIZ/DATA.INI`)
 
 A profile (UTF-16LE, no BOM, LF line ends; see "Profiles" above) in the
