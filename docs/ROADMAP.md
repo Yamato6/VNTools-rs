@@ -18,6 +18,7 @@ What is done, what is open and what comes next.
 | Overflow MainSystem | ✅ | ✅ | — | VNRevival 1.1.0 | — |
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
 | … Summer Radish 2 | ✅ | ✅ | — | VNRevival 1.5.0 | — |
+| … マジカル★ユニティー | 🔶 | 🔶 | — | — | quiz, game module, movies |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -181,6 +182,17 @@ done.
 - [x] Opening movie (MPEG-1, compared with FFmpeg), the screens' code (`EasySaveLoad` title and comment, the CG mode's empty keys, `HAIR` from `Config.sdll`), wallpaper and system voice modules (installed, never loaded), asset census (only the heroines are voiced; misnamed and unused takes listed)
 - [x] Fuzz targets: the shared ones cover every format; seeds from this game, packs under the second key (5 min each clean)
 - [x] VNRevival backend (`vnr-summer-radish`, second edition, complete in 1.5.0)
+
+### Overflow MainSystem, no scripts — マジカル★ユニティー (`overflow-mainsystem`)
+
+- [x] Identified: modules of Summer Radish Vacation!!'s generation, packs under 妹でいこう！'s key, no scripts: the game is one module (`M-UNITY.sdll`) with its scenes in tables; 499 quiz questions in `QUIZ/DATA.INI`; Indeo 5 movies
+- [ ] Packs, pictures, sound and the quiz data back byte for byte
+- [ ] Movies: video chunks tagged `00iv`, MS ADPCM sound
+- [ ] The game module: stage flow, quiz rules, scene tables, endings
+- [ ] Text export for translation (PO): quiz and scene lines
+- [ ] Profile and saves
+- [ ] Fuzz targets
+- [ ] VNRevival backend
 
 ### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)
 
