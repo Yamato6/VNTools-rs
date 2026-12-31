@@ -12,12 +12,13 @@
 //! <CREATE type="LOCAL">MOVE</CREATE>
 //! <CREATE type="INT">0</CREATE>
 //! </OPERATOR>
-//! <FUNCTION name="MESSAGE"/>     empty elements are self-closing
+//! <FUNCTION name="MESSAGE"/>     empty elements are self-closing, but an
+//! <CREATE type="STR"></CREATE>   empty CREATE is open and closed
 //! </BLOCK>
 //! </SCRIPT>
 //! ```
 //!
-//! Only `CREATE` holds text. `&`, `<` and `>` are escaped as entities, and
+//! Only `CREATE` holds text. `&`, `<`, `>` and `'` are escaped as entities, and
 //! the private-use characters the engine replaces with the hero's names
 //! (U+F8F0, U+F8F1) as character references (`&#xF8F1;`).
 //! [`XmlScript::to_bytes`] writes this layout, so every shipped script
@@ -251,10 +252,18 @@ pub enum Node {
 }
 
 /// A `BLOCK`, the unit `JUMP` and `CALL` reach by label.
+///
+/// `SCRIPT.mod` keeps any statement found directly in `<SCRIPT>` among the
+/// blocks and runs the children of the file in order, so a block that ends
+/// without `RETURN` or `JUMP` goes on into what follows. Statements outside
+/// a `BLOCK` (one in Summer Radish 2's `arbeit.XML`) are kept as a `bare`
+/// block: no label, written without `<BLOCK>` around them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     pub label: Option<String>,
     pub body: Vec<Node>,
+    /// The statements sit directly in `<SCRIPT>`, outside any `BLOCK`.
+    pub bare: bool,
 }
 
 /// A parsed XML script.
@@ -279,18 +288,29 @@ impl XmlScript {
             });
         }
         root.no_attributes()?;
-        let blocks = root
-            .into_children()?
-            .into_iter()
-            .map(|e| {
-                if e.name != "BLOCK" {
-                    return Err(misplaced("SCRIPT", &e));
-                }
+        let mut blocks: Vec<Block> = Vec::new();
+        for e in root.into_children()? {
+            if e.name == "BLOCK" {
                 let label = e.optional_attribute("label")?;
                 let body = nodes(e.into_children()?)?;
-                Ok(Block { label, body })
-            })
-            .collect::<Result<_, _>>()?;
+                blocks.push(Block {
+                    label,
+                    body,
+                    bare: false,
+                });
+                continue;
+            }
+            // Runs of statements outside a block make one bare block.
+            let n = node(e)?;
+            match blocks.last_mut() {
+                Some(b) if b.bare => b.body.push(n),
+                _ => blocks.push(Block {
+                    label: None,
+                    body: vec![n],
+                    bare: true,
+                }),
+            }
+        }
         Ok(Self { blocks })
     }
 
@@ -550,8 +570,8 @@ use ArgKind::{Int, Str};
 
 /// The functions whose handlers have been read, in registration order per
 /// module. Registered but never called by the scripts, and not listed:
-/// `ADDVOICEANIMECHAR`, `QUAKEX`, `QUAKEY`, `SCROLLCG`, `SCROLLBG`,
-/// `PLAYVOICE`, `STOPVOICE`, `WAITVOICE`, `AUTOSAVE`, `TITLE`.
+/// `QUAKEX`, `QUAKEY`, `SCROLLBG`, `PLAYVOICE`, `STOPVOICE`, `WAITVOICE`,
+/// `AUTOSAVE`, `TITLE`.
 pub const SIGNATURES: &[Signature] = &[
     sig("MESSWINDOW", "Message.sdll", &[opt("show", Int)]),
     sig("MESSAGE", "Message.sdll", &[]),
@@ -561,6 +581,7 @@ pub const SIGNATURES: &[Signature] = &[
         params: &[req("result", ArgKind::Variable)],
         rest: Some(req("enabled", ArgKind::Any)),
     },
+    sig("ADDVOICEANIMECHAR", "Message.sdll", &[opt("char", Int)]),
     sig("WIPE", "Graphic.sdll", &[opt("kind", Int)]),
     sig(
         "LOADEVENT",
@@ -568,8 +589,8 @@ pub const SIGNATURES: &[Signature] = &[
         &[
             req("name", Str),
             opt("suffix", Int),
-            opt("arg2", Int),
-            opt("arg3", Int),
+            opt("x", Int),
+            opt("y", Int),
         ],
     ),
     sig(
@@ -578,8 +599,8 @@ pub const SIGNATURES: &[Signature] = &[
         &[
             req("name", Str),
             opt("suffix", Int),
-            opt("arg2", Int),
-            opt("arg3", Int),
+            opt("x", Int),
+            opt("y", Int),
         ],
     ),
     sig(
@@ -600,6 +621,11 @@ pub const SIGNATURES: &[Signature] = &[
         &[req("name", Str), opt("suffix", Int), opt("slot", Int)],
     ),
     sig("ERASECHAR", "Graphic.sdll", &[opt("slot", Int)]),
+    sig(
+        "SCROLLCG",
+        "Graphic.sdll",
+        &[req("ms", Int), req("x", Int), req("y", Int)],
+    ),
     sig("PLAYMOVIE", "Graphic.sdll", &[req("file", Str)]),
     sig(
         "PLAYBGM",
@@ -1124,6 +1150,7 @@ fn escape(out: &mut String, s: &str, attribute: bool) {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' if attribute => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
             '\u{e000}'..='\u{f8ff}' => {
                 let _ = write!(out, "&#x{:X};", c as u32);
             }
@@ -1168,14 +1195,11 @@ fn parent<'a>(
 
 fn write_node(out: &mut String, node: &Node) {
     match node {
+        // Even an empty one is written open and closed.
         Node::Value { kind, text } => {
-            if text.is_empty() {
-                open(out, "CREATE", Some(("type", kind.name())), true);
-            } else {
-                let _ = write!(out, "<CREATE type=\"{}\">", kind.name());
-                escape(out, text, false);
-                out.push_str("</CREATE>\n");
-            }
+            let _ = write!(out, "<CREATE type=\"{}\">", kind.name());
+            escape(out, text, false);
+            out.push_str("</CREATE>\n");
         }
         Node::Operator { op, args } => parent(out, "OPERATOR", Some(("type", op.symbol())), args),
         Node::Function { name, args } => parent(out, "FUNCTION", Some(("name", name)), args),
@@ -1207,6 +1231,12 @@ impl fmt::Display for XmlScript {
         out.push('\n');
         open(&mut out, "SCRIPT", None, self.blocks.is_empty());
         for b in &self.blocks {
+            if b.bare {
+                for n in &b.body {
+                    write_node(&mut out, n);
+                }
+                continue;
+            }
             let label = b.label.as_deref().map(|l| ("label", l));
             open(&mut out, "BLOCK", label, false);
             for n in &b.body {
@@ -1226,7 +1256,8 @@ impl XmlScript {
     /// indented by two spaces:
     ///
     /// ```text
-    /// block 朝                        `block` alone when there is no label
+    /// block 朝                        `block` alone when there is no label,
+    ///                                 `outside a block` for a bare one
     ///   MOVE = -32                    LOCAL variables by name
     ///   resource 0: 0, gscript:1, "あら。　\u{f8f1}くん。", 0, 0
     ///   MESSAGE()
@@ -1246,6 +1277,7 @@ impl XmlScript {
         let mut out = String::new();
         for b in &self.blocks {
             match &b.label {
+                _ if b.bare => out.push_str("outside a block\n"),
                 Some(label) => {
                     let _ = writeln!(out, "block {label}");
                 }
@@ -1473,6 +1505,7 @@ mod tests {
         let s = XmlScript {
             blocks: vec![Block {
                 label: None,
+                bare: false,
                 body: vec![Node::Function {
                     name: "F".into(),
                     args: vec![
@@ -1582,7 +1615,7 @@ mod tests {
             let s = format!(
                 "<?xml version=\"1.0\"?>\n<SCRIPT>\n<BLOCK>\n<OPERATOR type=\"{}\">\n\
                  <CREATE type=\"LSCRIPT\">3</CREATE>\n<CREATE type=\"FLOAT\">1.5</CREATE>\n\
-                 <CREATE type=\"NIL\"/>\n</OPERATOR>\n</BLOCK>\n</SCRIPT>\n",
+                 <CREATE type=\"NIL\"></CREATE>\n</OPERATOR>\n</BLOCK>\n</SCRIPT>\n",
                 op.symbol()
                     .replace('&', "&amp;")
                     .replace('<', "&lt;")
@@ -1590,6 +1623,33 @@ mod tests {
             );
             assert_eq!(XmlScript::parse(s.as_bytes()).unwrap().to_string(), s);
         }
+    }
+
+    #[test]
+    fn statements_outside_blocks_round_trip() {
+        let s = "<?xml version=\"1.0\"?>\n<SCRIPT>\n<BLOCK label=\"a\">\n<RETURN/>\n</BLOCK>\n\
+                 <OPERATOR type=\"=\">\n<CREATE type=\"LOCAL\">F</CREATE>\n\
+                 <CREATE type=\"INT\">1</CREATE>\n</OPERATOR>\n<RETURN/>\n\
+                 <BLOCK label=\"b\">\n<CREATE type=\"STR\">l&apos;eau</CREATE>\n\
+                 <CREATE type=\"STR\"></CREATE>\n</BLOCK>\n</SCRIPT>\n";
+        let script = XmlScript::parse(s.as_bytes()).unwrap();
+        let bare: Vec<_> = script.blocks.iter().map(|b| b.bare).collect();
+        assert_eq!(bare, [false, true, false]);
+        assert_eq!(script.blocks[1].body.len(), 2);
+        assert_eq!(script.blocks[1].label, None);
+        assert_eq!(script.to_string(), s);
+        assert!(
+            script
+                .listing()
+                .contains("\noutside a block\n  F = 1\n  return\n")
+        );
+        assert_eq!(
+            XmlScript::parse(b"<SCRIPT><IF/></SCRIPT>").unwrap_err(),
+            XmlScriptError::Misplaced {
+                parent: "statement list".into(),
+                child: "IF".into()
+            }
+        );
     }
 
     #[test]

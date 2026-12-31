@@ -397,33 +397,13 @@ fn summer_radish_every_script_parses_and_writes_back() {
     assert_eq!(unlabelled, ["ENDING.XML", "START.XML"]);
 }
 
-/// Every statement list: block bodies and `IF` bodies, nested ones too.
-fn statement_lists<'a>(
-    body: &'a [overflow_mainsystem::xml_script::Node],
-    out: &mut Vec<&'a [overflow_mainsystem::xml_script::Node]>,
-) {
-    use overflow_mainsystem::xml_script::Node;
-    out.push(body);
-    for n in body {
-        if let Node::IfBlock(ifs) = n {
-            for i in ifs {
-                statement_lists(&i.body, out);
-            }
-        }
-    }
-}
-
 /// What SCRIPT.mod and Message.sdll expect of a script (FORMATS.md, "XML
 /// scripts"): resources numbered from 0 in file order, each followed by the
 /// function that reads it, unique GSCRIPT flags, `else` only last, and every
 /// literal JUMP/CALL target naming a file of the pack and a label in it.
 #[test]
 fn summer_radish_scripts_follow_the_engine() {
-    use std::collections::HashSet;
-
-    use overflow_mainsystem::xml_script::{
-        MAX_CHOICES, Node, PLAYER_NAME_BASE, ResourceView, Target, ValueKind, XmlScript,
-    };
+    use overflow_mainsystem::xml_script::XmlScript;
     let Some(path) = pack_path("SCRIPT") else {
         eprintln!("SUMMER_RADISH_GAME_DIR not set, skipping");
         return;
@@ -435,120 +415,12 @@ fn summer_radish_scripts_follow_the_engine() {
         let stem = e.name.strip_suffix(".XML").unwrap().to_uppercase();
         scripts.insert(stem, XmlScript::parse(&data).unwrap());
     }
-    let labels: BTreeMap<&str, HashSet<&str>> = scripts
-        .iter()
-        .map(|(f, s)| {
-            let l = s.blocks.iter().filter_map(|b| b.label.as_deref());
-            (f.as_str(), l.collect())
-        })
-        .collect();
-
-    let (mut messages, mut voiced, mut renamed, mut choices) = (0, 0, 0, 0);
-    let (mut literal, mut dynamic, mut whole_file) = (0, 0, 0);
-    for (file, script) in &scripts {
-        let mut lists = Vec::new();
-        for b in &script.blocks {
-            statement_lists(&b.body, &mut lists);
-        }
-        // `walk` goes in file order.
-        let mut next_no = 0;
-        let mut seen = HashSet::new();
-        for n in script.walk() {
-            if let Node::Resource { no, values } = n {
-                assert_eq!(*no, next_no.to_string(), "{file}: resource order");
-                next_no += 1;
-                for v in values {
-                    if let Some(id) = v.value(ValueKind::GScript) {
-                        assert!(id.parse::<u32>().is_ok(), "{file}: GSCRIPT {id}");
-                        assert!(seen.insert(id), "{file}: GSCRIPT {id} twice");
-                    }
-                }
-            }
-        }
-        for list in &lists {
-            for (i, n) in list.iter().enumerate() {
-                match n {
-                    Node::Resource { no, .. } => {
-                        let view = n
-                            .resource_view()
-                            .unwrap_or_else(|| panic!("{file}: resource {no} fits no layout"));
-                        let Some(Node::Function { name, args }) = list.get(i + 1) else {
-                            panic!("{file}: resource {no} not followed by a function");
-                        };
-                        match view {
-                            ResourceView::Message(m) => {
-                                assert_eq!(name, "MESSAGE", "{file}: resource {no}");
-                                assert!(args.is_empty());
-                                assert!(m.style & 0xfff != 0 && m.style & !0x8fff == 0);
-                                assert!(
-                                    m.text
-                                        .chars()
-                                        .all(|c| !('\u{e000}'..='\u{f8ff}').contains(&c)
-                                            || (PLAYER_NAME_BASE..='\u{f8f7}').contains(&c))
-                                );
-                                messages += 1;
-                                voiced += usize::from(m.voice.is_some());
-                                renamed += usize::from(m.renamed_voice.is_some());
-                            }
-                            ResourceView::Choices(c) => {
-                                assert_eq!(name, "SELECT", "{file}: resource {no}");
-                                assert!(c.len() <= MAX_CHOICES);
-                                // The result variable, then one "enabled"
-                                // expression per choice.
-                                assert_eq!(args.len(), 1 + c.len(), "{file}: resource {no}");
-                                assert!(args[0].value(ValueKind::Local).is_some());
-                                choices += 1;
-                            }
-                        }
-                    }
-                    Node::Function { name, .. } if name == "MESSAGE" || name == "SELECT" => {
-                        assert!(
-                            i > 0 && matches!(list[i - 1], Node::Resource { .. }),
-                            "{file}: {name} without a resource"
-                        );
-                    }
-                    Node::IfBlock(ifs) => {
-                        for (k, branch) in ifs.iter().enumerate() {
-                            assert!(!branch.body.is_empty(), "{file}: IF without a body");
-                            match &branch.condition {
-                                Node::Operator { .. } => {}
-                                c => {
-                                    assert_eq!(c.value(ValueKind::Int), Some("1"), "{file}");
-                                    assert_eq!(k, ifs.len() - 1, "{file}: else not last");
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        for n in script.walk() {
-            let (Node::Jump(t) | Node::Call(t)) = n else {
-                continue;
-            };
-            let Some(s) = t.value(ValueKind::Str) else {
-                assert!(t.value(ValueKind::Local).is_some(), "{file}: target {t:?}");
-                dynamic += 1;
-                continue;
-            };
-            let target = Target::parse(s);
-            let to = target.file.map_or(file.clone(), str::to_uppercase);
-            let Some(l) = labels.get(to.as_str()) else {
-                panic!("{file}: {s}: no such script");
-            };
-            match target.label {
-                Some(label) => assert!(l.contains(label), "{file}: {s}: no such label"),
-                None => whole_file += 1,
-            }
-            literal += 1;
-        }
-    }
+    let c = common::scripts::follow_the_engine(&scripts);
     assert_eq!(
-        (messages, voiced, renamed, choices),
+        (c.messages, c.voiced, c.renamed, c.choices),
         (11_592, 5_012, 307, 132)
     );
-    assert_eq!((literal, whole_file, dynamic), (778, 16, 32));
+    assert_eq!((c.literal, c.whole_file, c.dynamic), (778, 16, 32));
 }
 
 /// The scripts of `SCRIPT.cmp`, by member name.
@@ -577,86 +449,6 @@ fn member_names(path: PathBuf) -> std::collections::HashSet<String> {
         .iter()
         .map(|e| e.name.to_uppercase())
         .collect()
-}
-
-/// A picture a script asks `Graphic.sdll` for.
-struct PictureCall<'a> {
-    file: &'a str,
-    function: &'a str,
-    /// Folder and base name, before the suffix.
-    stem: String,
-    extension: &'static str,
-    /// The suffix values: the constant argument, or every constant assigned
-    /// to the variable passed; `None` when computed.
-    suffixes: Option<Vec<i32>>,
-}
-
-/// Every `LOADBACK`, `LOADEVENT`, `LOADCHAR` and `LOADADDCHAR` call.
-fn picture_calls(
-    scripts: &[(String, overflow_mainsystem::xml_script::XmlScript)],
-) -> Vec<PictureCall<'_>> {
-    use overflow_mainsystem::xml_script::{Node, Operator, ValueKind};
-    // Constants assigned to variables anywhere, for suffix arguments.
-    let mut assigned: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
-    for (_, script) in scripts {
-        for n in script.walk() {
-            if let Node::Operator {
-                op: Operator::Assign,
-                args,
-            } = n
-                && let [Node::Value { text: var, .. }, value] = args.as_slice()
-                && let Some(v) = value.value(ValueKind::Int)
-            {
-                assigned.entry(var).or_default().insert(v.parse().unwrap());
-            }
-        }
-    }
-    let mut calls = Vec::new();
-    for (file, script) in scripts {
-        for n in script.walk() {
-            let Node::Function { name, args } = n else {
-                continue;
-            };
-            let (folder, extension) = match name.as_str() {
-                "LOADBACK" => ("", "BGD"),
-                "LOADEVENT" => ("", "CGD"),
-                "LOADCHAR" => ("", "CHR"),
-                "LOADADDCHAR" => ("ADDCHAR/", "CHR"),
-                _ => continue,
-            };
-            let base = args[0].value(ValueKind::Str).unwrap();
-            let suffixes = match args.get(1) {
-                None => Some(vec![0]),
-                Some(Node::Value { kind, text }) if *kind == ValueKind::Int => {
-                    Some(vec![text.parse().unwrap()])
-                }
-                Some(Node::Value { text, .. }) => assigned
-                    .get(text.as_str())
-                    .map(|s| s.iter().copied().collect()),
-                Some(_) => None,
-            };
-            calls.push(PictureCall {
-                file,
-                function: name,
-                stem: format!("{folder}{base}"),
-                extension,
-                suffixes,
-            });
-        }
-    }
-    calls
-}
-
-/// The upper-cased `SOUND.cmp` member a `PLAYBGM`, `FADEOUTBGM` or `PLAYSE`
-/// call names, if it names one.
-fn sound_member(function: &str, args: &[overflow_mainsystem::xml_script::Node]) -> Option<String> {
-    use overflow_mainsystem::xml_script::ValueKind;
-    let sound = match function {
-        "PLAYBGM" | "FADEOUTBGM" => format!("BGM/{}", args.first()?.value(ValueKind::Str)?),
-        "PLAYSE" => args[0].value(ValueKind::Str)?.to_string(),
-        _ => return None,
-    };
-    Some(format!("{sound}.OGG").to_uppercase())
 }
 
 /// Every call of a function whose handler has been read fits its signature,
@@ -735,7 +527,7 @@ fn summer_radish_function_calls_fit_their_handlers() {
             };
             assert!(sig.accepts(args), "{file}: {name} {args:?}");
             *calls.entry(sig.module).or_default() += 1;
-            if let Some(member) = sound_member(name, args) {
+            if let Some(member) = common::scripts::sound_member(name, args) {
                 assert!(sounds.contains(&member), "{file}: {name} {member} missing");
                 if name == "PLAYBGM" {
                     let intro = member.replacen("BGM/", "BGM/INTORO/", 1);
@@ -744,7 +536,7 @@ fn summer_radish_function_calls_fit_their_handlers() {
             }
         }
     }
-    for call in picture_calls(&scripts) {
+    for call in common::scripts::picture_calls(&scripts) {
         let Some(suffixes) = call.suffixes else {
             unresolved += 1;
             continue;
@@ -1175,14 +967,14 @@ fn summer_radish_asset_census() {
                 }
             }
             if let Node::Function { name, args } = n
-                && let Some(member) = sound_member(name, args)
+                && let Some(member) = common::scripts::sound_member(name, args)
             {
                 need(&mut sound, &sounds, member, file);
             }
         }
     }
     let mut computed = BTreeSet::new();
-    for call in picture_calls(&scripts) {
+    for call in common::scripts::picture_calls(&scripts) {
         match &call.suffixes {
             Some(suffixes) => {
                 for &s in suffixes {

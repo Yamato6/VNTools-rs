@@ -71,6 +71,7 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10008df0L, "HostMsg1B_SetByPrefix"},
         {0x10008e10L, "HostMsg1C_GetByPrefix"},
         {0x10008e30L, "HostMsg1D_RunScript"},
+        {0x1000a550L, "Value_GetInt"},
         {0x1000d3b0L, "Sax_EndElement"},
         {0x1000d690L, "Sax_StartElement"},
         {0x1000de40L, "Vars_Init"},
@@ -85,6 +86,7 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x1000f9a0L, "Vars_ResetLocals"},
         {0x1000fe80L, "LoadScriptFile"},
         {0x10010000L, "Script_RunLoop"},
+        {0x100103c0L, "ParseScriptFile"},
         {0x10011190L, "Call_Execute"},
         {0x10011740L, "Create_SetType"},
         {0x10011790L, "Create_Evaluate"},
@@ -97,9 +99,13 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10012580L, "Operator_SetType"},
         {0x10012b50L, "Resource_SetNo"},
         {0x10012b80L, "Resource_Execute"},
+        {0x10012e60L, "Return_Execute"},
+        {0x10013070L, "ScriptFile_FindLabel"},
+        {0x100130c0L, "ScriptFile_Execute"},
         {0x100139e0L, "ScriptFile_SetName"},
         {0x10013c90L, "ScriptFile_AddResource"},
         {0x10013eb0L, "Node_AddChild"},
+        {0x10013f00L, "ScriptFile_Construct"},
         {0x100142a0L, "ThrowJump"},
     };
 
@@ -112,6 +118,8 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10003080L, "Message_ReplayVoice"},
         {0x10003e20L, "ExpandPlayerNames"},
         {0x10004030L, "Message_Show"},
+        {0x10007450L, "MessageWindow_AddVoiceAnimeChar"},
+        {0x100074b0L, "MessageWindow_ClearVoiceAnimeChars"},
         {0x100087e0L, "Message_OnInput"},
         {0x10008bd0L, "Select_Run"},
         {0x10009690L, "MessageWindow_Construct"},
@@ -133,8 +141,13 @@ public class SummerRadishNameFunctions extends GhidraScript {
 
     // module\Graphic.sdll: background, event picture, characters, wipes.
     private static final Object[][] GRAPHIC_SDLL = {
+        {0x10001280L, "Graphic_Redraw"},
+        {0x100012c0L, "Graphic_EventPosition"},
+        {0x100012e0L, "Graphic_MoveEvent"},
+        {0x100013a0L, "Graphic_PollInput"},
         {0x10001420L, "Graphic_PictureSuffix"},
         {0x10001cc0L, "Graphic_LayoutChars"},
+        {0x10002f00L, "Picture_Set"},
         {0x100035f0L, "Graphic_StartWipe"},
         {0x10003fd0L, "Graphic_EraseChar"},
         {0x10004aa0L, "GetGraphic"},
@@ -155,6 +168,7 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10006840L, "Fn_SCROLLBG"},
         {0x10006d00L, "RegisterGraphicFunctions"},
         {0x100097b0L, "RegisterScriptFunction"},
+        {0x10009800L, "Host_IsQuitting"},
     };
 
     // module\Sound.sdll: music with intros, sound effects, voices.

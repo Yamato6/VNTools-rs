@@ -863,6 +863,7 @@ reading; it is not parsed back.
 The addresses below are for `module\SCRIPT.mod` (SHA-256 `3535d4e0…7615ee`)
 and `module\Message.sdll` (`bb91bf63…c7bddcc`) of Ver1.1; Ghidra names in
 `re/ghidra/SummerRadishNameFunctions.java`. `SCRIPT.mod` parses each file
+(`ParseScriptFile` `0x100103c0`, into a `ScriptFile_Construct` `0x10013f00`)
 with a SAX handler (`Sax_StartElement` `0x1000d690`, `Sax_EndElement`
 `0x1000d3b0`) into a tree of nodes, one class per element, each with an
 `Execute` method.
@@ -888,6 +889,13 @@ Statements in a block are `FUNCTION`, `RESOURCE`, `OPERATOR` (`=`
 assignments), `IFBLOCK`, `JUMP`, `CALL`, `RETURN`, `GAMEEND` and, once, a
 lone `CREATE type="LOCAL"`.
 
+`Sax_StartElement` builds a node for each element and hands it to the node
+above (`Node_AddChild` `0x10013eb0`), which takes any kind: a statement
+written straight into `SCRIPT`, between blocks, is kept among them (Summer
+Radish 2 has one, see "Summer Radish 2" > "Scripts"). `xml_script` reads a
+run of such statements as a `bare` block, written back without `<BLOCK>`.
+Inside a `RESOURCE` only `CREATE` is allowed.
+
 #### Values and operators
 
 `Create_SetType` (`0x10011740`) maps `type` through a table at `0x10027298`;
@@ -906,7 +914,10 @@ lone `CREATE type="LOCAL"`.
 | 8 | `LSCRIPT` | variable number `n` of the current script file, saved with the game | 0 |
 
 An unknown `type` leaves the number at 0 (`NIL`); `xml_script` rejects it
-instead. Every `GSCRIPT` sits in a `RESOURCE`, and its numbers are unique
+instead. A handler that wants an integer reads it through the value's
+`Value_GetInt` (`0x1000a550`, vtable `0x100213d0` + `0x84`): an `INT` as
+is, a `FLOAT` truncated, a `STR` through `_wtol` (`"1000"` is 1000); any
+other value fails and the handler keeps its default. Every `GSCRIPT` sits in a `RESOURCE`, and its numbers are unique
 within a file (11 927 in all, up to 1 119): they are the "already read" and
 "already chosen" marks.
 
@@ -917,6 +928,12 @@ The scripts use the 12 listed in the table above.
 
 #### Control flow
 
+- A file runs from a block on (`ScriptFile_Execute` `0x100130c0`):
+  `ScriptFile_FindLabel` (`0x10013070`) asks each child of `SCRIPT` for
+  its label and stops at the first equal one (no label: the first child),
+  then every child from there to the end of the file runs in order. A
+  block that ends without `RETURN` or `JUMP` goes on into the next one;
+  `RETURN` (`Return_Execute` `0x10012e60`) throws, which ends the file.
 - `IFBLOCK` runs its `IF`s in order and stops at the first one that ran. An
   `IF` needs a condition and at least one statement (it stops with an error
   otherwise); it runs its statements when the condition is true. The 5 `IF`s
@@ -954,8 +971,8 @@ splits them the same way.
 #### Messages and choices
 
 `Message.sdll` registers `MESSWINDOW`, `MESSAGE`, `SELECT` and
-`ADDVOICEANIMECHAR` (`RegisterMessageFunctions` `0x1000afa0`; the last one is
-unused). Each reads the current `RESOURCE` value by value
+`ADDVOICEANIMECHAR` (`RegisterMessageFunctions` `0x1000afa0`; 1.1 never calls
+the last one, Summer Radish 2 does). Each reads the current `RESOURCE` value by value
 (`Resource_GetValue` `0x1000cca0`). The first value says which reader it is
 for: `INT 0` message, `INT 1` choices. `xml_script::Node::resource_view`
 reads both layouts.
@@ -986,6 +1003,15 @@ as many enabling arguments (`BOOL TRUE`, or an `OPERATOR` in 12).
 
 `MESSWINDOW` (`Fn_MESSWINDOW` `0x1000ac70`) shows the message window when its
 `INT` argument is not 0, and hides it when it is 0 or missing.
+
+`ADDVOICEANIMECHAR` (`Fn_ADDVOICEANIMECHAR` `0x1000ad20`) takes an `INT`
+character [0] and adds it to a list of the window
+(`MessageWindow_AddVoiceAnimeChar` `0x10007450`). When the next message
+starts its voice, `Message_Show` tells `Graphic.sdll` that the speaker of
+value 4 is speaking, then each character of the list too, so their mouths
+move as well (neither when value 4 has `0x8000`). `Fn_MESSAGE` (`0x1000ac50`)
+empties the list after the message (`0x100074b0`): it holds for one
+message.
 
 A message shows the window (`0x100038e0`) and nothing but `MESSWINDOW`, a
 `SELECT` and the player hides it (`0x10002ca0`): between two messages it stays,
@@ -1023,7 +1049,8 @@ parses (test `summer_radish_text_exports_and_applies`).
 `Graphic.sdll` (SHA-256 `70d8c577…232d2aa8`) registers `WIPE`, `LOADEVENT`,
 `LOADBACK`, `LOADCHAR`, `LOADADDCHAR`, `ERASECHAR`, `QUAKEX`, `QUAKEY`,
 `SCROLLCG`, `SCROLLBG` and `PLAYMOVIE` (`RegisterGraphicFunctions`
-`0x10006d00`); the scripts never call the quake and scroll ones. A handler
+`0x10006d00`); 1.1's scripts never call the quake and scroll ones (Summer
+Radish 2 calls `SCROLLCG`). A handler
 reads argument `i` through the list's method `+0x1c`, an integer through
 the value's `+0x84` and a string (up to 1 024 characters) through `+0x8c`;
 a missing argument keeps the default below. `xml_script::SIGNATURES` lists
@@ -1051,17 +1078,31 @@ their possible values are members too.
 
 | Function | Arguments | Effect |
 |---|---|---|
-| `LOADBACK` (`0x10005400`) | `STR` name, `INT` suffix, `INT`, `INT` | background; removes the event picture and every character and added picture (`Graphic_LoadBack` `0x10004f70`, `0x10004d50`) |
+| `LOADBACK` (`0x10005400`) | `STR` name, `INT` suffix, `INT` x, `INT` y | background; removes the event picture and every character and added picture (`Graphic_LoadBack` `0x10004f70`, `0x10004d50`) |
 | `LOADEVENT` (`0x10005250`) | same | event picture; removes the background and every character and added picture (`Graphic_LoadEvent` `0x10004f40`) |
 | `LOADCHAR` (`0x100055b0`) | `STR` name, `INT` suffix, `INT` slot [-1], `INT` position [-1], `INT`, `INT` | character in `slot`, replacing the one already there (`Graphic_LoadChar` `0x10004b00`) |
 | `LOADADDCHAR` (`0x100057e0`) | `STR` name, `INT` suffix, `INT` slot [-1] | picture kept in a second list under `slot`, replacing the one already there (`Graphic_LoadAddChar` `0x10004c40`) |
 | `ERASECHAR` (`0x10005950`) | `INT` slot [-1] | removes the character and the added picture of `slot` (`Graphic_EraseChar` `0x10003fd0`) |
 | `WIPE` (`0x10005110`) | `INT` kind [0] | shows the changes made since the last wipe, then waits for the end of the transition |
+| `SCROLLCG` (`0x10005fd0`) | `INT` ms, `INT` x, `INT` y | moves the event picture from where it is to (x, y) in a straight line, over `ms` scaled as for `WIPE`; a click or Enter jumps to the end; nothing unless all three are given |
 | `PLAYMOVIE` (`0x10006260`) | `STR` file | plays a movie; nothing for an empty name (called once, with `summer_op.mpg`, which sits in the game folder) |
 
-The two trailing `INT`s of `LOADBACK`, `LOADEVENT` and `LOADCHAR` are kept
-with the picture (default 0) and never given by the scripts; what they do is
-not traced. The scripts use slots 2 to 8 and 14; `LOADADDCHAR` always uses
+The two trailing `INT`s of `LOADBACK` and `LOADEVENT` are the picture's
+position, x and y (default 0): `Picture_Set` (`0x10002f00`) keeps them at
++0xc and +0x10 of the picture's record, the fields `SCROLLCG` moves
+(`Graphic_MoveEvent` `0x100012e0`, only while an event picture is shown).
+1.1's scripts never give them; Summer Radish 2 gives 0, 0. The two trailing
+`INT`s of `LOADCHAR` are kept with the character; what they do is not
+traced. `SCROLLCG` reads the speed setting at the start, then each frame
+the time since then (`t`) and the engine's top input handler
+(`Graphic_PollInput` `0x100013a0`): position = start + (target − start) ·
+`t` / `ms`, redrawn (`Graphic_Redraw` `0x10001280`); at `ms`, or on a click
+or Enter, it puts the picture at (x, y). When the host is quitting
+(`Host_IsQuitting` `0x10009800`, message 10) it stops where it is. With a
+mode of `0x8000` or more it puts the picture at (x, y) without drawing.
+`SCROLLBG` (`0x10006840`) moves the background the same way and reads
+(slot, x, y) triples after its three arguments for characters; no script
+calls it. The scripts use slots 2 to 8 and 14; `LOADADDCHAR` always uses
 slot 4.
 
 `position` (`Graphic_LayoutChars` `0x10001cc0`): a number `p` puts the
@@ -2079,3 +2120,57 @@ Two members are not sound, and the game never opens them, since
 - `VOICE/S2_RIKA/264.wav`: one WAV it left behind, 16-bit mono PCM at
   44 100 Hz with an editor's chunks (`bext`, `minf`, `elmo`, `regn`,
   `ovwf`, `umid`); it holds as many samples (66 653) as `S2_RIKA/264.ogg`.
+
+### Scripts
+
+The 65 scripts of `SCRIPT.cmp` and the 53 of `SCRIPT000.cmp` are XML
+scripts as in 1.1 (UTF-8, the same layout) and all come back byte for byte
+from `xml_script`. The patch pack's copy of a script is the one that runs;
+the 65 that run (12 from `SCRIPT.cmp`, 53 from `SCRIPT000.cmp`) hold
+10 574 messages (10 570 voiced, none with a second voice for a renamed
+hero), 34 choices, 385 literal `JUMP`/`CALL` targets (6 without a label)
+and 101 through a variable; every literal target names a script and a
+label of the set. Three things 1.1 never wrote:
+
+- `&apos;` in text (two French lines of `S2_R00`) and an empty `CREATE`
+  written open and closed (`<CREATE type="STR"></CREATE>`, `S2_SAYU`);
+  `xml_script` writes both that way.
+- In `arbeit.XML` (both copies), the assignment `FLAG310 = 1` sits in
+  `SCRIPT` between the blocks `0801朝` and `0801昼`. `SCRIPT.mod` keeps it
+  (see "XML scripts"), but it never runs: the block before it ends with
+  `RETURN`, and a `JUMP` to `0801昼` starts after it.
+- Calls 1.1 never makes, of functions of the shared modules:
+  `ADDVOICEANIMECHAR` 1, 3, 4 before the toast of `S2_002` (`かんぱーい！`,
+  speaker 8), and `SCROLLCG` in `S2_RINN`: `EV10` (1200 x 600) is loaded
+  at (0, 0), then `SCROLLCG 2000, -400, 0` shows its right part and
+  `SCROLLCG 2000, 0, 0` goes back.
+
+Two slips the handlers let pass: 8 `WAITTIME` calls give the time as a
+`STR` (`"1000"`, `"2000"`, `"3000"`), which `Value_GetInt` reads with
+`_wtol`, and one `WIPE` gives a second `INT` that `Fn_WIPE` never reads.
+
+| Function | Calls | | Function | Calls |
+|---|--:|---|---|--:|
+| `MESSAGE` | 10 574 | | `WAITTIME` | 24 |
+| `WIPE` | 3 364 | | `PLAYMOVIE` | 1 |
+| `LOADCHAR` | 2 706 | | `ADDVOICEANIMECHAR` | 3 |
+| `LOADBACK` | 911 | | `SCROLLCG` | 2 |
+| `PLAYSE` | 816 | | `MAPSELECT` | 4 |
+| `PLAYBGM` | 360 | | `UNISELECT` | 1 |
+| `ERASECHAR` | 320 | | `MESSWINDOW`, `SETQUITCODE` | 2, 2 |
+| `LOADEVENT` | 192 | | `STOPSE`, `STOPBGM` | 6, 9 |
+| `FADEOUTBGM` | 35 | | `WAITSE` | 1 |
+| `SELECT` | 34 | | `EASYTITLE`, `EASY…MODE` (3) | 1 each |
+
+`MAPSELECT` and `UNISELECT` are now `SummerRadish2.sdll`'s, which, by
+the names among its strings, also registers `TOPLADY`, `KANJYOINFO` and `KANJYOINFOEND` (no script calls
+them) and no longer `BYTEVIEW`, `TITLE`, `AUTOSAVE`; `SystemVoice.sdll`
+and `WallPaper.sdll` register no script function. Picture suffixes come
+mostly from `制服番号` (1 258 calls), which no script sets to a constant.
+Every picture named from constants is a member (2 850); the affection
+meter of `kanjyou.XML` loads `KANJYO/h_{rid,say,rik,rin}` with the
+affection (`FLAG001`… clamped to 0 to 10) + `0x2000` when above 0, so
+`01` to `10`, all members. Every sound is a member but `SE/111`, which 8
+scripts play (`REP001`, `REP007`, `REP012`, `REP013`, `S2_KUU2`,
+`S2_RINN`, `S2_SAYU`, `S2_TOMA3`); `SOUND.cmp` has `SE/110` and `SE/112`
+only. What `Sound.sdll` does with a missing name is not traced.

@@ -564,3 +564,11 @@ engine's order and also by version, for VNRevival and the tests. A name
 stored twice in one pack is extracted twice: the later copies get their
 version (`.v%08X`, as in the saves) before the extension. The key of a pack is
 found from its footer among the known ones, so no option asks for it.
+
+### D58. Statements outside a block are kept as a bare block
+
+`SCRIPT.mod` accepts any statement straight in `<SCRIPT>` and runs it in
+file order with the blocks. `xml_script` keeps a run of them as a `Block`
+with `bare: true` and no label, written back without `<BLOCK>`, so the file
+comes back byte for byte and a reader that runs the blocks in order (as
+VNRevival does) runs them where the engine would.

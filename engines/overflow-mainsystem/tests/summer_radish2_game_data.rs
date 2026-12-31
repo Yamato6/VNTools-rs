@@ -14,7 +14,13 @@ use overflow_mainsystem::lz;
 use overflow_mainsystem::pack::{
     self, DATA_OFFSET, Entry, FOOTER_SIZE, KEY_SUMMER_RADISH2, Key, NewMember,
 };
+use overflow_mainsystem::xml_script::{Node, Operator, ValueKind, XmlScript};
 use overflow_mainsystem::{Pack, PackGroup};
+
+/// The install's `PACK` folder.
+fn pack_dir() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("SUMMER_RADISH2_GAME_DIR")?).join("PACK"))
+}
 
 fn pack_path(name: &str) -> Option<PathBuf> {
     let dir = std::env::var_os("SUMMER_RADISH2_GAME_DIR")?;
@@ -554,4 +560,257 @@ fn summer_radish2_every_sound_is_ogg_vorbis() {
     let last = ogg.windows(4).rposition(|w| w == b"OggS").unwrap();
     let granule = u64::from_le_bytes(ogg[last + 6..last + 14].try_into().unwrap());
     assert_eq!(granule, samples as u64);
+}
+
+/// The scripts the game runs, by upper-cased stem: `SCRIPT000.cmp` before
+/// `SCRIPT.cmp` (`PackGroup`).
+fn summer_radish2_scripts(dir: &std::path::Path) -> Vec<(String, XmlScript)> {
+    let mut group = PackGroup::open(dir, "SCRIPT").unwrap();
+    let names: Vec<String> = group.names().into_iter().map(str::to_owned).collect();
+    names
+        .into_iter()
+        .map(|name| {
+            let data = group.read(&name).unwrap().unwrap();
+            let stem = name.strip_suffix(".XML").unwrap().to_uppercase();
+            (stem, XmlScript::parse(&data).unwrap())
+        })
+        .collect()
+}
+
+/// Every script of both packs parses and is written back byte for byte;
+/// the one statement outside a block (FORMATS.md, "Summer Radish 2" >
+/// "Scripts") is dead: the block before it ends with `RETURN`.
+#[test]
+fn summer_radish2_every_script_parses_and_writes_back() {
+    let Some(dir) = pack_dir() else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut counts = BTreeMap::new();
+    let mut bare = Vec::new();
+    for name in ["SCRIPT", "SCRIPT000"] {
+        let mut pack = Pack::open(dir.join(format!("{name}.cmp"))).unwrap();
+        let (mut files, mut blocks, mut functions, mut messages) = (0, 0, 0, 0);
+        for e in pack.entries().to_vec() {
+            let data = pack.read(&e).unwrap();
+            let script = XmlScript::parse(&data).unwrap_or_else(|err| panic!("{}: {err}", e.name));
+            assert!(
+                script.to_bytes() == data,
+                "{name}/{}: write-back differs",
+                e.name
+            );
+            files += 1;
+            blocks += script.blocks.len();
+            for (k, b) in script.blocks.iter().enumerate() {
+                if b.bare {
+                    assert_eq!(script.blocks[k - 1].body.last(), Some(&Node::Return));
+                    bare.push((name, e.name.clone(), b.body.clone()));
+                }
+            }
+            for n in script.walk() {
+                if let Node::Function { name, .. } = n {
+                    functions += 1;
+                    messages += usize::from(name == "MESSAGE");
+                }
+            }
+        }
+        counts.insert(name, (files, blocks, functions, messages));
+    }
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            ("SCRIPT", (65, 575, 19_041, 10_534)),
+            ("SCRIPT000", (53, 560, 19_052, 10_443))
+        ])
+    );
+    let flag = Node::Operator {
+        op: Operator::Assign,
+        args: vec![
+            Node::Value {
+                kind: ValueKind::Local,
+                text: "FLAG310".into(),
+            },
+            Node::Value {
+                kind: ValueKind::Int,
+                text: "1".into(),
+            },
+        ],
+    };
+    assert_eq!(
+        bare,
+        [
+            ("SCRIPT", "arbeit.XML".to_string(), vec![flag.clone()]),
+            ("SCRIPT000", "arbeit.XML".to_string(), vec![flag]),
+        ]
+    );
+}
+
+#[test]
+fn summer_radish2_scripts_follow_the_engine() {
+    let Some(dir) = pack_dir() else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    let scripts: BTreeMap<_, _> = summer_radish2_scripts(&dir).into_iter().collect();
+    assert_eq!(scripts.len(), 65);
+    let c = common::scripts::follow_the_engine(&scripts);
+    assert_eq!(
+        (c.messages, c.voiced, c.renamed, c.choices),
+        (10_574, 10_570, 0, 34)
+    );
+    assert_eq!((c.literal, c.whole_file, c.dynamic), (385, 6, 101));
+}
+
+/// Every call fits the signature of its handler, but for two slips the
+/// handlers let pass (FORMATS.md, "Summer Radish 2" > "Scripts"); every
+/// picture and sound named from constants is a member.
+#[test]
+fn summer_radish2_function_calls_fit_their_handlers() {
+    use overflow_mainsystem::xml_script::{picture_suffix, signature};
+    let Some(dir) = pack_dir() else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    let upper = |name| -> BTreeSet<String> {
+        let group = PackGroup::open(&dir, name).unwrap();
+        group.names().iter().map(|n| n.to_uppercase()).collect()
+    };
+    let (members, sounds) = (upper("GRAPHIC"), upper("SOUND"));
+    let scripts = summer_radish2_scripts(&dir);
+
+    let mut calls: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut slips: BTreeMap<String, usize> = BTreeMap::new();
+    let mut scrolls = Vec::new();
+    let mut missing = BTreeSet::new();
+    for (file, script) in &scripts {
+        for b in &script.blocks {
+            let mut lists = Vec::new();
+            common::scripts::statement_lists(&b.body, &mut lists);
+            for list in lists {
+                for (i, n) in list.iter().enumerate() {
+                    let Node::Function { name, args } = n else {
+                        continue;
+                    };
+                    let sig = signature(name).unwrap_or_else(|| panic!("{file}: {name}"));
+                    *calls.entry(name).or_default() += 1;
+                    if !sig.accepts(args) {
+                        let shape: Vec<_> = args
+                            .iter()
+                            .map(|a| match a {
+                                Node::Value { kind, .. } => kind.name(),
+                                _ => "expression",
+                            })
+                            .collect();
+                        *slips
+                            .entry(format!("{name}({})", shape.join(", ")))
+                            .or_default() += 1;
+                    }
+                    if let Some(member) = common::scripts::sound_member(name, args)
+                        && !sounds.contains(&member)
+                    {
+                        missing.insert(format!("{file}: {name} {member}"));
+                    }
+                    match name.as_str() {
+                        // Comes before the resource of the message it adds
+                        // mouths to, or before another one.
+                        "ADDVOICEANIMECHAR" => assert!(match &list[i + 1] {
+                            Node::Resource { .. } => true,
+                            Node::Function { name: next, .. } => next == name,
+                            _ => false,
+                        }),
+                        "SCROLLCG" => scrolls.push((file.as_str(), args.clone())),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    let (mut pictures, mut unresolved, mut meters) = (0, 0, 0);
+    for call in common::scripts::picture_calls(&scripts) {
+        // The affection meter: `LOVE…` = the affection, 0 to 10, plus
+        // 0x2000 (two digits) when above 0.
+        if call.stem.starts_with("KANJYO/h_") {
+            for v in 1..=10 {
+                let member = format!("{}{}.CHR", call.stem, picture_suffix(0x2000 + v));
+                assert!(members.contains(&member.to_uppercase()), "{member}");
+            }
+            meters += 1;
+            continue;
+        }
+        let Some(suffixes) = call.suffixes else {
+            unresolved += 1;
+            continue;
+        };
+        for s in suffixes {
+            let member = format!("{}{}.{}", call.stem, picture_suffix(s), call.extension);
+            if !members.contains(&member.to_uppercase()) {
+                missing.insert(format!("{}: {} {member}", call.file, call.function));
+            }
+            pictures += 1;
+        }
+    }
+    // `SE/111` is not in `SOUND.cmp` (110 and 112 are).
+    let se111 = [
+        "REP001", "REP007", "REP012", "REP013", "S2_KUU2", "S2_RINN", "S2_SAYU", "S2_TOMA3",
+    ]
+    .map(|f| format!("{f}: PLAYSE SE/111.OGG"));
+    assert_eq!(missing, BTreeSet::from(se111));
+    // `h_rik` twice: placed by `FLAG522`.
+    assert_eq!(meters, 5);
+    assert_eq!(
+        calls,
+        BTreeMap::from([
+            ("ADDVOICEANIMECHAR", 3),
+            ("EASYCGMODE", 1),
+            ("EASYREPLAYMODE", 1),
+            ("EASYSOUNDMODE", 1),
+            ("EASYTITLE", 1),
+            ("ERASECHAR", 320),
+            ("FADEOUTBGM", 35),
+            ("LOADBACK", 911),
+            ("LOADCHAR", 2_706),
+            ("LOADEVENT", 192),
+            ("MAPSELECT", 4),
+            ("MESSAGE", 10_574),
+            ("MESSWINDOW", 2),
+            ("PLAYBGM", 360),
+            ("PLAYMOVIE", 1),
+            ("PLAYSE", 816),
+            ("SCROLLCG", 2),
+            ("SELECT", 34),
+            ("SETQUITCODE", 2),
+            ("STOPBGM", 9),
+            ("STOPSE", 6),
+            ("UNISELECT", 1),
+            ("WAITSE", 1),
+            ("WAITTIME", 24),
+            ("WIPE", 3_364),
+        ])
+    );
+    // `WAITTIME` reads its `STR` through `_wtol`; `WIPE` reads one argument.
+    assert_eq!(
+        slips,
+        BTreeMap::from([
+            ("WAITTIME(STR)".to_string(), 8),
+            ("WIPE(INT, INT)".to_string(), 1)
+        ])
+    );
+    assert_eq!((pictures, unresolved), (2_850, 1_305));
+    // The 1200 x 600 panorama, loaded at (0, 0): over to its right half and
+    // back, 2 s each.
+    let int = |v: i32| Node::Value {
+        kind: ValueKind::Int,
+        text: v.to_string(),
+    };
+    let minus = |v| Node::Operator {
+        op: Operator::Minus,
+        args: vec![int(v)],
+    };
+    assert_eq!(
+        scrolls,
+        [
+            ("S2_RINN", vec![int(2000), minus(400), int(0)]),
+            ("S2_RINN", vec![int(2000), int(0), int(0)]),
+        ]
+    );
 }

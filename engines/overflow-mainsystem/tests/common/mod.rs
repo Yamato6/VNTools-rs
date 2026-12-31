@@ -1,5 +1,7 @@
 //! Picture checks shared by the game data tests.
 
+pub mod scripts;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use overflow_mainsystem::Image;

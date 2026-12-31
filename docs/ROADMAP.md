@@ -17,7 +17,7 @@ What is done, what is open and what comes next.
 | OverflowADV3 | ✅ | ✅ | — | VNRevival 1.0.0 | — |
 | Overflow MainSystem | ✅ | ✅ | — | VNRevival 1.1.0 | — |
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
-| … Summer Radish 2 | ⬜ | ⬜ | — | — | XML scripts and the new modules |
+| … Summer Radish 2 | ⬜ | ⬜ | — | — | the functions of `SummerRadish2.sdll` |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -173,7 +173,8 @@ done.
 - [x] Identified: modules shared with Ver1.1 are identical; three new ones (`SummerRadish2.sdll`, `SystemVoice.sdll`, `WallPaper.sdll`); packs with another key; patch packs `*000.cmp`
 - [x] Packs: key found from the footer (`pack::KEYS`), patch packs searched as the engine does (`PackGroup`), every pack back byte for byte (unpacked index)
 - [x] Pictures and sound: every member decodes (the `.ALP` wipe masks are 妹でいこう！'s), every Ogg checked and decoded by FFmpeg; a stray WAV and the studio's conversion script told apart
-- [ ] XML scripts: every script back byte for byte; functions of the new modules
+- [x] XML scripts: every script of both packs back byte for byte (a statement outside a block kept as the engine keeps it); first calls of `SCROLLCG` and `ADDVOICEANIMECHAR`; `LOADEVENT`'s position; a missing sound effect found
+- [ ] Functions of `SummerRadish2.sdll` (`MAPSELECT`, `UNISELECT`, the affection meter)
 - [ ] Text export for translation (PO)
 - [ ] Profiles and saves
 - [ ] Opening movie, screens, wallpapers, system voices, asset census
