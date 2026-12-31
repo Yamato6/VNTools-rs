@@ -4,8 +4,8 @@ The files of Overflow's modular engine, in its two generations.
 
 | | First generation | Second generation, with XML scripts |
 |---|---|---|
-| **Game read** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002) | サマー・ラディッシュ・バケーション！！ Ver1.1 (2004), サマーラディッシュ２ (2004) |
-| **Where** | the first sections | [Summer Radish Vacation!!](#summer-radish-vacation), [Summer Radish 2](#summer-radish-2) |
+| **Game read** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002) | サマー・ラディッシュ・バケーション！！ Ver1.1 (2004), サマーラディッシュ２ (2004), マジカル★ユニティー (2003) |
+| **Where** | the first sections | [Summer Radish Vacation!!](#summer-radish-vacation), [Summer Radish 2](#summer-radish-2), [マジカル★ユニティー](#マジカルユニティー) |
 | **Addresses** | of its modules | of its own modules, which are different |
 
 **What is where**
@@ -30,6 +30,7 @@ engine's modules, or "inferred" when it comes only from the data.
 * [Saves (`SAVE\`, `scrth.dll`)](#saves-save-scrthdll)
 * [Summer Radish Vacation!!](#summer-radish-vacation)
 * [Summer Radish 2](#summer-radish-2)
+* [マジカル★ユニティー](#マジカルユニティー)
 
 ## Install layout
 
@@ -2548,3 +2549,130 @@ Members nothing names:
   (228) and `S2_TOMA3` (274), which the scripts number with three, the 17
   `MAP/` takes, 4 `LOGO/` takes, 5 of `GUEST_PASOAPRA`, 5 of `S2_S00`, 11
   others, and `WaveOgg.rb`.
+
+## マジカル★ユニティー
+
+マジカル★ユニティー (MagicalUNITy, Overflow, 2003-12) is a quiz game with
+stages and bosses on the MainSystem generation of Summer Radish Vacation!!
+Ver1.1. Most of its modules are byte-identical to 1.1's and Summer Radish
+2's (`GObj_*`, `Audio`, `Input`, `LocalProfile`, `Texture`, `Wipe_*`, …);
+`FileSystem.mod`, `GObj_CGData`, `GObj_Font`, `GraphicBase`,
+`GraphicLayer`, `Movie.mod`, `PcmBase`, `Timer`, `WipeBase`,
+`SysAttachModule.dll` and `MainSystem.dll` differ from both. There are no
+scripts and no `SCRIPT.mod`, `Message`, `Engine` or `Config` modules: the
+game's flow, its scene lines and the quiz rules are code and tables in one
+module, `M-UNITY.sdll`.
+
+### Install layout
+
+```text
+MagicalUNITy.exe   loader (217 088 bytes, sha256 a9dfc4b0…)
+MainSystem.dll     engine core (73 728 bytes, sha256 737914c8…)
+M-UNITY.CNF        Shift-JIS key = value file: ApplicationName = MagicalUNITy,
+                   PackFolder = PACK\, CurrentPackFolder = DISC1\PACK\,
+                   Module00 = M-UNITY.sdll; no INI-* lines
+MOVIE\*.avi        10 movies, Indeo 5 (IV50) 512x384
+module\            the 1.1 generation's modules and M-UNITY.sdll (135 168 bytes,
+                   sha256 f894d69d…)
+PACK\GRAPHIC.cmp   pictures
+PACK\QUIZ.cmp      the quiz (DATA.INI)
+PACK\SOUND.cmp     music, effects and voices
+```
+
+The install holds no `ENGINE.INI`, no xerces and no `SAVE\` folder until
+the game is run.
+
+### Packs
+
+Same `.CMP` layout and LZ as 妹でいこう！, with **its key** (`pack::KEY`),
+not Summer Radish 2's. The three packs carry the same `0x6400`-byte stub,
+and every `+6` word is 0. Checked on all 398 members
+(`tests/magical_unity_game_data.rs`): every member reads, every LZ stream
+ends at its member's end, every unpacked index rebuilds byte for byte, and
+every pack rebuilds with the same contents.
+
+| Pack          | Members | Contents |
+|---------------|--------:|----------|
+| `GRAPHIC.cmp` |     139 | every member compressed (table below) |
+| `QUIZ.cmp`    |       1 | `DATA.INI`, compressed |
+| `SOUND.cmp`   |     258 | `.ogg` (stored) under `BGM/` (8), `BGM/INTORO/` (6), `SE/` (36), `VOICE/` (208) |
+
+Unlike the other games, voices are a folder of `SOUND.cmp`, not a pack of
+their own.
+
+### Pictures
+
+Every member of `GRAPHIC.cmp` decodes with the 妹でいこう！ decoders and passes
+the same checks as 1.1's and Summer Radish 2's:
+
+| Folder | Members |
+|---|---|
+| (root) | `Logo.CGD`, `gameover.CGD`, `timeover.CHR` |
+| `ALPMASK/` | 29 `.ALP`: 妹でいこう！'s wipe masks (200x150), as in Summer Radish 2 |
+| `BG/` | 7 `.BGD` (800x600) |
+| `CHR/` | 16 `.CHR` |
+| `CONTINUE/`, `TITLE/` | one `.CGD`, `.CMAP` and `.TEXB` each: the screen, its click map and its buttons |
+| `EVT/` | 39 `.CGD` (800x600) |
+| `MANPU/` | 30 `.MANP`: the bosses and their minions, animated |
+| `QUIZ/` | 6 `.CHR` (`waku1`…`3`, `maru` ○, `batu` ×, `TOPBAR`), `quiz.CMAP` (the four answer plates), `TOPBAR.TEXB`, `CHIP.TEXB` |
+
+Every `.CGD` (43) carries an animation block with no part in it; the
+sprites hold 13 parts, all of character 0 with 3 frames, none outside its
+sprite. The 30 `.MANP` hold 150 sequences (330 frame steps, 210 rests, 30
+loops). The three `.CMAP` are 800x600.
+
+### Sound
+
+Every `.ogg` is a whole Ogg Vorbis file at 44 100 Hz with the same checks
+as Summer Radish 2's (one logical stream, pages in order with valid
+checksums up to the member's last byte, beginning and end flagged). FFmpeg
+decodes all 258 without an error.
+
+| Folder | Files | Channels |
+|---|--:|--:|
+| `BGM/` | 8 | 2 |
+| `BGM/INTORO/` | 6 | 2 |
+| `SE/` | 35 / 1 | 1 / 2 |
+| `VOICE/` | 206 / 2 | 1 / 2 |
+
+The three stereo takes outside the music are `SE/000.ogg`,
+`VOICE/000.ogg` and `VOICE/4面ボス逃走_010.ogg`. Voices are named after
+the speaker or scene and a number (`アメリア_010`, `2面ボス_004`), the names
+`M-UNITY.sdll` holds.
+
+### The quiz (`QUIZ/DATA.INI`)
+
+A profile (UTF-16LE, no BOM, LF line ends; see "Profiles" above) in the
+layout of the engine's profile writer:
+
+```text
+[HEAD]
+MAX=499
+[QUIZ0000]
+QUESTION0=OVAのOは何の略？
+QUESTION1=
+QUESTION2=
+ANSER0=オリジナル
+ANSER1=大石恵三
+ANSER2=おっすオラ梧空
+ANSER3=おいしい生活
+[QUIZ0001]
+…
+```
+
+| Key | Value |
+|---|---|
+| `[HEAD] MAX` | number of questions, 499 |
+| `[QUIZnnnn]` | one question, `nnnn` = 0000 … `MAX - 1` (`%04d`) |
+| `QUESTION0` … `2` | the question in display lines, filled from the top; 167 questions use one line, 215 two, 117 three |
+| `ANSER0` … `3` | the four answers (the game's spelling), never empty |
+
+`ANSER0` reads as the right answer in the questions checked by hand; how
+`M-UNITY.sdll` orders and scores the answers is not confirmed yet.
+
+Nine values end in a space (for example `ANSER0=ティファニーで朝食を `),
+which the profile reader cuts, so the file is not what the engine's writer
+would give back; six end in an ideographic space, which it keeps.
+`quiz::Quiz` reads the questions through `Profile` and keeps the file's
+lines: unedited, `Quiz::to_bytes` gives `DATA.INI` back byte for byte; an
+edited value is set on its own line, and added questions go at the end.
