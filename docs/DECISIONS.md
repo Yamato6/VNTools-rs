@@ -41,6 +41,7 @@ next number and a line in the list of their subject.
 * [D42](#d42-kirikiri-text-is-keyed-as-in-the-python-tool-and-names-are-checked) KiriKiri text is keyed as in the Python tool, and names are checked
 * [D45](#d45-a-dropped-result-is-not-a-read-flag) A dropped result is not a read flag
 * [D46](#d46-siglusengine-text-leaves-out-empty-strings) SiglusEngine text leaves out empty strings
+* [D61](#d61-save-progress-texts-are-not-translated) Save progress texts are not translated
 
 ### Ported engines
 
@@ -592,3 +593,10 @@ for the copy of each script that runs, not for a copy the game never opens.
 This is the one place where `vntools ms` reads the group (D57); a patch pack
 given by name is still read alone, and a game without patch packs reads as
 before.
+
+### D61. Save progress texts are not translated
+
+The MainSystem XML scripts set `進行状況` to a text (`プロローグ`,
+`【８月１０日（日）】`) that only ends a save slot's title. Text export
+leaves it out, as it is neither a message nor a choice, and slot titles
+stay as the game writes them.

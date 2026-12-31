@@ -820,12 +820,15 @@ fn summer_radish_saves_parse_and_rebuild() {
 /// The dialogs the game uses: `ENGINE.INI` loads neither
 /// `EasySaveLoad.sdll` nor `EasyConfig.sdll` (`SummerRadish.sdll` and
 /// `Config.sdll` show Windows dialogs instead), and every slot title in
-/// `SMRADISH.INI` belongs to a `LOCALnnnn.DAT` whose checkpoints hold
-/// the progress text that ends the title.
+/// `SMRADISH.INI` has the engine's layout and ends with a progress text a
+/// script assigns. A slot file, when there is one, must parse; it is not
+/// matched with its title, as a save folder may hold titles of slots whose
+/// files were deleted or replaced.
 #[test]
 fn summer_radish_save_dialog_titles_match_the_saves() {
     use overflow_mainsystem::ini::{self, Profile};
     use overflow_mainsystem::xml_save::{LocalData, slots};
+    use overflow_mainsystem::xml_script::{Node, Operator, ValueKind};
     let Some(dir) = std::env::var_os("SUMMER_RADISH_GAME_DIR") else {
         return;
     };
@@ -844,6 +847,29 @@ fn summer_radish_save_dialog_titles_match_the_saves() {
     let Ok(data) = fs::read(save.join("SMRADISH.INI")) else {
         return;
     };
+    // Every text a script assigns to the progress variable.
+    let mut progress = BTreeSet::from([slots::NO_PROGRESS.to_string()]);
+    for (_, script) in summer_radish_scripts(pack_path("SCRIPT").unwrap()) {
+        for node in script.walk() {
+            if let Node::Operator {
+                op: Operator::Assign,
+                args,
+            } = node
+                && let [
+                    Node::Value { text: var, .. },
+                    Node::Value {
+                        kind: ValueKind::Str,
+                        text,
+                    },
+                ] = args.as_slice()
+                && var == slots::PROGRESS
+            {
+                progress.insert(text.clone());
+            }
+        }
+    }
+    assert!(progress.len() > 1, "no script sets {}", slots::PROGRESS);
+
     let profile = Profile::parse(&data);
     let mut titles = 0;
     for slot in (0..slots::SLOTS + 10).chain([slots::QUICK]) {
@@ -855,18 +881,18 @@ fn summer_radish_save_dialog_titles_match_the_saves() {
                 .get("SaveData", &format!("Comment{slot:03}"))
                 .is_some()
         );
-        let local = fs::read(save.join(format!("LOCAL{slot:04}.DAT")))
-            .unwrap_or_else(|_| panic!("slot {slot} has a title but no file"));
-        let local = LocalData::parse(&local).unwrap();
-        let (_, locals) = local.last_checkpoint().unwrap();
-        let text = locals.get(slots::PROGRESS).and_then(|v| v.as_str());
-        let end = if slot == slots::QUICK {
-            slots::QUICK_PROGRESS
-        } else {
-            slots::progress(text)
-        };
+        if let Ok(local) = fs::read(save.join(format!("LOCAL{slot:04}.DAT"))) {
+            let local = LocalData::parse(&local).unwrap();
+            let (_, locals) = local.last_checkpoint().unwrap();
+            let text = locals.get(slots::PROGRESS).and_then(|v| v.as_str());
+            assert!(progress.contains(slots::progress(text)), "slot {slot}");
+        }
         let (date, rest) = title.split_once('\u{3000}').unwrap();
-        assert_eq!(rest, end, "slot {slot}");
+        if slot == slots::QUICK {
+            assert_eq!(rest, slots::QUICK_PROGRESS);
+        } else {
+            assert!(progress.contains(rest), "slot {slot}: {rest}");
+        }
         // Same layout as the engine's format, checked on a fixed date.
         assert_eq!(
             date.chars().count(),
