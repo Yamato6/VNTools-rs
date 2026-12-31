@@ -553,3 +553,14 @@ manual with its pictures. The window is `vntools-gui.exe`, not `VNTools.exe`,
 which in Windows is the same name as the `vntools.exe` of the command line. The
 `.AppImage` starts one program, so it has only the window. A tag makes a draft
 release, which is published by hand.
+
+### D57. Patch packs are ordinary packs; the group is a library type
+
+Summer Radish 2 ships patch packs (`SCRIPT000.cmp`, ...) that the engine
+searches before the main pack of the same name. In `vntools ms` and the
+browser each one is a pack like any other, opened on its own. What the game
+opens is `overflow_mainsystem::PackGroup`, which searches the packs in the
+engine's order and also by version, for VNRevival and the tests. A name
+stored twice in one pack is extracted twice: the later copies get their
+version (`.v%08X`, as in the saves) before the extension. The key of a pack is
+found from its footer among the known ones, so no option asks for it.

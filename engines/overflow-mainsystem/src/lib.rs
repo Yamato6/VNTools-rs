@@ -19,7 +19,7 @@ pub mod xml_script;
 
 pub use graphic::{AnimPart, Bgd, Cgd, Chr, Cmap, Image, ImageError, Manp, SeqOp, Seqs};
 pub use ini::{IniError, Profile, WorkFile};
-pub use pack::{Entry, Pack, PackError};
+pub use pack::{Entry, Pack, PackError, PackGroup};
 pub use save::{Flags, History, HistoryKind, HistoryRecord, Save, SaveError, SavedHistory};
 pub use script::{Insn, Script, ScriptError};
 pub use text::{Role, TextEntry, Translation, XmlTextEntry};

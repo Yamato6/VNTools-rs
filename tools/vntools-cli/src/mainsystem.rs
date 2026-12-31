@@ -13,7 +13,7 @@ use overflow_mainsystem::xml_save::{
     GLOBAL_MARK, GlobalData, LOCAL_MARK, LocalData, Record as XmlRecord, Value as XmlValue,
     XmlSaveError,
 };
-use overflow_mainsystem::{Entry, Manp, Pack, Script, XmlScript};
+use overflow_mainsystem::{Entry, Manp, Pack, Script, XmlScript, pack};
 use vntools_po::Catalog;
 
 use crate::members::{MemberOptions, Members};
@@ -577,14 +577,22 @@ fn info(path: &Path) -> Result<(), String> {
 
 fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
     let pack = open(path)?;
-    println!("{:<24} {:>12} {:>10} {:>5}", "name", "offset", "size", "lz");
+    println!(
+        "{:<24} {:>12} {:>10} {:>5} {:>10}",
+        "name", "offset", "size", "lz", "version"
+    );
     for entry in pack.entries().iter().filter(|e| matches(e, filter)) {
+        let version = match entry.reserved {
+            0 => String::new(),
+            v => format!("{v:#x}"),
+        };
         println!(
-            "{:<24} {:>#12x} {:>10} {:>5}",
+            "{:<24} {:>#12x} {:>10} {:>5} {:>10}",
             entry.name,
             entry.offset,
             entry.size,
-            if entry.is_compressed() { "yes" } else { "" }
+            if entry.is_compressed() { "yes" } else { "" },
+            version
         );
     }
     Ok(())
@@ -593,16 +601,17 @@ fn list(path: &Path, filter: Option<&str>) -> Result<(), String> {
 fn extract(path: &Path, output: &Path, members: &Members, convert: bool) -> Result<(), String> {
     let mut pack = open(path)?;
     fs::create_dir_all(output).map_err(|e| format!("{}: {e}", output.display()))?;
-    let shared = shared_stems(pack.entries().iter().map(|e| e.name.as_str()));
-    let entries: Vec<Entry> = pack
-        .entries()
-        .iter()
-        .filter(|e| members.has(&e.name))
-        .cloned()
+    // A name stored twice (a patch pack's older and newer copy) is written
+    // twice, the later copies under their version.
+    let files = pack::file_names(pack.entries());
+    let shared = shared_stems(files.iter().map(String::as_str));
+    let entries: Vec<(Entry, String)> = (pack.entries().iter().zip(files))
+        .filter(|(e, _)| members.has(&e.name))
+        .map(|(e, file)| (e.clone(), file))
         .collect();
-    for (i, entry) in entries.iter().enumerate() {
+    for (i, (entry, file)) in entries.iter().enumerate() {
         progress::report(i, entries.len());
-        let (dirs, name) = safe_member_path(&entry.name)
+        let (dirs, name) = safe_member_path(file)
             .ok_or_else(|| format!("refusing unsafe member name {:?}", entry.name))?;
         let dir = dirs.iter().fold(output.to_path_buf(), |dir, d| dir.join(d));
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -618,7 +627,7 @@ fn extract(path: &Path, output: &Path, members: &Members, convert: bool) -> Resu
         match pictures {
             Some(pictures) => {
                 let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
-                let stem = if shared.contains(&stem_key(&entry.name)) {
+                let stem = if shared.contains(&stem_key(file)) {
                     format!("{stem}.{}", extension(name))
                 } else {
                     stem.to_owned()

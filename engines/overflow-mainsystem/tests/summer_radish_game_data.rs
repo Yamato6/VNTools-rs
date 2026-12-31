@@ -177,7 +177,7 @@ fn every_pack_rebuilds() {
             .collect();
         let stub = &file[..DATA_OFFSET as usize];
         let mut out = Vec::new();
-        let size = pack::write(&mut out, stub, &members).unwrap();
+        let size = pack::write(&mut out, pack.key(), stub, &members).unwrap();
         assert_eq!(size, out.len() as u64, "{name}: size");
         assert_eq!(&out[..stub.len()], stub, "{name}: stub");
 

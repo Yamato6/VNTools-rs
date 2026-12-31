@@ -17,6 +17,7 @@ What is done, what is open and what comes next.
 | OverflowADV3 | ✅ | ✅ | — | VNRevival 1.0.0 | — |
 | Overflow MainSystem | ✅ | ✅ | — | VNRevival 1.1.0 | — |
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
+| … Summer Radish 2 | ⬜ | ⬜ | — | — | pictures and sound (`.ALP`, stored `.CGD`) |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -166,6 +167,18 @@ done.
 - [x] VNRevival backend (`vnr-summer-radish`, complete in 1.3.0)
 
 </details>
+
+### Overflow MainSystem, XML scripts — サマーラディッシュ２ (`overflow-mainsystem`)
+
+- [x] Identified: modules shared with Ver1.1 are identical; three new ones (`SummerRadish2.sdll`, `SystemVoice.sdll`, `WallPaper.sdll`); packs with another key; patch packs `*000.cmp`
+- [x] Packs: key found from the footer (`pack::KEYS`), patch packs searched as the engine does (`PackGroup`), every pack back byte for byte (unpacked index)
+- [ ] Pictures and sound
+- [ ] XML scripts: every script back byte for byte; functions of the new modules
+- [ ] Text export for translation (PO)
+- [ ] Profiles and saves
+- [ ] Opening movie, screens, wallpapers, system voices, asset census
+- [ ] Fuzz targets
+- [ ] VNRevival backend
 
 ### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)
 

@@ -189,7 +189,14 @@ pub fn open_lpp(path: &Path) -> Result<Box<dyn Pack>, String> {
 
 pub fn open_mainsystem(path: &Path) -> Result<Box<dyn Pack>, String> {
     let mut pack = overflow_mainsystem::Pack::open(path).map_err(text)?;
-    let entries = pack.entries().to_vec();
+    // Later copies of a name (in a patch pack) show under their version.
+    let names = overflow_mainsystem::pack::file_names(pack.entries());
+    let entries: Vec<_> = (pack.entries().iter().zip(names))
+        .map(|(entry, name)| overflow_mainsystem::Entry {
+            name,
+            ..entry.clone()
+        })
+        .collect();
     let is_xml = (entries.iter()).any(|entry| extension(&entry.name) == "xml");
     Ok(older(
         (Engine::MainSystem, 0),

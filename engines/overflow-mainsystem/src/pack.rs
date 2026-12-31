@@ -9,10 +9,13 @@
 //! ```text
 //! members    stored back to back, at absolute offsets
 //! index      u32  unpacked size of the index
-//!            ...  LZ stream (see `lz`) XORed with KEY[i % 16]
-//! footer     4    "PACK" XORed with KEY[0..4]
+//!            ...  LZ stream (see `lz`) XORed with key[i % 16]
+//! footer     4    "PACK" XORed with key[0..4]
 //!            u32  offset of the index
 //! ```
+//!
+//! The 16-byte key depends on the game ([`KEYS`]); [`Pack`] finds it by
+//! trying each known key on the footer.
 //!
 //! The unpacked index is a list of variable-size entries:
 //!
@@ -31,25 +34,39 @@
 //! stream (no XOR).
 //!
 //! The engine opens packs with case folding on (`FUN_10001340(this, 1)`), so
-//! names compare after mapping `a..=z` to uppercase. It also looks for patch
-//! packs `<NAME>000.CMP` to `<NAME>099.CMP` (or `.COM`) next to the main one
-//! and searches them first; none ship with this game.
+//! names compare after mapping `a..=z` to uppercase. It also opens patch
+//! packs `<NAME>099.CMP` down to `<NAME>000.CMP` (or `.COM`) next to the main
+//! one and searches them first ([`PackGroup`]); only Summer Radish 2 ships
+//! some.
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
 use crate::lz::{self, LzError};
 
-/// The 16-byte XOR key of indexes and footers: a `"Binary"` resource of
-/// `Splash.dll` (file offset `0x17fa8`), which `MainSystem.exe` reads in
-/// `FUN_004010c0` and sends to `FileSystem.mod` (`FUN_004032e0`, message
-/// `0x19`; stored by `FUN_100013a0`).
-pub const KEY: [u8; 16] = [
+/// A 16-byte XOR key of indexes and footers.
+pub type Key = [u8; 16];
+
+/// The key of 妹でいこう！ and Summer Radish Vacation!!: a `"Binary"`
+/// resource of `Splash.dll` (file offset `0x17fa8`), which `MainSystem.exe`
+/// reads in `FUN_004010c0` and sends to `FileSystem.mod` (`FUN_004032e0`,
+/// message `0x19`; stored by `FUN_100013a0`). Summer Radish Vacation!!
+/// keeps the same bytes as `BINARY` resource 105 of `SummerRadish.exe`.
+pub const KEY: Key = [
     0x0f, 0x25, 0x3e, 0x5c, 0x2a, 0x4b, 0x77, 0x90, 0x05, 0x8a, 0x8e, 0x46, 0xeb, 0x3d, 0x11, 0x43,
 ];
+/// The key of Summer Radish 2: `BINARY` resource 110 of
+/// `SummerRadish2.exe` (file offset `0x181a0`), whose id the loader passes
+/// to `MainSystem`; `MainSystem.dll` loads it in `MainSystem_CreateWindow`
+/// (`0x100010e0`) and sends it as message `0x19` (`0x100031d0`).
+pub const KEY_SUMMER_RADISH2: Key = [
+    0x6c, 0x14, 0xf2, 0x03, 0xe3, 0x62, 0x32, 0xac, 0x03, 0x04, 0xac, 0xf2, 0xd3, 0x84, 0xf8, 0xca,
+];
+/// Every known key, in the order [`Pack`] tries them.
+pub const KEYS: [Key; 2] = [KEY, KEY_SUMMER_RADISH2];
 /// Footer magic once the key is removed.
 pub const MAGIC: [u8; 4] = *b"PACK";
 /// Size of the footer.
@@ -72,7 +89,7 @@ pub enum PackError {
     Io(#[from] io::Error),
     #[error("file is too small to hold a footer")]
     TooSmall,
-    #[error("footer magic {0:02x?} is not \"PACK\"")]
+    #[error("footer magic {0:02x?} is not \"PACK\" under any known key")]
     BadMagic([u8; 4]),
     #[error("index offset {offset:#x} is outside a {file_size}-byte file")]
     IndexOutOfBounds { offset: u32, file_size: u64 },
@@ -114,6 +131,35 @@ impl Entry {
     }
 }
 
+/// File names for the members of one pack, in index order: the stored name,
+/// except that a name already used (ignoring case) gets the member's `+6`
+/// word before its extension, as `CGMODE.v00000001.INI` (the `.v%08X` form
+/// the saves use). The first member of a name is the one the engine opens by
+/// name. A name still taken after that also gets `.2`, `.3`, ...
+pub fn file_names(entries: &[Entry]) -> Vec<String> {
+    let mut taken = std::collections::HashSet::new();
+    entries
+        .iter()
+        .map(|e| {
+            if taken.insert(fold(&e.name)) {
+                return e.name.clone();
+            }
+            let (stem, ext) = match e.name.rsplit_once('.') {
+                Some((stem, ext)) if !ext.contains('/') => (stem, format!(".{ext}")),
+                _ => (e.name.as_str(), String::new()),
+            };
+            let base = format!("{stem}.v{:08X}", e.reserved);
+            let mut name = format!("{base}{ext}");
+            let mut n = 2;
+            while !taken.insert(fold(&name)) {
+                name = format!("{base}.{n}{ext}");
+                n += 1;
+            }
+            name
+        })
+        .collect()
+}
+
 /// Uppercases `a..=z` only, as the engine's lookups do.
 fn fold(name: &str) -> String {
     name.chars().map(|c| c.to_ascii_uppercase()).collect()
@@ -123,6 +169,7 @@ fn fold(name: &str) -> String {
 #[derive(Debug)]
 pub struct Pack<R> {
     reader: R,
+    key: Key,
     index_offset: u64,
     entries: Vec<Entry>,
 }
@@ -134,9 +181,9 @@ impl Pack<BufReader<File>> {
     }
 }
 
-fn xor_key(data: &mut [u8]) {
+fn xor_key(data: &mut [u8], key: &Key) {
     for (i, b) in data.iter_mut().enumerate() {
-        *b ^= KEY[i % KEY.len()];
+        *b ^= key[i % key.len()];
     }
 }
 
@@ -205,11 +252,15 @@ impl<R: Read + Seek> Pack<R> {
         let mut footer = [0u8; FOOTER_SIZE as usize];
         reader.seek(SeekFrom::Start(file_size - FOOTER_SIZE))?;
         reader.read_exact(&mut footer)?;
-        let mut magic: [u8; 4] = footer[..4].try_into().unwrap();
-        xor_key(&mut magic);
-        if magic != MAGIC {
-            return Err(PackError::BadMagic(magic));
-        }
+        let stored: [u8; 4] = footer[..4].try_into().unwrap();
+        let key = *KEYS
+            .iter()
+            .find(|key| {
+                let mut magic = stored;
+                xor_key(&mut magic, key);
+                magic == MAGIC
+            })
+            .ok_or(PackError::BadMagic(stored))?;
         let index_offset = u32::from_le_bytes(footer[4..].try_into().unwrap());
         let index_start = u64::from(index_offset);
         if index_start + 4 > file_size - FOOTER_SIZE {
@@ -228,15 +279,22 @@ impl<R: Read + Seek> Pack<R> {
         }
         let mut packed = vec![0u8; (file_size - FOOTER_SIZE - index_start - 4) as usize];
         reader.read_exact(&mut packed)?;
-        xor_key(&mut packed);
+        xor_key(&mut packed, &key);
         let (raw, _) = lz::decompress(&packed, size as usize)?;
         let entries = parse_index(&raw, index_start)?;
 
         Ok(Self {
             reader,
+            key,
             index_offset: index_start,
             entries,
         })
+    }
+
+    /// The key the footer matched, which [`write`] takes to make a pack
+    /// of the same game.
+    pub fn key(&self) -> &Key {
+        &self.key
     }
 
     /// Offset of the index, which is also the end of the member data.
@@ -249,10 +307,18 @@ impl<R: Read + Seek> Pack<R> {
         &self.entries
     }
 
-    /// Finds a member by name, ignoring ASCII case like the engine.
+    /// Finds a member by name, ignoring ASCII case like the engine: the
+    /// first one of that name (`Pack_OpenMember` `0x100043f0`).
     pub fn find(&self, name: &str) -> Option<&Entry> {
         let key = fold(name);
         self.entries.iter().find(|e| fold(&e.name) == key)
+    }
+
+    /// Finds the first member of a name whose `+6` word is `version`
+    /// (`Pack_OpenMemberVersion` `0x10004610`).
+    pub fn find_version(&self, name: &str, version: u32) -> Option<&Entry> {
+        let key = fold(name);
+        (self.entries.iter()).find(|e| e.reserved == version && fold(&e.name) == key)
     }
 
     /// Reads a member as stored (still compressed if it is).
@@ -275,6 +341,93 @@ impl<R: Read + Seek> Pack<R> {
             },
             e => e,
         })
+    }
+}
+
+/// A pack with its patch packs, searched in the engine's order
+/// (`PackGroup_Open` `0x100035f0` in Summer Radish Vacation!!'s and Summer
+/// Radish 2's `FileSystem.mod`): `<NAME>099` down to `<NAME>000`, then
+/// `<NAME>` itself; at each step `.CMP` before `.COM`. A member resolves to
+/// the first pack that has it (`PackGroup_OpenMember` `0x10001cf0`), so a
+/// patch pack hides the main pack's member of the same name, unless a
+/// version is asked for and only the main pack has that one.
+#[derive(Debug)]
+pub struct PackGroup {
+    packs: Vec<(PathBuf, Pack<BufReader<File>>)>,
+}
+
+impl PackGroup {
+    /// Opens the group `name` (`"SCRIPT"`, ...) in `folder`. File names
+    /// match in any case. Fails if the main pack is missing, as the engine
+    /// does.
+    pub fn open(folder: impl AsRef<Path>, name: &str) -> Result<Self, PackError> {
+        let folder = folder.as_ref();
+        let mut files = std::collections::HashMap::new();
+        for item in std::fs::read_dir(folder)? {
+            let item = item?;
+            if let Some(file) = item.file_name().to_str() {
+                files.entry(fold(file)).or_insert_with(|| item.path());
+            }
+        }
+        let name = fold(name);
+        let find = |stem: &str| {
+            ["CMP", "COM"]
+                .iter()
+                .find_map(|ext| files.get(&format!("{stem}.{ext}")).cloned())
+        };
+        let mut paths: Vec<PathBuf> = (0..100)
+            .rev()
+            .filter_map(|n| find(&format!("{name}{n:03}")))
+            .collect();
+        let main = find(&name).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{}: no {name}.CMP", folder.display()),
+            )
+        })?;
+        paths.push(main);
+        let packs = paths
+            .into_iter()
+            .map(|path| Ok((path.clone(), Pack::open(&path)?)))
+            .collect::<Result<_, PackError>>()?;
+        Ok(Self { packs })
+    }
+
+    /// The packs in search order (patch packs first, the main pack last).
+    pub fn packs(&self) -> impl Iterator<Item = (&Path, &Pack<BufReader<File>>)> {
+        self.packs.iter().map(|(path, pack)| (path.as_path(), pack))
+    }
+
+    /// The member the engine opens for `name`: the pack it is in (an index
+    /// into [`packs`](Self::packs)) and its entry.
+    pub fn find(&self, name: &str) -> Option<(usize, &Entry)> {
+        (self.packs.iter().enumerate()).find_map(|(i, (_, pack))| Some((i, pack.find(name)?)))
+    }
+
+    /// As [`find`](Self::find), for a member of a given `+6` word, as the
+    /// engine opens a script a save names (`FileSystem_OpenVersion`
+    /// `0x10001f70`).
+    pub fn find_version(&self, name: &str, version: u32) -> Option<(usize, &Entry)> {
+        (self.packs.iter().enumerate())
+            .find_map(|(i, (_, pack))| Some((i, pack.find_version(name, version)?)))
+    }
+
+    /// Reads and unpacks the member `name` resolves to.
+    pub fn read(&mut self, name: &str) -> Option<Result<Vec<u8>, PackError>> {
+        let (i, entry) = self.find(name)?;
+        let entry = entry.clone();
+        Some(self.packs[i].1.read(&entry))
+    }
+
+    /// Every member name the group resolves, each once, in the order the
+    /// packs are searched.
+    pub fn names(&self) -> Vec<&str> {
+        let mut seen = std::collections::HashSet::new();
+        (self.packs.iter())
+            .flat_map(|(_, pack)| pack.entries())
+            .filter(|e| seen.insert(fold(&e.name)))
+            .map(|e| e.name.as_str())
+            .collect()
     }
 }
 
@@ -303,11 +456,13 @@ pub struct NewMember<'a> {
     pub reserved: u32,
 }
 
-/// Writes a pack the engine can read. `stub` is placed before the members
+/// Writes a pack the engine can read with `key` (the game's, see [`KEYS`]).
+/// `stub` is placed before the members
 /// (the shipped packs carry a `0x6400`-byte DLL there; an empty stub works
 /// for this crate's reader). Returns the bytes written.
 pub fn write<W: Write>(
     out: &mut W,
+    key: &Key,
     stub: &[u8],
     members: &[NewMember<'_>],
 ) -> Result<u64, PackError> {
@@ -338,10 +493,10 @@ pub fn write<W: Write>(
     let index_offset = pos;
     out.write_all(&(index.len() as u32).to_le_bytes())?;
     let mut packed = lz::compress(&index);
-    xor_key(&mut packed);
+    xor_key(&mut packed, key);
     out.write_all(&packed)?;
     let mut magic = MAGIC;
-    xor_key(&mut magic);
+    xor_key(&mut magic, key);
     out.write_all(&magic)?;
     out.write_all(&(index_offset as u32).to_le_bytes())?;
     Ok(index_offset + 4 + packed.len() as u64 + FOOTER_SIZE)
@@ -369,9 +524,15 @@ mod tests {
                 reserved: 0,
             },
         ];
+        for key in KEYS {
+            let mut buf = Vec::new();
+            let len = write(&mut buf, &key, &[0x4d, 0x5a], &members).unwrap();
+            assert_eq!(len, buf.len() as u64);
+            let pack = Pack::from_reader(Cursor::new(buf)).unwrap();
+            assert_eq!(pack.key(), &key);
+        }
         let mut buf = Vec::new();
-        let len = write(&mut buf, &[0x4d, 0x5a], &members).unwrap();
-        assert_eq!(len, buf.len() as u64);
+        write(&mut buf, &KEY, &[0x4d, 0x5a], &members).unwrap();
         let mut pack = Pack::from_reader(Cursor::new(buf)).unwrap();
         assert_eq!(pack.entries().len(), 2);
         let e = pack.find("718SE.SCR").unwrap().clone();
@@ -381,6 +542,103 @@ mod tests {
         let e = pack.entries()[1].clone();
         assert_eq!((e.offset, e.size), (2 + pack.entries()[0].size, 4));
         assert_eq!(pack.read(&e).unwrap(), b"OggS");
+    }
+
+    fn entry(name: &str, reserved: u32) -> Entry {
+        Entry {
+            name: name.into(),
+            offset: 0,
+            size: 0,
+            flags: 0,
+            reserved,
+        }
+    }
+
+    #[test]
+    fn file_names_keep_copies_apart() {
+        let entries = [
+            entry("CGMODE.INI", 0),
+            entry("cgmode.ini", 1),
+            entry("CONFIG.INI", 0),
+            entry("CGMODE.INI", 1),
+            entry("DIR.X/NOEXT", 0),
+            entry("DIR.X/NOEXT", 2),
+        ];
+        assert_eq!(
+            file_names(&entries),
+            [
+                "CGMODE.INI",
+                "cgmode.v00000001.ini",
+                "CONFIG.INI",
+                "CGMODE.v00000001.2.INI",
+                "DIR.X/NOEXT",
+                "DIR.X/NOEXT.v00000002",
+            ]
+        );
+    }
+
+    #[test]
+    fn find_version_skips_other_versions() {
+        let members = [
+            NewMember {
+                name: "A.INI",
+                data: b"old",
+                compress: false,
+                reserved: 0,
+            },
+            NewMember {
+                name: "a.ini",
+                data: b"new",
+                compress: false,
+                reserved: 1,
+            },
+        ];
+        let mut buf = Vec::new();
+        write(&mut buf, &KEY, &[], &members).unwrap();
+        let mut pack = Pack::from_reader(Cursor::new(buf)).unwrap();
+        let first = pack.find("a.INI").unwrap().clone();
+        assert_eq!(pack.read(&first).unwrap(), b"old");
+        let second = pack.find_version("A.ini", 1).unwrap().clone();
+        assert_eq!(pack.read(&second).unwrap(), b"new");
+        assert!(pack.find_version("A.INI", 2).is_none());
+    }
+
+    #[test]
+    fn group_searches_patches_first() {
+        let dir = std::env::temp_dir().join(format!("ms-group-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pack = |file: &str, members: &[(&str, &[u8], u32)]| {
+            let members: Vec<_> = (members.iter())
+                .map(|&(name, data, reserved)| NewMember {
+                    name,
+                    data,
+                    compress: true,
+                    reserved,
+                })
+                .collect();
+            let mut buf = Vec::new();
+            write(&mut buf, &KEY_SUMMER_RADISH2, &[], &members).unwrap();
+            std::fs::write(dir.join(file), buf).unwrap();
+        };
+        pack("Script.cmp", &[("A.XML", b"a0", 0), ("B.XML", b"b0", 0)]);
+        pack("SCRIPT000.cmp", &[("A.XML", b"a1", 1)]);
+        pack("script001.COM", &[("B.XML", b"b2", 2)]);
+        pack("OTHER.cmp", &[]);
+
+        let mut group = PackGroup::open(&dir, "script").unwrap();
+        let files: Vec<_> = group
+            .packs()
+            .map(|(p, _)| p.file_name().unwrap().to_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(files, ["script001.COM", "SCRIPT000.cmp", "Script.cmp"]);
+        assert_eq!(group.read("a.xml").unwrap().unwrap(), b"a1");
+        assert_eq!(group.read("B.XML").unwrap().unwrap(), b"b2");
+        assert!(group.read("C.XML").is_none());
+        assert_eq!(group.find_version("A.XML", 0).unwrap().0, 2);
+        assert_eq!(group.find_version("B.XML", 0).unwrap().0, 2);
+        assert_eq!(group.names(), ["B.XML", "A.XML"]);
+        assert!(PackGroup::open(&dir, "MISSING").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

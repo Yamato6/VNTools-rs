@@ -1,5 +1,6 @@
 // Names the functions of サマー・ラディッシュ・バケーション！！ Ver1.1's modules
-// that engines/overflow-mainsystem/FORMATS.md refers to in "XML scripts". The game
+// (and of Summer Radish 2's where they differ) that
+// engines/overflow-mainsystem/FORMATS.md refers to. The game
 // splits its engine into many modules; this script holds one table per
 // module and picks it by the SHA-256 of the open program, so a module of
 // another build (D16) is refused instead of named at the wrong addresses.
@@ -329,8 +330,34 @@ public class SummerRadishNameFunctions extends GhidraScript {
     };
 
     // module\FileSystem.mod: files, packs and the StackWorkFile1.0 wrapper.
+    // Summer Radish 2 ships the same file.
     private static final Object[][] FILESYSTEM_MOD = {
         {0x100010b0L, "FileSystem_OpenWorkFile"},
+        {0x10001c90L, "PackGroup_Find"},
+        {0x10001cf0L, "PackGroup_OpenMember"},
+        {0x10001dd0L, "PackGroup_MemberInfo"},
+        {0x10001ed0L, "FileSystem_Open"},
+        {0x10001f70L, "FileSystem_OpenVersion"},
+        {0x10002f20L, "PackGroup_Close"},
+        {0x10003450L, "PackGroup_CloseAll"},
+        {0x100035f0L, "PackGroup_Open"},
+        {0x10003aa0L, "Service01_Open"},
+        {0x10003b60L, "Service07_OpenVersion"},
+        {0x10004160L, "Pack_Open"},
+        {0x100043f0L, "Pack_OpenMember"},
+        {0x10004520L, "Pack_MemberInfo"},
+        {0x10004610L, "Pack_OpenMemberVersion"},
+    };
+
+    // SummerRadish2.exe (Summer Radish 2): the loader.
+    private static final Object[][] SUMMERRADISH2_EXE = {
+        {0x00401000L, "Loader_RunMainSystem"},
+    };
+
+    // MainSystem.dll of Summer Radish 2: the engine core.
+    private static final Object[][] SUMMERRADISH2_MAINSYSTEM = {
+        {0x100010e0L, "MainSystem_CreateWindow"},
+        {0x100031d0L, "FileSystem_SetPackKey"},
     };
 
     // module\PopupMenu.sdll: the right-click menu.
@@ -364,7 +391,9 @@ public class SummerRadishNameFunctions extends GhidraScript {
         Map.entry("7ccd82f226e22e2a74ecf87251eeadca7ec9a5c50506b8d7a69bfd246423bb14", CONFIG_SDLL),
         Map.entry("e1dea58b10557d9e08f2460a073354e2bd9ff3db6bd202ea47e871ec2098eabb", LOCALPROFILE_MOD),
         Map.entry("edaabb1f00d0ddbc8795f201da1c938dcf605a524e4fcc3fd9fbdf59d20776a9", POPUPMENU_SDLL),
-        Map.entry("975f5dfc67b2715a63d317a3fc77f149e622a78ceac0bca64398466d96c49072", FILESYSTEM_MOD));
+        Map.entry("975f5dfc67b2715a63d317a3fc77f149e622a78ceac0bca64398466d96c49072", FILESYSTEM_MOD),
+        Map.entry("ed8c8a66ba6d6eccc02e59685954ee3b3d2518e98d842093cf481fd3b2916f04", SUMMERRADISH2_EXE),
+        Map.entry("0cb05887d35ba41fbb9f4dc64dc6116f3955faaabefd2d3544a1bce9bc4f97ab", SUMMERRADISH2_MAINSYSTEM));
 
     private int created, renamed, kept, missing;
     private boolean overwrite;

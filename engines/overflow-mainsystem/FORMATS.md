@@ -4,8 +4,8 @@ The files of Overflow's modular engine, in its two generations.
 
 | | First generation | Second generation, with XML scripts |
 |---|---|---|
-| **Game read** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002) | サマー・ラディッシュ・バケーション！！ Ver1.1 (2004) |
-| **Where** | the first sections | [Summer Radish Vacation!!](#summer-radish-vacation) |
+| **Game read** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002) | サマー・ラディッシュ・バケーション！！ Ver1.1 (2004), サマーラディッシュ２ (2004) |
+| **Where** | the first sections | [Summer Radish Vacation!!](#summer-radish-vacation), [Summer Radish 2](#summer-radish-2) |
 | **Addresses** | of its modules | of its own modules, which are different |
 
 **What is where**
@@ -29,6 +29,7 @@ engine's modules, or "inferred" when it comes only from the data.
 * [Scripts (`.scr`)](#scripts-scr)
 * [Saves (`SAVE\`, `scrth.dll`)](#saves-save-scrthdll)
 * [Summer Radish Vacation!!](#summer-radish-vacation)
+* [Summer Radish 2](#summer-radish-2)
 
 ## Install layout
 
@@ -685,8 +686,11 @@ SAVE\              GLOBAL.DAT, LOCALnnnn.DAT, SMRADISH.INI (written on first run
 
 ### Packs
 
-Same `.CMP` layout, key and LZ as above. Checked on all 5 976 members
-(`tests/summer_radish_game_data.rs`):
+Same `.CMP` layout, key and LZ as above. The key is `BINARY` resource 105
+of `SummerRadish.exe` (file offset `0x19280`) instead of a `Splash.dll`
+resource: the loader passes `MainSystem` a block with the instance, the
+title, resource ids (the fourth names the key) and the module folder.
+Checked on all 5 976 members (`tests/summer_radish_game_data.rs`):
 
 | Pack          | Members | Contents                                                  |
 |---------------|--------:|-----------------------------------------------------------|
@@ -697,6 +701,30 @@ Same `.CMP` layout, key and LZ as above. Checked on all 5 976 members
 | `VOICE.cmp`   |    5236 | `.ogg` (stored)                                           |
 
 All members but Ogg and `.CHR` are compressed.
+
+`FileSystem.mod` (sha256 `975f5dfc…`, the same file in Summer Radish 2)
+keeps packs in named groups. `PackGroup_Open` (`0x100035f0`) opens group
+`<name>` from `WorkDirectory` + `PackFolder` (from `CurrentDirectory` +
+`CurrentPackFolder` when neither `<name>.CMP` nor `.COM` is there): every
+patch pack `<name>099` down to `<name>000` it finds (`.CMP`, else `.COM`),
+then `<name>.CMP` (else `.COM`), which must exist. `Pack_Open`
+(`0x10004160`) reads each, with the key in `DAT_10011ef8`.
+
+A path `<group>/<member>` opens through module service 1 (`Service01_Open`
+`0x10003aa0` → `FileSystem_Open` `0x10001ed0`): `PackGroup_OpenMember`
+(`0x10001cf0`) tries the group's packs in that order and takes the first
+entry of that name in the first pack that has one (`Pack_OpenMember`
+`0x100043f0`). A path that starts with `/` or a drive (`X:` / `X\`) is a
+plain file; a member no pack has falls back to a plain file of that
+path. Service 7 (`Service07_OpenVersion` `0x10003b60` →
+`FileSystem_OpenVersion` `0x10001f70`) also asks for the `+6` word
+(`Pack_OpenMemberVersion` `0x10004610`), so a save made before a patch
+still finds the script version it names in the main pack.
+
+`overflow_mainsystem::PackGroup` searches the same way. `pack::file_names`
+gives a later member of a name already used `.v%08X` (its `+6` word) before
+the extension, which `vntools ms extract` and the browser use so that no
+copy overwrites another.
 
 Member names may hold folders, separated by `/`, up to two deep:
 `ADDCHAR/ST_YHK2a.CHR`, `BGM/INTORO/…ogg`. GRAPHIC uses `ADDCHAR` (20
@@ -1902,3 +1930,93 @@ Members nothing names:
   scene takes (16 `JISHUTSU2_`, 12 `PRORO2_`, 10 `LASTDAY_`, 7 `MORNING_`,
   2 `TOMARU_` and one each of `JISHITSU_`, `NATUHI_`, `RINARIO_` and
   `YOHKO3_`).
+
+## Summer Radish 2
+
+サマーラディッシュ２ (Overflow, 2004) runs the same MainSystem generation
+as Summer Radish Vacation!! Ver1.1: every module the two share is
+byte-identical (`FileSystem.mod`, `SCRIPT.mod`, `Message`, `Graphic`,
+`Sound`, `Engine`, `NameEntry`, `EasyTitle`, `EasyOmakeMode`, `Config`,
+`PopupMenu`, `GObj_*`, xerces), so the addresses above hold for them.
+`MainSystem.dll` and the exe differ.
+
+### Install layout
+
+```text
+SummerRadish2.exe  loader (sha256 ed8c8a66…)
+MainSystem.dll     engine core (sha256 0cb05887…)
+SRadish2.conf      Shift-JIS key = value file, in place of PROPERTY.CNF:
+                   ApplicationName = SummerRadish2, PackFolder = PACK\,
+                   CurrentPackFolder = DISC1\PACK\, the same INI-* lines
+ENGINE.INI         profile ("StackWorkFile1.0")
+opening.mpg        opening movie
+module\            the 1.1 modules, with SummerRadish2.sdll (in place of
+                   SummerRadish.sdll), SystemVoice.sdll and WallPaper.sdll
+PACK\*.cmp         data packs and patch packs
+SAVE\              GLOBAL.DAT, SummerRadish2.INI
+```
+
+The loader (`Loader_RunMainSystem` `0x401000`) calls `MainSystem` with a
+block that `MainSystem.dll` reads (`MainSystem` `0x100014a0`,
+`MainSystem_CreateWindow` `0x100010e0`):
+
+| Offset | Value | Use |
+|--------|-------|-----|
+| +0x00 | instance | resources come from the exe |
+| +0x04 | `"Summer Radish 2"` | window title |
+| +0x08 | 105 | bitmap whose `BITMAPINFOHEADER` width and height size the window |
+| +0x0C | 106 | icon |
+| +0x10 | 107 | small icon |
+| +0x14 | 110 | `"Binary"` resource: the 16-byte pack key, copied to `DAT_1000fd00` |
+| +0x18 | `"module"` | module folder (`FUN_100019d0`, then `SetCurrentDirectoryA`) |
+| +0x1C | 1 | ask for the disc (`CurrentDiscNo`) |
+| +0x20 | 0 | passed to the disc check |
+| +0x24 | `"SRadish2.conf"` | property file |
+
+After the first module is loaded and the property file read,
+`FileSystem_SetPackKey` (`0x100031d0`) sends the key to `FileSystem.mod` as
+module message `0x19`, as 妹でいこう！'s `MainSystem.exe` does, before the
+other modules load.
+
+### Packs
+
+Same `.CMP` layout and LZ, **another key**:
+`6c 14 f2 03 e3 62 32 ac 03 04 ac f2 d3 84 f8 ca`, `BINARY` resource 110 of
+`SummerRadish2.exe` (file offset `0x181a0`; see the table above). `Pack` tries every known key
+on the footer (`pack::KEYS`) and keeps the one that gives `"PACK"`;
+`pack::write` takes the key. Every pack carries the same `0x6400`-byte
+stub. Checked on all 7 823 members (`tests/summer_radish2_game_data.rs`):
+every member reads, every LZ stream ends at its member's end, every
+unpacked index rebuilds byte for byte.
+
+| Pack          | Members | Contents |
+|---------------|--------:|----------|
+| `GRAPHIC.cmp` |     586 | 39 `.BGD` and 236 `.CGD` (stored), 253 `.CHR`, 29 `ALPMASK/*.ALP`, 11 `.CMAP`, 18 `.TEXB` |
+| `INI.cmp`     |      10 | `.INI` |
+| `SCRIPT.cmp`  |      65 | `.XML` scripts |
+| `SOUND.cmp`   |     144 | `.ogg` (stored) under `BGM/`, `BGM/INTORO/`, `SE/`, `SE/SELMAP/`, `SE/SELUNI/` |
+| `VOICE.cmp`   |    6955 | `.ogg` (stored) in 39 folders, and `S2_RIKA/*.wav` (1) |
+
+Unlike 1.1, `.BGD` and `.CGD` are stored and `.CHR` compressed; `.CMAP`
+and `.TEXB` come both ways. `.ALP` is new.
+
+### Patch packs
+
+Four patch packs ship (dated 2004-08-10/12). `GRAPHIC000.cmp` (2 members),
+`INI000.cmp` (4), `SCRIPT000.cmp` (53) and `VOICE000.cmp` (4) are searched
+before their main packs, so what the game opens is:
+
+| Group     | Names | From the patch | Differ from the main pack | Only in the patch |
+|-----------|------:|---------------:|--------------------------:|-------------------|
+| `GRAPHIC` |   586 |              2 |                         2 | |
+| `INI`     |    10 |              2 |                         2 | |
+| `SCRIPT`  |    65 |             53 |                        44 | |
+| `SOUND`   |   144 |              0 |                         0 | |
+| `VOICE`   |  6957 |              4 |                         2 | `S2_TOMA3/1478.ogg`, `WaveOgg.rb` |
+
+The `+6` word is 0 in the main packs and 1 in every member of
+`SCRIPT000.cmp`, the new version a save records. `INI000.cmp` holds
+`CGMODE.INI` and `CONFIG.INI` twice: first with `+6` word 0, then with 1.
+Opened by name, the engine takes the first, whose `CONFIG.INI` reads
+`Version 1.0  update 1` and changes a font colour; the second copy differs
+from it only in reading `Version 1.0`.
