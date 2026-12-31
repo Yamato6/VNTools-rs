@@ -661,6 +661,40 @@ fn summer_radish2_scripts_follow_the_engine() {
     assert_eq!((c.literal, c.whole_file, c.dynamic), (385, 6, 101));
 }
 
+/// The pictures the screens of `SummerRadish2.sdll` name in code, besides
+/// those of `SUMMER_RADISH2_MAPS` (FORMATS.md, "Summer Radish 2" > "The
+/// game's own module").
+const MODULE_PICTURES: [&str; 15] = [
+    "MAP/FACE.TEXB",
+    "MAP/TIME.TEXB",
+    "MAP/MAPNAME.TEXB",
+    "UNIFORM/UNICHOICE.CGD",
+    "UNIFORM/UNICHOICE.CMAP",
+    "UNIFORM/UNICHOICE.TEXB",
+    "UNIFORM/KAKUNIN.CMAP",
+    "UNIFORM/KAKUNIN.TEXB",
+    "UNIFORM/DECCRU.CGD",
+    "UNIFORM/DECLEM.CGD",
+    "UNIFORM/DECSUK.CGD",
+    "KANJYO/BASE0.CGD",
+    "KANJYO/BASE1.CGD",
+    "KANJYO/BASE2.CGD",
+    "KANJYO/HART.TEXB",
+];
+
+/// The sound effects (`SOUND/SE/`) those screens play.
+const MODULE_SOUNDS: [&str; 9] = [
+    "SELMAP/016",
+    "SELMAP/018",
+    "SELUNI/000",
+    "SELUNI/002",
+    "SELUNI/004",
+    "SELUNI/006",
+    "SELUNI/008",
+    "SELUNI/010",
+    "SELUNI/014",
+];
+
 /// Every call fits the signature of its handler, but for two slips the
 /// handlers let pass (FORMATS.md, "Summer Radish 2" > "Scripts"); every
 /// picture and sound named from constants is a member.
@@ -734,7 +768,16 @@ fn summer_radish2_function_calls_fit_their_handlers() {
     let (uniform, event_uniform) = UNIFORM_BASES[1];
     let uniforms = [uniform, uniform + 1, uniform + 2];
     let event_uniforms = [event_uniform, event_uniform + 1, event_uniform + 2];
-    let set_by_modules = [("制服番号", &uniforms[..]), ("EV制服", &event_uniforms[..])];
+    // `Config.sdll` sets `HAIR<name>` to 0x10000 or 0 (the `_h` events) for
+    // the heroines whose `CHRnnnCgFlag` has bit 0x8000.
+    let hair = [0, 0x1_0000];
+    let set_by_modules = [
+        ("制服番号", &uniforms[..]),
+        ("EV制服", &event_uniforms[..]),
+        ("HAIRりでる", &hair[..]),
+        ("HAIRさゆら", &hair[..]),
+        ("HAIRりん", &hair[..]),
+    ];
     for call in common::scripts::picture_calls(&scripts, &set_by_modules) {
         // The affection meter: `LOVE…` = the affection, 0 to 10, plus
         // 0x2000 (two digits) when above 0.
@@ -804,45 +847,19 @@ fn summer_radish2_function_calls_fit_their_handlers() {
             ("WIPE(INT, INT)".to_string(), 1)
         ])
     );
-    // The rest are events whose suffix is `EV制服` + `HAIR<heroine>`.
-    assert_eq!((pictures, unresolved), (6_756, 47));
+    // 47 events add `EV制服` and `HAIR<heroine>`: both ways of each are members.
+    assert_eq!((pictures, unresolved), (6_954, 0));
 
     // The screens of `SummerRadish2.sdll` name their pictures and sounds in
     // code (FORMATS.md, "Summer Radish 2" > "The game's own module").
     for path in SUMMER_RADISH2_MAPS
         .iter()
         .flat_map(|m| [m.picture, m.click_map, m.chips])
-        .chain([
-            "MAP/FACE.TEXB",
-            "MAP/TIME.TEXB",
-            "MAP/MAPNAME.TEXB",
-            "UNIFORM/UNICHOICE.CGD",
-            "UNIFORM/UNICHOICE.CMAP",
-            "UNIFORM/UNICHOICE.TEXB",
-            "UNIFORM/KAKUNIN.CMAP",
-            "UNIFORM/KAKUNIN.TEXB",
-            "UNIFORM/DECCRU.CGD",
-            "UNIFORM/DECLEM.CGD",
-            "UNIFORM/DECSUK.CGD",
-            "KANJYO/BASE0.CGD",
-            "KANJYO/BASE1.CGD",
-            "KANJYO/BASE2.CGD",
-            "KANJYO/HART.TEXB",
-        ])
+        .chain(MODULE_PICTURES)
     {
         assert!(members.contains(&path.to_uppercase()), "{path} missing");
     }
-    for se in [
-        "SELMAP/016",
-        "SELMAP/018",
-        "SELUNI/000",
-        "SELUNI/002",
-        "SELUNI/004",
-        "SELUNI/006",
-        "SELUNI/008",
-        "SELUNI/010",
-        "SELUNI/014",
-    ] {
+    for se in MODULE_SOUNDS {
         assert!(sounds.contains(&format!("SE/{se}.OGG")), "SE/{se} missing");
     }
     // `移動場所` is only compared with place numbers, and every `CHAR_`
@@ -1088,7 +1105,12 @@ fn summer_radish2_profiles_read_and_rebuild() {
             .cloned()
             .collect()
     };
-    // In every copy two sections say COUNT = 2 and list one picture.
+    // In every copy two sections say COUNT = 2 but give `CG000` twice: the
+    // later value wins and entry 1 has no key, so it never unlocks.
+    let cg = &profiles["CGMODE.INI"];
+    assert_eq!(cg.get("GRAPHIC013", "CG000"), Some("ev14b"));
+    assert_eq!(cg.get("GRAPHIC015", "CG000"), Some("ev16_h"));
+    assert_eq!(cg.get("GRAPHIC015", "FLAG000"), Some("$CG0034"));
     let short = |extra: &[(&str, &str)]| -> Vec<(String, String)> {
         [("GRAPHIC013", "CG001"), ("GRAPHIC015", "CG001")]
             .iter()
@@ -1172,7 +1194,7 @@ fn first_text_of_resource(xml: &str, no: u16) -> Option<&str> {
 #[test]
 fn summer_radish2_saves_parse_and_rebuild() {
     use overflow_mainsystem::ini::Profile;
-    use overflow_mainsystem::xml_save::{GlobalData, LocalData, Record};
+    use overflow_mainsystem::xml_save::{GlobalData, LocalData, Record, slots};
     let Some(dir) = pack_dir() else {
         eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
         return;
@@ -1242,15 +1264,442 @@ fn summer_radish2_saves_parse_and_rebuild() {
             let title = profile
                 .get("SaveData", &format!("Title{slot:03}"))
                 .unwrap_or_else(|| panic!("slot {slot} has a file but no title"));
-            assert!(
-                title.ends_with('分') && !title.contains('\u{3000}'),
-                "{title}"
+            // `EasySaveLoad.sdll`'s format: 1.1's without `　` + progress.
+            let numbers: Vec<u16> = title
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|n| !n.is_empty())
+                .map(|n| n.parse().unwrap())
+                .collect();
+            let weekday = "日月火水木金土"
+                .chars()
+                .position(|w| title.contains(&format!("({w})")))
+                .unwrap();
+            let [year, month, day, hour, minute] = numbers[..] else {
+                panic!("{title}");
+            };
+            let want = slots::title(
+                year,
+                month as u8,
+                day as u8,
+                weekday as u8,
+                hour as u8,
+                minute as u8,
+                "",
             );
-            let comment = profile.get("SaveData", &format!("Comment{slot:03}"));
-            assert_eq!(comment, last.as_deref(), "slot {slot}");
+            assert_eq!(title, want.trim_end_matches('\u{3000}'));
+            // The taken text, cut to 31 units (32 with the dropped space).
+            let comment = profile
+                .get("SaveData", &format!("Comment{slot:03}"))
+                .unwrap();
+            assert!(comment.encode_utf16().count() <= 31);
+            assert_eq!(Some(comment), last.as_deref(), "slot {slot}");
             locals += 1;
         }
     }
     assert_eq!(globals, 1);
     assert!(locals > 0);
+}
+
+/// `opening.mpg`, the movie `S2_000.XML` plays with `PLAYMOVIE` from the
+/// game folder: a plain MPEG-1 program stream, read by the `mpeg1` crate.
+/// Only the headers are checked here; `mpeg1`'s reference test compares
+/// every frame and sample with another decoder (FORMATS.md).
+#[test]
+fn summer_radish2_opening_movie_reads() {
+    let Some(dir) = std::env::var_os("SUMMER_RADISH2_GAME_DIR") else {
+        return;
+    };
+    let data = fs::read(PathBuf::from(dir).join("opening.mpg")).unwrap();
+    let streams = mpeg1::ps::elementary_streams(&data).unwrap();
+    // Padding packets (0xBE) are left out.
+    assert_eq!(streams.keys().copied().collect::<Vec<_>>(), [0xC0, 0xE0]);
+
+    let v = mpeg1::video::summary(&streams[&0xE0]);
+    let seq = v.sequence.as_ref().unwrap();
+    assert_eq!((seq.width, seq.height, seq.frame_rate_code), (640, 480, 5));
+    assert_eq!(v.pictures.len(), 2880);
+    assert_eq!(v.gops, 185);
+    assert_eq!(
+        (
+            v.count(mpeg1::PictureType::I),
+            v.count(mpeg1::PictureType::P),
+            v.count(mpeg1::PictureType::B)
+        ),
+        (185, 900, 1795)
+    );
+
+    let audio = &streams[&0xC0];
+    let h = mpeg1::AudioHeader::parse(audio[..4].try_into().unwrap()).unwrap();
+    assert_eq!((h.layer, h.sample_rate, h.bit_rate), (2, 44_100, 192_000));
+    assert_eq!(h.channels(), 2);
+}
+
+/// What the scripts, `SummerRadish2.sdll` and the INIs the engine opens ask
+/// for, against the members of the packs it reads (`PackGroup`: the patch
+/// packs first), names compared in upper case (FORMATS.md, "Summer Radish
+/// 2" > "Asset census").
+#[test]
+fn summer_radish2_asset_census() {
+    use overflow_mainsystem::ini::Profile;
+    use overflow_mainsystem::xml_script::{
+        ResourceView, SUMMER_RADISH2_MAPS, UNIFORM_BASES, picture_suffix,
+    };
+    let Some(dir) = pack_dir() else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    let upper = |name| -> BTreeSet<String> {
+        let group = PackGroup::open(&dir, name).unwrap();
+        group.names().iter().map(|n| n.to_uppercase()).collect()
+    };
+    let (graphics, sounds, voices) = (upper("GRAPHIC"), upper("SOUND"), upper("VOICE"));
+    let script_names = upper("SCRIPT");
+    let scripts = summer_radish2_scripts(&dir);
+    let mut group = PackGroup::open(&dir, "INI").unwrap();
+    let mut inis = BTreeMap::new();
+    for name in group
+        .names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>()
+    {
+        let data = group.read(&name).unwrap().unwrap();
+        inis.insert(name.to_uppercase(), Profile::parse(&data));
+    }
+
+    // Upper-cased members asked for, per pack.
+    let (mut graphic, mut sound, mut voice) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    // Pictures and sounds asked for that no member has.
+    let mut missing: BTreeSet<String> = BTreeSet::new();
+    let mut need =
+        |set: &mut BTreeSet<String>, have: &BTreeSet<String>, name: String, who: &str| {
+            let name = name.to_uppercase();
+            if !have.contains(&name) {
+                missing.insert(format!("{who}: {name}"));
+            }
+            set.insert(name);
+        };
+
+    // Scripts. Every message names a voice; per text colour set (the
+    // speaker, `CHRnnn` of CONFIG.INI): (with a file, without).
+    let mut by_speaker: BTreeMap<i32, (usize, usize)> = BTreeMap::new();
+    // Heroine lines (sets 1 to 4) without a file, per script.
+    let mut silent: BTreeMap<String, usize> = BTreeMap::new();
+    let (mut messages, mut unnamed) = (0, 0);
+    for (file, script) in &scripts {
+        for n in script.walk() {
+            if let Some(ResourceView::Message(m)) = n.resource_view() {
+                messages += 1;
+                assert_eq!(m.renamed_voice, None);
+                let Some(v) = m.voice else {
+                    unnamed += 1;
+                    continue;
+                };
+                let v = format!("{v}.OGG").to_uppercase();
+                let speaker = m.style & 0xFFF;
+                let counts = by_speaker.entry(speaker).or_default();
+                if voices.contains(&v) {
+                    counts.0 += 1;
+                } else {
+                    counts.1 += 1;
+                    if (1..=4).contains(&speaker) {
+                        *silent.entry(file.clone()).or_default() += 1;
+                    }
+                }
+                voice.insert(v);
+            }
+            let Node::Function { name, args } = n else {
+                continue;
+            };
+            if let Some(member) = common::scripts::sound_member(name, args) {
+                need(&mut sound, &sounds, member, file);
+            }
+            // A wipe through a mask: `ALPMASK/<low byte>.ALP`.
+            if name == "WIPE"
+                && let Some(kind) = args.first().and_then(|a| a.value(ValueKind::Int))
+                && let kind = kind.parse::<i32>().unwrap()
+                && (0x100..0x700).contains(&kind)
+            {
+                let mask = format!("ALPMASK/{:04}.ALP", kind & 0xFF);
+                need(&mut graphic, &graphics, mask, file);
+            }
+        }
+    }
+    let (uniform, event_uniform) = UNIFORM_BASES[1];
+    let uniforms = [uniform, uniform + 1, uniform + 2];
+    let event_uniforms = [event_uniform, event_uniform + 1, event_uniform + 2];
+    // `Config.sdll` sets `HAIR<name>` to 0x10000 or 0 (the `_h` events) for
+    // the heroines whose `CHRnnnCgFlag` has bit 0x8000.
+    let hair = [0, 0x1_0000];
+    let set_by_modules = [
+        ("制服番号", &uniforms[..]),
+        ("EV制服", &event_uniforms[..]),
+        ("HAIRりでる", &hair[..]),
+        ("HAIRさゆら", &hair[..]),
+        ("HAIRりん", &hair[..]),
+    ];
+    let mut computed = BTreeSet::new();
+    for call in common::scripts::picture_calls(&scripts, &set_by_modules) {
+        // The affection meter: 1 to 10 hearts.
+        if call.stem.starts_with("KANJYO/h_") {
+            for v in 1..=10 {
+                let member = format!("{}{}.CHR", call.stem, picture_suffix(0x2000 + v));
+                need(&mut graphic, &graphics, member, call.file);
+            }
+            continue;
+        }
+        match &call.suffixes {
+            Some(suffixes) => {
+                for &s in suffixes {
+                    let member = format!("{}{}.{}", call.stem, picture_suffix(s), call.extension);
+                    need(&mut graphic, &graphics, member, call.file);
+                }
+            }
+            // A suffix computed at run time: any member of that stem.
+            None => {
+                computed.insert((call.stem.to_uppercase(), call.extension));
+            }
+        }
+    }
+    for (stem, extension) in &computed {
+        let (folder, base) = stem.rsplit_once('/').unwrap_or(("", stem.as_str()));
+        let matches: Vec<&String> = graphics
+            .iter()
+            .filter(|m| {
+                let (d, f) = m.rsplit_once('/').unwrap_or(("", m));
+                d == folder && f.starts_with(base) && f.ends_with(&format!(".{extension}"))
+            })
+            .collect();
+        assert!(!matches.is_empty(), "{stem}*.{extension}: nothing matches");
+        graphic.extend(matches.into_iter().cloned());
+    }
+    // `SummerRadish2.sdll`.
+    for path in SUMMER_RADISH2_MAPS
+        .iter()
+        .flat_map(|m| [m.picture, m.click_map, m.chips])
+        .chain(MODULE_PICTURES)
+    {
+        need(&mut graphic, &graphics, path.into(), "SummerRadish2.sdll");
+    }
+    for se in MODULE_SOUNDS {
+        need(
+            &mut sound,
+            &sounds,
+            format!("SE/{se}.OGG"),
+            "SummerRadish2.sdll",
+        );
+    }
+
+    // INIs: every path of GRAPHIC.cmp.
+    let mut ini_paths = 0;
+    for (file, profile) in &inis {
+        for section in profile.sections() {
+            for (_, value) in &section.entries {
+                if let Some(path) = value.strip_prefix("GRAPHIC/") {
+                    need(&mut graphic, &graphics, path.into(), file);
+                    ini_paths += 1;
+                }
+            }
+        }
+    }
+    // CG mode: each `CGnnn` of the copy the engine opens is a picture.
+    let (cg_pictures, _) = cg_mode_pictures(&inis["CGMODE.INI"]);
+    for p in &cg_pictures {
+        need(&mut graphic, &graphics, format!("{p}.CGD"), "CGMODE.INI");
+    }
+    // Sound and replay modes play tracks of SOUND/BGM/, with their intros.
+    let sm = &inis["SOUNDMODE.INI"];
+    let rm = &inis["REPLAYMODE.INI"];
+    let tracks: Vec<&str> = (0..sm.int("TOTAL", "SOUNDMAX", 0))
+        .map(|i| sm.get(&format!("SOUND{i:03}"), "NAME").unwrap())
+        .chain(rm.get("TOTAL", "BGMNAME"))
+        .collect();
+    for t in &tracks {
+        need(&mut sound, &sounds, format!("BGM/{t}.OGG"), "mode INI");
+    }
+    let intros: Vec<String> = sound
+        .iter()
+        .map(|s| s.replacen("BGM/", "BGM/INTORO/", 1))
+        .filter(|s| sounds.contains(s))
+        .collect();
+    sound.extend(intros);
+    let mut replays = 0;
+    for i in 0..rm.int("TOTAL", "REPLAYMAX", 0) {
+        let script = rm.get(&format!("REPLAY{i:03}"), "SCRIPT").unwrap();
+        assert!(
+            script_names.contains(&format!("{script}.XML").to_uppercase()),
+            "{script}"
+        );
+        replays += 1;
+    }
+
+    assert_eq!((messages, unnamed), (10_574, 4));
+    assert_eq!(
+        (ini_paths, cg_pictures.len(), tracks.len(), replays),
+        (26, 180, 16, 17)
+    );
+    // Only the four heroines are voiced: りでる 1, さゆら 2, りん 3, 理香 4.
+    // 時 5, 初花おばさま 6, お母さん 7, 空 8, 止 9 and その他 10 name a
+    // voice on every line, but only four have a file.
+    assert_eq!(
+        by_speaker,
+        BTreeMap::from([
+            (1, (4_720, 104)),
+            (2, (606, 0)),
+            (3, (973, 1)),
+            (4, (515, 0)),
+            (5, (0, 100)),
+            (6, (0, 21)),
+            (7, (0, 20)),
+            (8, (2, 1_878)),
+            (9, (2, 1_419)),
+            (10, (0, 209)),
+        ])
+    );
+    // The heroine lines without a file: `MAP` names `MAP_nnn` where the
+    // takes are `MAP/nnn`, the 11 lines of `MUJIN_DAY` all name
+    // `mujin_001`, and runs such as `S2_000/002`…`046` and `S2_END2/000`…
+    // `040` were never recorded.
+    let silent: Vec<(&str, usize)> = silent.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    assert_eq!(
+        silent,
+        [
+            ("CHOICE2", 1),
+            ("MAP", 17),
+            ("MORNING", 2),
+            ("MUJIN_DAY", 11),
+            ("REP014", 2),
+            ("S2_000", 24),
+            ("S2_001", 3),
+            ("S2_END2", 21),
+            ("S2_KUU", 1),
+            ("S2_KUU2", 7),
+            ("S2_RIKA", 2),
+            ("S2_RINN", 13),
+            ("S2_TOMA3", 1),
+        ]
+    );
+    // Every picture and sound but `SE/111` is a member.
+    let se111: BTreeSet<String> = [
+        "REP001", "REP007", "REP012", "REP013", "S2_KUU2", "S2_RINN", "S2_SAYU", "S2_TOMA3",
+    ]
+    .iter()
+    .map(|f| format!("{f}: SE/111.OGG"))
+    .collect();
+    assert_eq!(missing, se111);
+
+    // Members nothing names.
+    let unused = |have: &BTreeSet<String>, used: &BTreeSet<String>| -> Vec<String> {
+        have.difference(used).cloned().collect()
+    };
+    let (sprites, others): (Vec<String>, Vec<String>) = unused(&graphics, &graphic)
+        .into_iter()
+        .partition(|m| m.starts_with("ST_"));
+    assert_eq!(
+        others,
+        [
+            "ALPMASK/0007.ALP",
+            "ALPMASK/0008.ALP",
+            "ALPMASK/0009.ALP",
+            "ALPMASK/0010.ALP",
+            "ALPMASK/0012.ALP",
+            "ALPMASK/0013.ALP",
+            "ALPMASK/0015.ALP",
+            "ALPMASK/0019.ALP",
+            "ALPMASK/0023.ALP",
+            "ALPMASK/0029.ALP",
+            "ALPMASK/0030.ALP",
+            "CONFIG/UNICHOICE.CMAP",
+            "EV29BZ_H.CGD",
+            "EV35A.CGD",
+        ]
+    );
+    let sprites: Vec<&str> = sprites
+        .iter()
+        .map(|m| m.strip_prefix("ST_").unwrap().strip_suffix(".CHR").unwrap())
+        .collect();
+    assert_eq!(
+        sprites.join(" "),
+        "KUU1AS KUU1BS KUU1CS KUU1DS KUU1FS KUU1GS MAR0DS RAN0DS RAN0ES \
+         RDE1AS RDE1BS RDE1CS RDE1CX RDE1CY RDE1CZ RDE1FS RDE1FX RDE1FY RDE1FZ \
+         RIN1AS RIN1BS RIN1CS RIN1DS RIN1FS RIN2BS RIN2CS RIN2DS RIN3AS RIN3BS \
+         RIN3CS RIN3DS RIN3FS RIN4AS RIN4BS RIN4CS RIN4DS RIN4FS \
+         RKA0BP RKA0CP RKA2AP RKA2BP RKA2BS RKA2CP RKA2CS RKA2EP RKA2ES RKA2FP \
+         SAY0AX SAY0AY SAY0AZ SAY0BX SAY0BY SAY0BZ SAY0CX SAY0CY SAY0CZ SAY0EX \
+         SAY0EY SAY0EZ SAY0GX SAY0GY SAY0GZ SAY0HX SAY0HY SAY0HZ \
+         SAY1AS SAY1BS SAY1CS SAY1ES SAY1GS SAY1HS SIZ0FS SZU0IS TIE0AS TOM1BS \
+         TOM1DS YUI0FS YUI0GS"
+    );
+    assert_eq!(
+        unused(&sounds, &sound),
+        [
+            "BGM/INTORO/M14_B.OGG",
+            "BGM/M14_B.OGG",
+            "BGM/SUMMERRADISH2.OGG",
+            "BGM/SUMMERRADISH2_HALF.OGG",
+            "BGM/SUMMERRADISH2_HALF_CHO.OGG",
+            "SE/002.OGG",
+            "SE/008L.OGG",
+            "SE/010.OGG",
+            "SE/022.OGG",
+            "SE/033.OGG",
+            "SE/036.OGG",
+            "SE/037.OGG",
+            "SE/040.OGG",
+            "SE/048.OGG",
+            "SE/049.OGG",
+            "SE/050.OGG",
+            "SE/051.OGG",
+            "SE/060.OGG",
+            "SE/064.OGG",
+            "SE/SELMAP/020.OGG",
+            "SE/SELMAP/022.OGG",
+            "SE/SELMAP/024.OGG",
+            "SE/SELMAP/026.OGG",
+            "SE/SELMAP/028.OGG",
+            "SE/SELMAP/030.OGG",
+            "SE/SELMAP/032.OGG",
+            "SE/SELUNI/012.OGG",
+        ]
+    );
+    // Voices by folder: the 17 `MAP/` takes `MAP` misnames, four-digit
+    // takes of three routes the scripts number with three, and a few
+    // others.
+    let mut by_folder: BTreeMap<&str, usize> = BTreeMap::new();
+    let unused_voices = unused(&voices, &voice);
+    for v in &unused_voices {
+        let folder = v.split_once('/').map_or(v.as_str(), |(d, _)| d);
+        *by_folder.entry(folder).or_default() += 1;
+    }
+    let by_folder: Vec<(&str, usize)> = by_folder.into_iter().collect();
+    assert_eq!(
+        by_folder,
+        [
+            ("CHOICE", 1),
+            ("GUEST_PASOAPRA", 5),
+            ("LOGO", 4),
+            ("MAP", 17),
+            ("MORNING", 2),
+            ("S2_002", 2),
+            ("S2_I00", 2),
+            ("S2_KUU", 1),
+            ("S2_RIKA", 2),
+            ("S2_RINN", 168),
+            ("S2_S00", 5),
+            ("S2_SAYU", 229),
+            ("S2_TOMA3", 274),
+            ("WAVEOGG.RB", 1),
+        ]
+    );
+    let four_digit = |folder: &str| {
+        unused_voices
+            .iter()
+            .filter_map(|v| v.strip_prefix(folder)?.strip_prefix('/'))
+            .filter(|f| f.len() == 8 && f[..4].bytes().all(|b| b.is_ascii_digit()))
+            .count()
+    };
+    assert_eq!(
+        ["S2_RINN", "S2_SAYU", "S2_TOMA3"].map(four_digit),
+        [168, 228, 274]
+    );
 }

@@ -1994,7 +1994,7 @@ SRadish2.conf      Shift-JIS key = value file, in place of PROPERTY.CNF:
                    ApplicationName = SummerRadish2, PackFolder = PACK\,
                    CurrentPackFolder = DISC1\PACK\, the same INI-* lines
 ENGINE.INI         plain UTF-16 profile with `##` comments (1.1's is a work file)
-opening.mpg        opening movie
+opening.mpg        opening movie, MPEG-1 program stream
 module\            the 1.1 modules, with SummerRadish2.sdll (in place of
                    SummerRadish.sdll), SystemVoice.sdll and WallPaper.sdll
 PACK\*.cmp         data packs and patch packs
@@ -2125,6 +2125,27 @@ Two members are not sound, and the game never opens them, since
   44 100 Hz with an editor's chunks (`bext`, `minf`, `elmo`, `regn`,
   `ovwf`, `umid`); it holds as many samples (66 653) as `S2_RIKA/264.ogg`.
 
+### Opening movie (`opening.mpg`)
+
+A plain MPEG-1 program stream outside the packs, played once by
+`PLAYMOVIE` in `S2_000.XML` (both copies), after message 950 of the
+prologue. The `mpeg1` crate reads it unchanged:
+
+| Stream | Content |
+|---|---|
+| `0xE0` video | 640×480, 30 fps, 2 880 pictures (185 I, 900 P, 1 795 B) in 185 groups, 96.0 s |
+| `0xC0` audio | MPEG-1 Layer II, 44 100 Hz stereo, 192 kbit/s |
+| `0xBE` | padding (3 packets) |
+
+35 916 packs, mux rate 755 000 bytes/s. Compared with FFmpeg 8.1.2
+(`-idct int`): 729 381 of 1 327 104 000 picture samples (0.055 %) differ,
+by at most 2, worst frame 76.7 dB; the 8 467 200 sound samples differ by
+at most 7.2·10⁻⁷.
+
+`Graphic.sdll`, `Movie.mod` and `GObj_Movie.mod` are the same files as
+1.1's, so playback is as described for `summer_op.mpg` (music stopped
+first, DirectShow, pointer hidden, skippable after 1 000 ms).
+
 ### Scripts
 
 The 65 scripts of `SCRIPT.cmp` and the 53 of `SCRIPT000.cmp` are XML
@@ -2168,11 +2189,16 @@ Two slips the handlers let pass: 8 `WAITTIME` calls give the time as a
 
 `MAPSELECT` and `UNISELECT` are now `SummerRadish2.sdll`'s (see "The
 game's own module" below); `SystemVoice.sdll` and `WallPaper.sdll` register
-no script function. Picture suffixes come mostly from `制服番号` (1 258
-calls), which no script sets to a constant: `UNISELECT` sets it to 24 to
-26, and every picture that gives is a member. The 47 left are events whose
-suffix is `EV制服` + `HAIR<heroine>` (`HAIRさゆら`, `HAIRりでる`, `HAIRりん`).
-Every picture named from constants is a member (6 756 in all); the affection
+no script function (they are not even loaded; see below). Picture suffixes
+come mostly from `制服番号` (1 258 calls), which no script sets to a
+constant: `UNISELECT` sets it to 24 to 26, and every picture that gives is a
+member. 47 events take `EV制服` + `HAIR<heroine>` (`HAIRさゆら`,
+`HAIRりでる`, `HAIRりん`). `Config.sdll` (1.1's) sets those globals to
+`0x10000` (the `_h` picture) or 0 from `CHRnnnCgFlag`, which is 32769 for
+りでる, さゆら and りん in every copy of `CONFIG.INI` and in
+`SAVE\SummerRadish2.INI` `[CharConfig]` (see "The hero's name"
+under 1.1); both pictures of each are members. Every picture named from
+constants or those variables is a member (6 954 in all); the affection
 meter of `kanjyou.XML` loads `KANJYO/h_{rid,say,rik,rin}` with the
 affection (`FLAG001`… clamped to 0 to 10) + `0x2000` when above 0, so
 `01` to `10`, all members. Every sound is a member but `SE/111`, which 8
@@ -2231,8 +2257,18 @@ The three copies of `CGMODE.INI` differ in two sections:
 | `INI000.cmp`, `+6` word 0 (opened) | `ev18x`..`ev18z` | `COUNT = 21`, without `ev27cx_h`..`ev27cz_h` |
 | `INI000.cmp`, `+6` word 1 | `ev18x`..`ev18z` | `COUNT = 24`, key fixed |
 
-In all three, `[GRAPHIC013]` and `[GRAPHIC015]` say `COUNT = 2` but list
-only `CG000`. The patch's `CONFIG.INI` changes `CHR009FontColor` to
+In all three, `[GRAPHIC013]` and `[GRAPHIC015]` say `COUNT = 2` but name
+the second picture `CG000`/`FLAG000` again (`ev14a` then `ev14b`, `ev16`
+then `ev16_h`), so the later value wins (`ev14b`, `ev16_h`) and there is no
+`CG001`. `EasyOmakeMode.sdll` reads each key with an empty default
+(`CGModeEntry_Load` `0x100039f0`; `COUNT` of 0 or less throws): entry 1
+gets no name and no `FLAG`, so it never unlocks, and the viewer
+(`CGMode_View` `0x10002090`) passes over entries not seen. `ev14a` and
+`ev16` never show in the CG mode (the scenes still show them). A missing
+`MODEnnn` gives an empty list (comma-separated, `_wtol` per item), and the
+viewer then shows one picture, `GRAPHIC/<CGnnn><suffix>.CGD` with the
+suffix of the `FIXFLAGnnn` variables alone (none in this game, so no
+suffix). The patch's `CONFIG.INI` changes `CHR009FontColor` to
 `00F06E80`, and the saved profile holds that colour (15756928).
 
 `SAVE\SummerRadish2.INI` is written by the engine as in 1.1
@@ -2247,9 +2283,37 @@ slot lines, which differ from 1.1's `SummerRadish.sdll` dialog:
   recorded: the message on screen, or the first choice when the save
   was made at a `SELECT`.
 
-The dialog's code (Ghidra on `EasySaveLoad.sdll`) is not traced yet, so the
-exact title format, such as the padding of single digits, is not pinned
-down.
+`EasySaveLoad.sdll` (SHA-256 `c6e1ed84…`, 1.1's unused copy):
+
+- `SaveLoad_OpenSave` (`0x10002f90`) builds the screen from the `SAVE`
+  section of `@INI/EASYSAVELOAD.INI` (`LOAD` for `SaveLoad_OpenLoad`
+  `0x10002470`) and first runs `SaveLoad_TakeComment` (`0x10002d80`): it
+  walks the engine's recorded `RESOURCE`s from the last one back
+  (`Engine_ResourceCount` `0x100067c0`, `Engine_ResourceValue`
+  `0x10006770`, host interface calls 0x11 and 0x10). It takes the first
+  one whose value 0 is 0 (a message) or 1 (choices), and keeps its value 2,
+  the first `STR`, as the comment (up to 1 024 units). It stops with no
+  text at a `RESOURCE` whose value 0 is −1.
+- A click on a slot (`SaveLoad_OnClick` `0x100043a0`) saves when that text
+  is not empty and loads when it is. Saving over a slot that holds a save
+  and loading one ask first (dialog resource `0x66`); loading an empty slot
+  does nothing.
+- `SaveLoad_SaveSlot` (`0x100016a0`) reads the text of the object named
+  `SAVECOMMENT` (`Engine_FindByName` `0x10006730`, interface call 5;
+  nothing in the game names it, so it is empty). `SaveLoad_WriteTitle`
+  (`0x100012f0`) saves the slot (service `+0x04`), and only when that
+  succeeds writes `Title%03d` and `Comment%03d` to `[SaveData]` of the
+  profile `CFGProfileName` names (`Profile_SetString` `0x10005950`; up to 100
+  tries each):
+  - the title `%4d年%2d月%2d日(%s) %2d時%2d分` of the local time
+    (`GetLocalTime`), weekday `日月火水木金土`, numbers padded with spaces
+    (1.1's format without `　%s`; `xml_save::slots::title` with an empty
+    progress text, less the trailing `　`);
+  - the comment `%s %s` of the `SAVECOMMENT` text and the taken text, cut
+    to 32 UTF-16 units. The three saves have the text alone, with no
+    leading space: the profile drops it on the way (`LocalProfile.mod`'s
+    `Profile_SetString`, not traced), so a player should store the text,
+    cut to 31 units.
 
 `GLOBAL.DAT` and `LOCALnnnn.DAT` have 1.1's layout. Each place and flag
 table records the version of the script that ran. That is `v00000001` for
@@ -2285,6 +2349,15 @@ Ghidra's analysis does not make functions of them.
 as in 1.1 (messages 13 and 14; log lines `ユニフォームロードに失敗しました。`
 and `マップロードに失敗しました。`, message 0x12), and give up with −1
 when the host is closing. The other three ignore the mode.
+
+Before registering them, `InitSystem` makes 15 calls of one shape
+(`ResolveInterface01` to `15`, `0x100073e0` …): each asks the host window
+for its lookup function (`SendMessageA`, message `0x8040`) and looks up one
+16-byte id kept in `.rdata` (`0x10013998` to `0x10013bb8`), keeping the
+interface of another module it returns. The module has no save dialog,
+pop-up menu or settings screen of its own: `EasySaveLoad.sdll`,
+`PopupMenu.sdll` and `EasyConfig.sdll`, which `ENGINE.INI` loads, provide
+them, and no string of the module names a save, a menu or `HAIR`.
 
 #### Maps
 
@@ -2366,3 +2439,67 @@ of 41; the bottom `FLAG00n` hearts are shown (none at 0 or below, all from
 10). The meter fades in on layer 1 over the scene (1 000 ms scaled as for
 `WIPE`; a click or Enter ends the fade) and stays until `KANJYOINFOEND`.
 The scripts draw their own meter instead (`kanjyou.XML`, "Scripts" above).
+
+### `WallPaper.sdll` and `SystemVoice.sdll`
+
+Both are installed (`InstallLog.ini` lists them), but `ENGINE.INI` does not
+load them (its `[ExtendModule]` names eleven modules, not these) and no
+other file names them, so they never run. Their strings (inferred, not
+traced) show what they are for: `WallPaper.sdll` writes the desktop
+wallpaper settings (`SOFTWARE\Microsoft\Internet Explorer\Desktop\General`,
+a `WallPaper.bmp` under the application's folder), `SystemVoice.sdll` a
+Windows sound scheme (`AppEvents\Schemes\Apps\…`) from a `[SystemVoice]`
+profile (`ConfName`, `FILEnnn`, `NAMEnnn`) and files
+`SYSVOICEnnn.WAV`. The install has none of these files and no such
+profile.
+
+### Asset census
+
+The game test `summer_radish2_asset_census` sets every name the scripts,
+`SummerRadish2.sdll` and the INIs the engine opens ask for against the
+members of the packs as `PackGroup` reads them (the patch pack first;
+names compared in upper case), as for 1.1 ("Asset census" above), with
+three additions: the wipe masks (`WIPE` kinds `0x100` to `0x6ff` name
+`ALPMASK/<low byte>.ALP`; 253 wipes use 18 masks), the affection meter
+(`KANJYO/h_<who>01` to `10`), and the CG mode's `CGnnn` names (no `MODE`
+or `FIXFLAG` keys in this game). 26 `GRAPHIC/` paths of the INIs, 180 CG
+mode pictures, 16 tracks of the sound and replay modes (with their
+intros) and 17 replay scripts.
+
+Every picture and sound is a member but `SE/111` (8 `PLAYSE` calls; see
+"Scripts").
+
+Voices: 10 570 of the 10 574 messages name a voice, but only the four
+heroines are recorded. Per text colour set (the `CHRnnn` of `CONFIG.INI`):
+
+| Set | Speaker | With a file | Without |
+|--:|---|--:|--:|
+| 1 | りでる | 4 720 | 104 |
+| 2 | さゆら | 606 | 0 |
+| 3 | りん | 973 | 1 |
+| 4 | 理香 | 515 | 0 |
+| 5, 6, 7 | 時, 初花おばさま, お母さん | 0 | 141 |
+| 8 | 空 | 2 | 1 878 |
+| 9 | 止 | 2 | 1 419 |
+| 10 | その他 | 0 | 209 |
+
+The 105 heroine lines without a file: `MAP.XML` names `MAP_000` to
+`MAP_032` where the takes are `MAP/000` to `MAP/032` (17), the 11 lines of
+`MUJIN_DAY.XML` all name `mujin_001`, `S2_000/002`…`046` (24) and
+`S2_END2/000`…`040` (21) were never recorded, and 32 lines of other
+scripts. A missing voice is silent, as in 1.1.
+
+Members nothing names:
+
+- `GRAPHIC` (92): 11 masks (`0007` to `0010`, `0012`, `0013`, `0015`,
+  `0019`, `0023`, `0029`, `0030`), `CONFIG/UNICHOICE.CMAP`, `EV29BZ_H.CGD`,
+  `EV35A.CGD` and 78 sprites: the `x`, `y` and `z` variants of `ST_SAY0` and
+  `ST_RDE1`, the `p` poses of `ST_RKA`, and `s` variants of most heroines and
+  of `MAR`, `RAN`, `SIZ`, `SZU`, `TIE`, `TOM`, `YUI`.
+- `SOUND` (27): `BGM/M14_B` (and its intro), `BGM/SUMMERRADISH2`,
+  `_HALF` and `_HALF_CHO`, 14 effects of `SE/`, `SE/SELMAP/020` to `032`
+  (even numbers) and `SE/SELUNI/012`.
+- `VOICE` (713): 670 takes with four digits in `S2_RINN` (168), `S2_SAYU`
+  (228) and `S2_TOMA3` (274), which the scripts number with three, the 17
+  `MAP/` takes, 4 `LOGO/` takes, 5 of `GUEST_PASOAPRA`, 5 of `S2_S00`, 11
+  others, and `WaveOgg.rb`.

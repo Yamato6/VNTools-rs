@@ -314,6 +314,8 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10008ee0L, "SoundMode_Construct"},
         {0x10008fe0L, "SoundMode_Load"},
         {0x1000cdb0L, "Omake_SetString"},
+        {0x1000b730L, "IntList_Parse"},
+        {0x1000ced0L, "Host_EvalValue"},
         {0x1000ce00L, "RegisterScriptFunction"},
         {0x1000cf10L, "Host_RunScript"},
     };
@@ -403,6 +405,21 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10001980L, "Map_Run"},
         {0x100024a0L, "Map_Open"},
         {0x10002440L, "Map_Instance"},
+        {0x100073e0L, "ResolveInterface01"},
+        {0x10005a70L, "ResolveInterface02"},
+        {0x10005930L, "ResolveInterface03"},
+        {0x10004d70L, "ResolveInterface04"},
+        {0x100046b0L, "ResolveInterface05"},
+        {0x10004990L, "ResolveInterface06"},
+        {0x10005160L, "ResolveInterface07"},
+        {0x10007ed0L, "ResolveInterface08"},
+        {0x100083b0L, "ResolveInterface09"},
+        {0x10007a50L, "ResolveInterface10"},
+        {0x100041b0L, "ResolveInterface11"},
+        {0x10006410L, "ResolveInterface12"},
+        {0x10006870L, "ResolveInterface13"},
+        {0x10006bd0L, "ResolveInterface14"},
+        {0x100057f0L, "ResolveInterface15"},
         {0x10002ce0L, "Fn_UNISELECT"},
         {0x10002da0L, "Fn_KANJYOINFO"},
         {0x10002dc0L, "Fn_KANJYOINFOEND"},
@@ -421,6 +438,21 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10007970L, "Host_Log"},
     };
 
+    // module\EasySaveLoad.sdll (Summer Radish 2; unused in Ver1.1): the save and load screen.
+    private static final Object[][] EASYSAVELOAD_SDLL = {
+        {0x100012f0L, "SaveLoad_WriteTitle"},
+        {0x100016a0L, "SaveLoad_SaveSlot"},
+        {0x10001c90L, "SaveLoad_Build"},
+        {0x10002470L, "SaveLoad_OpenLoad"},
+        {0x10002d80L, "SaveLoad_TakeComment"},
+        {0x10002f90L, "SaveLoad_OpenSave"},
+        {0x100043a0L, "SaveLoad_OnClick"},
+        {0x10005950L, "Profile_SetString"},
+        {0x10006730L, "Engine_FindByName"},
+        {0x10006770L, "Engine_ResourceValue"},
+        {0x100067c0L, "Engine_ResourceCount"},
+    };
+
     private static final Map<String, Object[][]> MODULES = Map.ofEntries(
         Map.entry("3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD),
         Map.entry("bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL),
@@ -437,7 +469,8 @@ public class SummerRadishNameFunctions extends GhidraScript {
         Map.entry("975f5dfc67b2715a63d317a3fc77f149e622a78ceac0bca64398466d96c49072", FILESYSTEM_MOD),
         Map.entry("ed8c8a66ba6d6eccc02e59685954ee3b3d2518e98d842093cf481fd3b2916f04", SUMMERRADISH2_EXE),
         Map.entry("0cb05887d35ba41fbb9f4dc64dc6116f3955faaabefd2d3544a1bce9bc4f97ab", SUMMERRADISH2_MAINSYSTEM),
-        Map.entry("d7e1322433e13cdd2d70233b84163be9d455394891703165b10ba74d8ad25cdb", SUMMERRADISH2_SDLL));
+        Map.entry("d7e1322433e13cdd2d70233b84163be9d455394891703165b10ba74d8ad25cdb", SUMMERRADISH2_SDLL),
+        Map.entry("c6e1ed84cf6a389a2a4d8ea80f4a843016e33c4c562cb5c6606a05c76ba66418", EASYSAVELOAD_SDLL));
 
     private int created, renamed, kept, missing;
     private boolean overwrite;

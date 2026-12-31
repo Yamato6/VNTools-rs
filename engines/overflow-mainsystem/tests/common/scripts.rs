@@ -203,15 +203,32 @@ pub fn picture_calls<'a>(
                 _ => continue,
             };
             let base = args[0].value(ValueKind::Str).unwrap();
+            let values = |n: &Node| -> Option<BTreeSet<i32>> {
+                match n {
+                    Node::Value { kind, text } if *kind == ValueKind::Int => {
+                        Some(BTreeSet::from([text.parse().unwrap()]))
+                    }
+                    Node::Value { text, .. } => assigned.get(text.as_str()).cloned(),
+                    _ => None,
+                }
+            };
             let suffixes = match args.get(1) {
                 None => Some(vec![0]),
-                Some(Node::Value { kind, text }) if *kind == ValueKind::Int => {
-                    Some(vec![text.parse().unwrap()])
-                }
-                Some(Node::Value { text, .. }) => assigned
-                    .get(text.as_str())
-                    .map(|s| s.iter().copied().collect()),
-                Some(_) => None,
+                // A sum of two known values: every pair.
+                Some(Node::Operator {
+                    op: Operator::Add,
+                    args: terms,
+                }) if terms.len() == 2 => match (values(&terms[0]), values(&terms[1])) {
+                    (Some(a), Some(b)) => Some(
+                        a.iter()
+                            .flat_map(|x| b.iter().map(move |y| x + y))
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .collect(),
+                    ),
+                    _ => None,
+                },
+                Some(n) => values(n).map(|s| s.into_iter().collect()),
             };
             calls.push(PictureCall {
                 file,
