@@ -17,7 +17,7 @@ What is done, what is open and what comes next.
 | OverflowADV3 | ✅ | ✅ | — | VNRevival 1.0.0 | — |
 | Overflow MainSystem | ✅ | ✅ | — | VNRevival 1.1.0 | — |
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
-| … Summer Radish 2 | ⬜ | ✅ | — | — | profiles and saves |
+| … Summer Radish 2 | ⬜ | ✅ | — | — | movie, screens, assets |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -176,7 +176,7 @@ done.
 - [x] XML scripts: every script of both packs back byte for byte (a statement outside a block kept as the engine keeps it); first calls of `SCROLLCG` and `ADDVOICEANIMECHAR`; `LOADEVENT`'s position; a missing sound effect found
 - [x] Functions of `SummerRadish2.sdll`: four maps of 11 places with day and time, the uniform screen (`制服番号` = 24 + choice, every picture it gives is a member), the affection meter; signatures per game
 - [x] Text export for translation (PO): 10 574 messages and 92 choices of the scripts that run, patch packs first (D60)
-- [ ] Profiles and saves
+- [x] Profiles and saves: every INI member (both copies of the patch's doubles), plain `ENGINE.INI`, the engine-written `SummerRadish2.INI` and the saves back byte for byte; saves name script versions the packs hold; the patch's CG-mode list checked against the pictures; EasySaveLoad slot titles and comments
 - [ ] Opening movie, screens, wallpapers, system voices, asset census
 - [ ] Fuzz targets
 - [ ] VNRevival backend

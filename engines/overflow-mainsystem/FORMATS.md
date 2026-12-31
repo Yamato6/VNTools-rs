@@ -1981,7 +1981,8 @@ Members nothing names:
 as Summer Radish Vacation!! Ver1.1: every module the two share is
 byte-identical (`FileSystem.mod`, `SCRIPT.mod`, `Message`, `Graphic`,
 `Sound`, `Engine`, `NameEntry`, `EasyTitle`, `EasyOmakeMode`, `Config`,
-`PopupMenu`, `GObj_*`, xerces), so the addresses above hold for them.
+`PopupMenu`, `EasySaveLoad`, `EasyConfig`, `GObj_*`, xerces), so the
+addresses above hold for them.
 `MainSystem.dll` and the exe differ.
 
 ### Install layout
@@ -1992,12 +1993,12 @@ MainSystem.dll     engine core (sha256 0cb05887…)
 SRadish2.conf      Shift-JIS key = value file, in place of PROPERTY.CNF:
                    ApplicationName = SummerRadish2, PackFolder = PACK\,
                    CurrentPackFolder = DISC1\PACK\, the same INI-* lines
-ENGINE.INI         profile ("StackWorkFile1.0")
+ENGINE.INI         plain UTF-16 profile with `##` comments (1.1's is a work file)
 opening.mpg        opening movie
 module\            the 1.1 modules, with SummerRadish2.sdll (in place of
                    SummerRadish.sdll), SystemVoice.sdll and WallPaper.sdll
 PACK\*.cmp         data packs and patch packs
-SAVE\              GLOBAL.DAT, SummerRadish2.INI
+SAVE\              GLOBAL.DAT, LOCALnnnn.DAT, SummerRadish2.INI
 ```
 
 The loader (`Loader_RunMainSystem` `0x401000`) calls `MainSystem` with a
@@ -2194,6 +2195,72 @@ in the two `SELECT`s of `selmap.XML`, a menu of places built from the
 picks the place instead. They are exported as they are. The 14 progress
 texts of `dateview.XML` (`【８月　　１日（日）】` to `【８月　１４日（土）】`)
 are left out, as in 1.1.
+
+### Profiles and saves
+
+The 1.1 readers handle every file (`ini::Profile`, `xml_save`); tests
+`summer_radish2_profiles_read_and_rebuild` and
+`summer_radish2_saves_parse_and_rebuild`.
+
+`ENGINE.INI` is a plain UTF-16 profile (no `StackWorkFile1.0` wrapper)
+with `##` comment lines; `ini::read_profile` takes both. Unlike 1.1 it
+loads eleven modules: Graphic, Message, Sound, Config, PopupMenu,
+EasyConfig, EasySelect, EasyTitle, SummerRadish2, EasySaveLoad,
+EasyOmakeMode. NameEntry is not loaded, so no `PlayerName0n` variable
+exists. `[SaveFile]` `INI = @INI/EASYSAVELOAD.INI` names the save dialog's
+profile.
+
+`INI.cmp` holds ten profiles; `INI000.cmp` replaces two of them, each
+stored twice (see "Patch packs"). What the engine opens:
+
+| Profile | Count | Notes |
+|---|---|---|
+| `CONFIG.INI` | | `ProfileName = SAVE\SummerRadish2.INI`, `EasyConfigINI = @INI/EASYCONFIG.INI`, `Info = …Version 1.0  update 1`; no `[Player]` section |
+| `CGMODE.INI` | `CGMAX` 36 | 180 pictures, all in `GRAPHIC` |
+| `REPLAYMODE.INI` | `REPLAYMAX` 17 | |
+| `SOUNDMODE.INI` | `SOUNDMAX` 15 | |
+| `EASYTITLE.INI` | `TITLEMAX` 1 | |
+| `EASYSAVELOAD.INI` | `PAGEMAX` 5, `BASEMAX` 10 | five pages of ten slots |
+| `EASYCONFIG.INI` | `GROUPMAX` 9 | |
+
+The three copies of `CGMODE.INI` differ in two sections:
+
+| Copy | `[GRAPHIC017]` | `[GRAPHIC026]` |
+|---|---|---|
+| `INI.cmp` | `ev18ax`..`ev18az`, which `GRAPHIC` does not hold | `COUNT = 24`, the key of picture 20 misspelt `CG0020` |
+| `INI000.cmp`, `+6` word 0 (opened) | `ev18x`..`ev18z` | `COUNT = 21`, without `ev27cx_h`..`ev27cz_h` |
+| `INI000.cmp`, `+6` word 1 | `ev18x`..`ev18z` | `COUNT = 24`, key fixed |
+
+In all three, `[GRAPHIC013]` and `[GRAPHIC015]` say `COUNT = 2` but list
+only `CG000`. The patch's `CONFIG.INI` changes `CHR009FontColor` to
+`00F06E80`, and the saved profile holds that colour (15756928).
+
+`SAVE\SummerRadish2.INI` is written by the engine as in 1.1
+(`Profile::to_engine_bytes` gives it back byte for byte): `[CharConfig]`
+with twelve characters, `[CFGMess]`, `[CFGWipe]`, `[CFGSound]`,
+`[CFGSpeech]`, `[CFGGraphic]`, `[SaveData]`. `EasySaveLoad.sdll` writes the
+slot lines, which differ from 1.1's `SummerRadish.sdll` dialog:
+
+- `Title%03d` is the date and time only (`2026年12月30日(水) 21時58分`),
+  with no progress text: 進行状況 plays no part in SR2's titles.
+- `Comment%03d` is the first text of the last `RESOURCE` the save
+  recorded: the message on screen, or the first choice when the save
+  was made at a `SELECT`.
+
+The dialog's code (Ghidra on `EasySaveLoad.sdll`) is not traced yet, so the
+exact title format, such as the padding of single digits, is not pinned
+down.
+
+`GLOBAL.DAT` and `LOCALnnnn.DAT` have 1.1's layout. Each place and flag
+table records the version of the script that ran. That is `v00000001` for
+a script from `SCRIPT000.cmp` (`S2_000.v00000001`, `START`). A script that
+only the main pack holds keeps `v00000000` (`INIT [initvar]`).
+`PackGroup::find_version` finds each one. The globals of a test run are
+`CGnnnn`, `HAIRさゆら`, `HAIRりでる` and `HAIRりん` (all 65536),
+`ロゴ表示` and `初回起動`. A new game records `START`, choice `0`, a
+`CALL` to `INIT [initvar]` and its return, a restart, then the `S2_000`
+checkpoint with `EV制服 = 24`, `RESULT`, `clearFLG`, `制服番号 = 24` and
+`時間 = 4096`.
 
 ### The game's own module (`SummerRadish2.sdll`)
 

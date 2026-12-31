@@ -984,3 +984,273 @@ fn summer_radish2_text_exports_and_applies() {
     assert_eq!(variables.len(), 11);
     assert!(variables.iter().all(|(n, _)| n == "selmap.XML"));
 }
+
+/// The CG mode's pictures as `CGMODE.INI` lists them: per `[GRAPHICnnn]`
+/// (`nnn` below `CGMAX`), `CGnnn` for `nnn` below `COUNT`. Gives the
+/// listed names and the `(section, key)` pairs that are missing.
+fn cg_mode_pictures(
+    profile: &overflow_mainsystem::ini::Profile,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let (mut names, mut missing) = (Vec::new(), Vec::new());
+    for g in 0..profile.int("TOTAL", "CGMAX", 0) {
+        let section = format!("GRAPHIC{g:03}");
+        for c in 0..profile.int(&section, "COUNT", 0) {
+            let key = format!("CG{c:03}");
+            match profile.get(&section, &key) {
+                Some(name) => names.push(name.to_owned()),
+                None => missing.push((section.clone(), key)),
+            }
+        }
+    }
+    (names, missing)
+}
+
+/// Every profile of `INI.cmp` and `INI000.cmp` (both copies of the names
+/// stored twice) reads and is written back; the copies the engine opens
+/// by name come from the patch pack; `ENGINE.INI` loads EasySaveLoad and
+/// EasyConfig, which Ver1.1 leaves out; the profile the engine wrote
+/// (`SAVE\SummerRadish2.INI`) comes back byte for byte.
+#[test]
+fn summer_radish2_profiles_read_and_rebuild() {
+    use overflow_mainsystem::ini::{self, Profile, WorkFile};
+    let Some(dir) = pack_dir() else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut members = 0;
+    for name in ["INI", "INI000"] {
+        let mut pack = Pack::open(dir.join(format!("{name}.cmp"))).unwrap();
+        for e in pack.entries().to_vec() {
+            let data = pack.read(&e).unwrap();
+            let profile = Profile::parse(&data);
+            assert_eq!(profile.to_bytes(), data, "{name}: {}", e.name);
+            assert_eq!(profile.odd_lines(), 0, "{name}: {}", e.name);
+            members += 1;
+        }
+    }
+    assert_eq!(members, 14);
+
+    // What the engine opens: patch copies with +6 word 0 first.
+    let mut group = PackGroup::open(&dir, "INI").unwrap();
+    let mut profiles = BTreeMap::new();
+    for name in group
+        .names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>()
+    {
+        let data = group.read(&name).unwrap().unwrap();
+        profiles.insert(name.to_uppercase(), Profile::parse(&data));
+    }
+    assert_eq!(profiles.len(), 10);
+    let int = |file: &str, section: &str, key: &str| profiles[file].int(section, key, -1);
+    let get = |file: &str, section: &str, key: &str| profiles[file].get(section, key).unwrap();
+    assert_eq!(
+        get("CONFIG.INI", "System", "ProfileName"),
+        "SAVE\\SummerRadish2.INI"
+    );
+    assert_eq!(
+        get("CONFIG.INI", "System", "Info"),
+        "サマーラディッシュ２\\Version 1.0  update 1"
+    );
+    assert_eq!(
+        get("CONFIG.INI", "System", "EasyConfigINI"),
+        "@INI/EASYCONFIG.INI"
+    );
+    assert_eq!(get("CONFIG.INI", "Char", "CHR009FontColor"), "00F06E80");
+    assert_eq!(profiles["CONFIG.INI"].get("Player", "PlayerName00"), None);
+    assert_eq!(int("CGMODE.INI", "TOTAL", "CGMAX"), 36);
+    assert_eq!(int("REPLAYMODE.INI", "TOTAL", "REPLAYMAX"), 17);
+    assert_eq!(int("SOUNDMODE.INI", "TOTAL", "SOUNDMAX"), 15);
+    assert_eq!(int("EASYTITLE.INI", "TOTAL", "TITLEMAX"), 1);
+    assert_eq!(int("EASYSAVELOAD.INI", "PAGE", "PAGEMAX"), 5);
+    assert_eq!(int("EASYSAVELOAD.INI", "BUTTON", "BASEMAX"), 10);
+    assert_eq!(int("EASYCONFIG.INI", "TOTAL", "GROUPMAX"), 9);
+    assert_eq!(
+        get("GRAPHIC.INI", "Charactor", "Position"),
+        "0,-200,200,-1,-2,1,2"
+    );
+
+    // The CG mode: the copy the engine opens names only pictures that
+    // exist; the main pack's names three that do not and misspells a key;
+    // the patch's second copy (+6 word 1) puts back three pictures the
+    // first leaves out.
+    let graphic = PackGroup::open(&dir, "GRAPHIC").unwrap();
+    let pictures: BTreeSet<String> = graphic
+        .names()
+        .into_iter()
+        .filter_map(|n| n.to_uppercase().strip_suffix(".CGD").map(str::to_owned))
+        .collect();
+    let absent = |names: &[String]| -> Vec<String> {
+        names
+            .iter()
+            .filter(|n| !pictures.contains(&n.to_uppercase()))
+            .cloned()
+            .collect()
+    };
+    // In every copy two sections say COUNT = 2 and list one picture.
+    let short = |extra: &[(&str, &str)]| -> Vec<(String, String)> {
+        [("GRAPHIC013", "CG001"), ("GRAPHIC015", "CG001")]
+            .iter()
+            .chain(extra)
+            .map(|&(s, k)| (s.to_owned(), k.to_owned()))
+            .collect()
+    };
+    let (opened, missing) = cg_mode_pictures(&profiles["CGMODE.INI"]);
+    assert_eq!((opened.len(), absent(&opened).len()), (180, 0));
+    assert_eq!(missing, short(&[]));
+    let mut main = Pack::open(dir.join("INI.cmp")).unwrap();
+    let e = main.find("CGMODE.INI").cloned().unwrap();
+    let (names, missing) = cg_mode_pictures(&Profile::parse(&main.read(&e).unwrap()));
+    assert_eq!(absent(&names), ["ev18ax", "ev18ay", "ev18az"]);
+    assert_eq!(missing, short(&[("GRAPHIC026", "CG020")]));
+    let (_, e) = group.find_version("CGMODE.INI", 1).unwrap();
+    let e = e.clone();
+    let mut patch = Pack::open(dir.join("INI000.cmp")).unwrap();
+    let (second, missing) = cg_mode_pictures(&Profile::parse(&patch.read(&e).unwrap()));
+    assert!(absent(&second).is_empty());
+    assert_eq!(missing, short(&[]));
+    let extra: Vec<&String> = second.iter().filter(|n| !opened.contains(n)).collect();
+    assert_eq!(extra, ["ev27cx_h", "ev27cy_h", "ev27cz_h"]);
+
+    let root = dir.parent().unwrap();
+    // A plain UTF-16 profile with `##` comments, not a work file as in
+    // Ver1.1.
+    let engine = fs::read(root.join("ENGINE.INI")).unwrap();
+    assert!(!WorkFile::is_work_file(&engine));
+    assert_eq!(Profile::parse(&engine).to_bytes(), engine);
+    let engine = ini::read_profile(&engine).unwrap();
+    assert_eq!(engine.odd_lines(), 0);
+    assert_eq!(engine.int("Window", "Width", 0), 800);
+    assert_eq!(engine.get("SaveFile", "INI"), Some("@INI/EASYSAVELOAD.INI"));
+    assert_eq!(
+        engine.get("SaveFile", "LocalData"),
+        Some("SAVE\\LOCAL%04d.DAT")
+    );
+    let modules: Vec<&str> = (0..)
+        .map_while(|n| engine.get("ExtendModule", &format!("Module{n:03}")))
+        .collect();
+    assert_eq!(
+        modules,
+        [
+            "Graphic.sdll",
+            "Message.sdll",
+            "Sound.sdll",
+            "Config.sdll",
+            "PopupMenu.sdll",
+            "EasyConfig.sdll",
+            "EasySelect.sdll",
+            "EasyTitle.sdll",
+            "SummerRadish2.sdll",
+            "EasySaveLoad.sdll",
+            "EasyOmakeMode.sdll",
+        ]
+    );
+
+    // Written by the engine: its own writer gives the same bytes back.
+    if let Ok(data) = fs::read(root.join("SAVE").join("SummerRadish2.INI")) {
+        let profile = Profile::parse(&data);
+        assert_eq!(profile.to_engine_bytes(), data);
+        assert_eq!(profile.to_bytes(), data);
+    }
+}
+
+/// The first text of resource `no` of a script, as the XML holds it.
+fn first_text_of_resource(xml: &str, no: u16) -> Option<&str> {
+    let start = xml.find(&format!("<RESOURCE no=\"{no}\">"))?;
+    let body = &xml[start..start + xml[start..].find("</RESOURCE>")?];
+    let text = body.split("<CREATE type=\"STR\">").nth(1)?;
+    text.split("</CREATE>").next()
+}
+
+/// Every file of `SAVE\` is rebuilt byte for byte; each place and flag
+/// table names a script version the packs hold (the patch's +6 word 1, or
+/// the main pack's 0 for a script the patch does not replace); the flags
+/// are `GSCRIPT` numbers of that copy. Every slot with a `LOCALnnnn.DAT`
+/// has a title (`EasySaveLoad.sdll`: date and time, no progress text) and
+/// a comment, the first text of the last `RESOURCE` the game recorded.
+#[test]
+fn summer_radish2_saves_parse_and_rebuild() {
+    use overflow_mainsystem::ini::Profile;
+    use overflow_mainsystem::xml_save::{GlobalData, LocalData, Record};
+    let Some(dir) = pack_dir() else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    let save = dir.parent().unwrap().join("SAVE");
+    let Ok(listing) = fs::read_dir(&save) else {
+        eprintln!("no SAVE folder, skipping");
+        return;
+    };
+    let group = PackGroup::open(&dir, "SCRIPT").unwrap();
+    let packs: Vec<PathBuf> = group.packs().map(|(p, _)| p.to_path_buf()).collect();
+    let mut packs: Vec<_> = packs.iter().map(|p| Pack::open(p).unwrap()).collect();
+    // The script a save names, by file and version.
+    let mut script = |file: &str, version: u32| -> String {
+        let (i, e) = group
+            .find_version(&format!("{file}.XML"), version)
+            .unwrap_or_else(|| panic!("{file}.v{version:08X}"));
+        let e = e.clone();
+        String::from_utf8(packs[i].read(&e).unwrap()).unwrap()
+    };
+    let profile = Profile::parse(&fs::read(save.join("SummerRadish2.INI")).unwrap());
+    let (mut globals, mut locals) = (0, 0);
+    for entry in listing {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_uppercase();
+        let data = fs::read(&path).unwrap();
+        if name == "GLOBAL.DAT" {
+            let g = GlobalData::parse(&data).unwrap();
+            assert_eq!(g.to_bytes(), data);
+            // No NameEntry module, so no player name.
+            assert!(g.global("PlayerName00").is_none());
+            for t in &g.tables {
+                let (file, version) = t.file_and_version().unwrap();
+                let xml = script(file, version);
+                for (n, _) in &t.flags {
+                    let tag = format!("<CREATE type=\"GSCRIPT\">{n}</CREATE>");
+                    assert!(xml.contains(&tag), "{file}: flag {n}");
+                }
+                assert!(t.flags.windows(2).all(|w| w[0].0 < w[1].0));
+            }
+            globals += 1;
+        } else if let Some(slot) = name
+            .strip_prefix("LOCAL")
+            .and_then(|n| n.strip_suffix(".DAT"))
+        {
+            let slot: u32 = slot.parse().unwrap();
+            let l = LocalData::parse(&data).unwrap();
+            assert_eq!(l.to_bytes(), data, "{name}");
+            assert!(matches!(l.records.first(), Some(Record::Checkpoint { .. })));
+            let (mut xml, mut last) = (String::new(), None);
+            for r in &l.records {
+                match r {
+                    Record::Checkpoint { place, .. }
+                    | Record::Call(place)
+                    | Record::Return(place) => xml = script(&place.file, place.version),
+                    Record::Resource(n) => {
+                        assert!(
+                            xml.contains(&format!("<RESOURCE no=\"{n}\">")),
+                            "{name}: {n}"
+                        );
+                        last = first_text_of_resource(&xml, *n).map(str::to_owned);
+                    }
+                    Record::Other(k) => panic!("unknown kind {k:#x} in {name}"),
+                    _ => {}
+                }
+            }
+            let title = profile
+                .get("SaveData", &format!("Title{slot:03}"))
+                .unwrap_or_else(|| panic!("slot {slot} has a file but no title"));
+            assert!(
+                title.ends_with('分') && !title.contains('\u{3000}'),
+                "{title}"
+            );
+            let comment = profile.get("SaveData", &format!("Comment{slot:03}"));
+            assert_eq!(comment, last.as_deref(), "slot {slot}");
+            locals += 1;
+        }
+    }
+    assert_eq!(globals, 1);
+    assert!(locals > 0);
+}
