@@ -536,7 +536,7 @@ fn summer_radish_function_calls_fit_their_handlers() {
             }
         }
     }
-    for call in common::scripts::picture_calls(&scripts) {
+    for call in common::scripts::picture_calls(&scripts, &[]) {
         let Some(suffixes) = call.suffixes else {
             unresolved += 1;
             continue;
@@ -974,7 +974,7 @@ fn summer_radish_asset_census() {
         }
     }
     let mut computed = BTreeSet::new();
-    for call in common::scripts::picture_calls(&scripts) {
+    for call in common::scripts::picture_calls(&scripts, &[]) {
         match &call.suffixes {
             Some(suffixes) => {
                 for &s in suffixes {

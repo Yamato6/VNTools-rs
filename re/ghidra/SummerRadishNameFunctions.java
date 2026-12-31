@@ -392,6 +392,35 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x100020f0L, "Popup_ModeResult"},
     };
 
+    // module\SummerRadish2.sdll (Summer Radish 2): the game's own screens.
+    private static final Object[][] SUMMERRADISH2_SDLL = {
+        {0x100010b0L, "Meter_Show"},
+        {0x100010c0L, "Meter_Hide"},
+        {0x100010f0L, "Meter_Instance"},
+        {0x10001120L, "Meter_Open"},
+        {0x10001040L, "Meter_Free"},
+        {0x10001720L, "Map_Hide"},
+        {0x10001980L, "Map_Run"},
+        {0x100024a0L, "Map_Open"},
+        {0x10002440L, "Map_Instance"},
+        {0x10002ce0L, "Fn_UNISELECT"},
+        {0x10002da0L, "Fn_KANJYOINFO"},
+        {0x10002dc0L, "Fn_KANJYOINFOEND"},
+        {0x10002e30L, "Screen_FadeIn"},
+        {0x10002f60L, "Screen_FadeOut"},
+        {0x10003330L, "Fn_TOPLADY"},
+        {0x100034b0L, "Fn_MAPSELECT"},
+        {0x10003720L, "Uniform_Open"},
+        {0x10003b30L, "Uniform_Run"},
+        {0x10007660L, "SetVariable"},
+        {0x100076d0L, "GetVariable"},
+        {0x10007750L, "RegisterScriptFunction"},
+        {0x100077e0L, "Host_IsQuitting"},
+        {0x10007860L, "Host_RecordResult"},
+        {0x100078e0L, "Host_RestoreResult"},
+        {0x10007970L, "Host_Log"},
+    };
+
     private static final Map<String, Object[][]> MODULES = Map.ofEntries(
         Map.entry("3535d4e06df119548104f101a869da4aaa0f6ce1e5b97ef6389ddded887615ee", SCRIPT_MOD),
         Map.entry("bb91bf636351f882a257024d95afe4929cd1411c9ec2a472d747130c6c7bddcc", MESSAGE_SDLL),
@@ -407,7 +436,8 @@ public class SummerRadishNameFunctions extends GhidraScript {
         Map.entry("edaabb1f00d0ddbc8795f201da1c938dcf605a524e4fcc3fd9fbdf59d20776a9", POPUPMENU_SDLL),
         Map.entry("975f5dfc67b2715a63d317a3fc77f149e622a78ceac0bca64398466d96c49072", FILESYSTEM_MOD),
         Map.entry("ed8c8a66ba6d6eccc02e59685954ee3b3d2518e98d842093cf481fd3b2916f04", SUMMERRADISH2_EXE),
-        Map.entry("0cb05887d35ba41fbb9f4dc64dc6116f3955faaabefd2d3544a1bce9bc4f97ab", SUMMERRADISH2_MAINSYSTEM));
+        Map.entry("0cb05887d35ba41fbb9f4dc64dc6116f3955faaabefd2d3544a1bce9bc4f97ab", SUMMERRADISH2_MAINSYSTEM),
+        Map.entry("d7e1322433e13cdd2d70233b84163be9d455394891703165b10ba74d8ad25cdb", SUMMERRADISH2_SDLL));
 
     private int created, renamed, kept, missing;
     private boolean overwrite;

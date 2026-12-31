@@ -2162,15 +2162,121 @@ Two slips the handlers let pass: 8 `WAITTIME` calls give the time as a
 | `FADEOUTBGM` | 35 | | `WAITSE` | 1 |
 | `SELECT` | 34 | | `EASYTITLE`, `EASY…MODE` (3) | 1 each |
 
-`MAPSELECT` and `UNISELECT` are now `SummerRadish2.sdll`'s, which, by
-the names among its strings, also registers `TOPLADY`, `KANJYOINFO` and `KANJYOINFOEND` (no script calls
-them) and no longer `BYTEVIEW`, `TITLE`, `AUTOSAVE`; `SystemVoice.sdll`
-and `WallPaper.sdll` register no script function. Picture suffixes come
-mostly from `制服番号` (1 258 calls), which no script sets to a constant.
-Every picture named from constants is a member (2 850); the affection
+`MAPSELECT` and `UNISELECT` are now `SummerRadish2.sdll`'s (see "The
+game's own module" below); `SystemVoice.sdll` and `WallPaper.sdll` register
+no script function. Picture suffixes come mostly from `制服番号` (1 258
+calls), which no script sets to a constant: `UNISELECT` sets it to 24 to
+26, and every picture that gives is a member. The 47 left are events whose
+suffix is `EV制服` + `HAIR<heroine>` (`HAIRさゆら`, `HAIRりでる`, `HAIRりん`).
+Every picture named from constants is a member (6 756 in all); the affection
 meter of `kanjyou.XML` loads `KANJYO/h_{rid,say,rik,rin}` with the
 affection (`FLAG001`… clamped to 0 to 10) + `0x2000` when above 0, so
 `01` to `10`, all members. Every sound is a member but `SE/111`, which 8
 scripts play (`REP001`, `REP007`, `REP012`, `REP013`, `S2_KUU2`,
 `S2_RINN`, `S2_SAYU`, `S2_TOMA3`); `SOUND.cmp` has `SE/110` and `SE/112`
 only. What `Sound.sdll` does with a missing name is not traced.
+
+### The game's own module (`SummerRadish2.sdll`)
+
+`SummerRadish2.sdll` (SHA-256 `d7e13224…4ad25cdb`) takes the place of
+1.1's `SummerRadish.sdll`. Its `InitSystem` export (`0x10003630`) registers
+`UNISELECT`, `MAPSELECT`, `TOPLADY`, `KANJYOINFO` and `KANJYOINFOEND`
+(`RegisterScriptFunction` `0x10007750`); `BYTEVIEW`, `TITLE` and
+`AUTOSAVE` are gone (`xml_script::SUMMER_RADISH2_SIGNATURES`,
+`summer_radish2_signature`). The handlers of `MAPSELECT` and the two
+`KANJYO…` functions are only reached through the registration call, so
+Ghidra's analysis does not make functions of them.
+
+| Function | Arguments | Effect |
+|---|---|---|
+| `UNISELECT` (`0x10002ce0`) | none | uniform screen; the choice `c` (0 to 2) sets both `制服番号` and `EV制服` to `c` + 24 (1.1: `c` + 2 and `c` + 24; `xml_script::UNIFORM_BASES`) |
+| `MAPSELECT` (`0x100034b0`) | `INT` map [0] | map screen; sets `移動場所` to the number of the place clicked |
+| `TOPLADY` (`0x10003330`) | none | as in 1.1: `FLAG020` = 4, 5, 3 or 6 by the largest of `FLAG001` to `FLAG004`, the first one on a tie |
+| `KANJYOINFO` (`0x10002da0`) | none | shows the affection meter (`Meter_Open` `0x10001120`) and returns once it has faded in |
+| `KANJYOINFOEND` (`0x10002dc0`) | none | takes the meter away at once and frees it |
+
+`UNISELECT` and `MAPSELECT` record and restore their result with the host
+as in 1.1 (messages 13 and 14; log lines `ユニフォームロードに失敗しました。`
+and `マップロードに失敗しました。`, message 0x12), and give up with −1
+when the host is closing. The other three ignore the mode.
+
+#### Maps
+
+The four maps (`xml_script::SUMMER_RADISH2_MAPS`, table at `0x100162d8`, 9
+words each as in 1.1) are the times of day, `MAP/MAP_ASA`, `MAP_HIRU`,
+`MAP_YUU` and `MAP_YORU.CGD`, for arguments 0 to 3. They share the click
+map `MAP/map.CMAP`, the highlights of `MAP/MAP_CHIP.TEXB` and 11 areas,
+area `n` being place `n` (`xml_script::SUMMER_RADISH2_PLACES`): 0 `店の前`,
+1 `レジ`, 2 `フロア`, 3 `事務室`, 4 `更衣室`, 5 `倉庫`, 6 `店の裏`, 7 `駅前`,
+8 `豆前`, 9 `空の部屋`, 10 `りでるの部屋`. The face of place `n` is the
+variable `CHAR_<place>` (names at `0x10016368`; a twelfth, `CHAR_夏蕪`, is
+never read): `v` above 9 counts as 6, and cell `v` − 1 of
+`MAP/FACE.TEXB` (90 × 90 cells in a column) is drawn when it is 0 to 6. `day`
+also tests `移動場所` against 11 and 12, which never come (both branches
+jump to `::昼`).
+
+| Area | Highlight on screen (l, t, r, b) | In `MAP_CHIP.TEXB` | Face at |
+|--:|---|---|---|
+| 0 | 208, 386, 439, 599 | 0, 0, 231, 213 | 322, 449 |
+| 1 | 431, 350, 667, 547 | 232, 0, 468, 197 | 569, 398 |
+| 2 | 299, 260, 546, 462 | 469, 0, 716, 202 | 422, 324 |
+| 3 | 409, 197, 583, 324 | 717, 0, 891, 127 | 411, 194 |
+| 4 | 581, 319, 750, 441 | 0, 214, 169, 336 | 662, 319 |
+| 5 | 491, 146, 676, 280 | 170, 214, 355, 348 | 519, 140 |
+| 6 | 642, 217, 799, 448 | 356, 214, 513, 445 | 703, 242 |
+| 7 | 45, 0, 315, 210 | 514, 214, 784, 424 | 225, 64 |
+| 8 | 65, 193, 300, 380 | 0, 446, 235, 633 | 134, 308 |
+| 9 | 560, 95, 744, 229 | 236, 446, 420, 580 | 655, 144 |
+| 10 | 319, 0, 622, 198 | 421, 446, 724, 644 | 416, 87 |
+
+New in this module, the map also shows, from `MAP/TIME.TEXB`, the day (cell
+`DATE` − 801 of 14, 104 × 32 at x 55 in the texture, put at (637, 37);
+the scripts set `DATE` to 801 to 814) and the time of day (cell = the
+map, 4 of 55 × 32 at x 0, put at (741, 37)), and the name of the lit place
+from `MAP/MAPNAME.TEXB` (11 cells of 210 × 75 in a column, at (28, 494)).
+It reads `時間` but does not use it. Layers, back to front: the picture
+(1000), the names (250 + area), the day (150 + cell) and time (200 + cell),
+the highlights (100 + area) and the faces (area). Opening plays
+`SE/SELMAP/018` for map 0 and `SE/SELMAP/016` for the others.
+
+`Map_Run` (`0x10001980`) lights the area under the mouse (from 4 pixels of
+movement, as in 1.1) and returns the place of the lit area on a click or
+Enter. The keys go by the table at `0x10016070` (up, down, left, right per
+row), which has a row per area, but the code reads row `lit` + 1, as 1.1
+does with its extra first row for no area lit. So, with nothing lit, up
+and left light area 10 and down and right area 1; from area `k` (0 to 9),
+up and left stay and down and right go to `k` + 2 (area 9 to 0); from area
+10 no key moves (the row it reads is the start of the next table, whose
+values are not areas).
+
+#### Uniform screen
+
+`Uniform_Open` (`0x10003720`) shows `UNIFORM/UNICHOICE.CGD` with the lit
+uniform of `UNICHOICE.TEXB` (cells of 375 × 600 in a row, at x 0, 375 and
+750; put at (208, 0), (0, 0) and (425, 0): uniform 0 is in the middle) by
+the areas of `UNICHOICE.CMAP`. It opens with uniform 0 lit. Left and right
+go by the tables at `0x100164a0` and `0x100164b0` (row `lit` + 1): from
+none, 2 and 1; then left goes 0 → 1 → 2 → 0 and right the other way. It
+plays `SE/SELUNI/000` on opening. A click or Enter plays `SE/SELUNI/004`,
+`002` or `006` for uniform 0, 1 or 2 and cross-fades to
+`UNIFORM/deccru`, `declem` or `decsuk.CGD`. On that screen the right
+button or Escape plays `SE/SELUNI/010` and cross-fades back; a click or
+Enter plays `SE/SELUNI/008` and shows the question of `KAKUNIN.TEXB` (387 ×
+92 at (209, 363)) with the answers below it in the texture (133 × 30 each,
+at (257, 410) and (416, 410); areas of `KAKUNIN.CMAP` from (209, 363)), left
+and right toggling between them. はい plays `SE/SELUNI/014` and ends the
+screen; いいえ or the right button plays `systemmsg_0024` and cross-fades
+back.
+
+#### Affection meter
+
+`KANJYOINFO` reads `FLAG001` to `FLAG004` (the affection of the four
+heroines, as in `TOPLADY`) and builds the meter: `KANJYO/Base2.CGD` with four
+columns when `FLAG003` and `FLAG004` are above 0, `Base1.CGD` with three
+when only `FLAG003` is, else `Base0.CGD` with two. Each column holds 10
+hearts of `KANJYO/HART.TEXB` (cell 45 × 39 at (0, 0), drawn 46 × 40), at x
+270, 381, 493 and 599, from y 29 at the top to 398 at the bottom in steps
+of 41; the bottom `FLAG00n` hearts are shown (none at 0 or below, all from
+10). The meter fades in on layer 1 over the scene (1 000 ms scaled as for
+`WIPE`; a click or Enter ends the fade) and stays until `KANJYOINFOEND`.
+The scripts draw their own meter instead (`kanjyou.XML`, "Scripts" above).

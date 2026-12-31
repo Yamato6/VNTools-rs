@@ -671,6 +671,31 @@ pub const SIGNATURES: &[Signature] = &[
     sig("EASYREPLAYMODE", "EasyOmakeMode.sdll", &[req("ini", Str)]),
 ];
 
+/// The functions `SummerRadish2.sdll` registers, which Summer Radish 2 has in
+/// place of `SummerRadish.sdll` (every other module is the same). The scripts
+/// never call `KANJYOINFO` or `KANJYOINFOEND`.
+pub const SUMMER_RADISH2_SIGNATURES: &[Signature] = &[
+    sig("UNISELECT", "SummerRadish2.sdll", &[]),
+    sig("MAPSELECT", "SummerRadish2.sdll", &[opt("map", Int)]),
+    sig("TOPLADY", "SummerRadish2.sdll", &[]),
+    sig("KANJYOINFO", "SummerRadish2.sdll", &[]),
+    sig("KANJYOINFOEND", "SummerRadish2.sdll", &[]),
+];
+
+/// The signature of an engine function in Summer Radish 2: one of
+/// [`SUMMER_RADISH2_SIGNATURES`], or of the modules it shares with Summer
+/// Radish Vacation!! 1.1.
+pub fn summer_radish2_signature(name: &str) -> Option<&'static Signature> {
+    SUMMER_RADISH2_SIGNATURES
+        .iter()
+        .chain(
+            SIGNATURES
+                .iter()
+                .filter(|s| s.module != "SummerRadish.sdll"),
+        )
+        .find(|s| s.name == name)
+}
+
 /// Base length in milliseconds of a `FADEOUTBGM` fade, by its `speed`
 /// argument (3 and above count as 0). `Sound.sdll` scales it by
 /// `(1000 - s) / 500`, `s` being a speed the host reports.
@@ -743,6 +768,48 @@ pub const BYTE_PICTURES: [&str; 5] = [
 /// The value `TOPLADY` stores in `FLAG020`, by which of `FLAG001` to
 /// `FLAG004` is the largest (the first one on a tie).
 pub const TOPLADY_RESULTS: [i32; 4] = [4, 5, 3, 6];
+
+/// What `UNISELECT` adds to the uniform chosen (0 to 2) to set `制服番号`
+/// and `EV制服`: (2, 24) in `SummerRadish.sdll`, (24, 24) in
+/// `SummerRadish2.sdll`.
+pub const UNIFORM_BASES: [(i32, i32); 2] = [(2, 24), (24, 24)];
+
+/// Summer Radish 2's places by number (`SummerRadish2.sdll`): the value
+/// `MAPSELECT` stores in `移動場所`, and the variable `CHAR_<place>` whose
+/// value picks the face shown on the place.
+pub const SUMMER_RADISH2_PLACES: [&str; 11] = [
+    "店の前",
+    "レジ",
+    "フロア",
+    "事務室",
+    "更衣室",
+    "倉庫",
+    "店の裏",
+    "駅前",
+    "豆前",
+    "空の部屋",
+    "りでるの部屋",
+];
+
+/// Summer Radish 2's maps by `MAPSELECT`'s argument, morning, noon, evening
+/// and night (`SummerRadish2.sdll` table at `0x100162d8`): one click map and
+/// the same 11 places on each. Faces come from `MAP/FACE.TEXB`.
+pub const SUMMER_RADISH2_MAPS: [PlaceMap; 4] = {
+    const fn map(picture: &'static str) -> PlaceMap {
+        PlaceMap {
+            picture,
+            click_map: "MAP/map.CMAP",
+            chips: "MAP/MAP_CHIP.TEXB",
+            places: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        }
+    }
+    [
+        map("MAP/MAP_ASA.CGD"),
+        map("MAP/MAP_HIRU.CGD"),
+        map("MAP/MAP_YUU.CGD"),
+        map("MAP/MAP_YORU.CGD"),
+    ]
+};
 
 /// The signature of an engine function, if its handler has been read.
 pub fn signature(name: &str) -> Option<&'static Signature> {
@@ -1815,6 +1882,13 @@ mod tests {
         assert!(signature("MESSAGE").unwrap().accepts(&[]));
         assert!(!signature("MESSAGE").unwrap().accepts(&[int]));
         assert!(signature("QUAKEX").is_none());
+        // Summer Radish 2 swaps the game's own module, keeps the others.
+        let module = |name| summer_radish2_signature(name).map(|s| s.module);
+        assert_eq!(module("MAPSELECT"), Some("SummerRadish2.sdll"));
+        assert_eq!(module("KANJYOINFO"), Some("SummerRadish2.sdll"));
+        assert_eq!(module("MESSAGE"), Some("Message.sdll"));
+        assert_eq!(module("BYTEVIEW"), None);
+        assert!(signature("KANJYOINFO").is_none());
     }
 
     #[test]

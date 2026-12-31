@@ -160,14 +160,22 @@ pub struct PictureCall<'a> {
     pub stem: String,
     pub extension: &'static str,
     /// The suffix values: the constant argument, or every constant assigned
-    /// to the variable passed; `None` when computed.
+    /// to the variable passed (or that a module sets it to); `None` when
+    /// computed.
     pub suffixes: Option<Vec<i32>>,
 }
 
-/// Every `LOADBACK`, `LOADEVENT`, `LOADCHAR` and `LOADADDCHAR` call.
-pub fn picture_calls(scripts: &[(String, XmlScript)]) -> Vec<PictureCall<'_>> {
+/// Every `LOADBACK`, `LOADEVENT`, `LOADCHAR` and `LOADADDCHAR` call;
+/// `set_by_modules` gives the values a module function writes to a variable.
+pub fn picture_calls<'a>(
+    scripts: &'a [(String, XmlScript)],
+    set_by_modules: &[(&'a str, &[i32])],
+) -> Vec<PictureCall<'a>> {
     // Constants assigned to variables anywhere, for suffix arguments.
     let mut assigned: BTreeMap<&str, BTreeSet<i32>> = BTreeMap::new();
+    for (var, values) in set_by_modules {
+        assigned.entry(var).or_default().extend(*values);
+    }
     for (_, script) in scripts {
         for n in script.walk() {
             if let Node::Operator {

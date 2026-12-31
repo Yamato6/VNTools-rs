@@ -572,3 +572,14 @@ file order with the blocks. `xml_script` keeps a run of them as a `Block`
 with `bare: true` and no label, written back without `<BLOCK>`, so the file
 comes back byte for byte and a reader that runs the blocks in order (as
 VNRevival does) runs them where the engine would.
+
+### D59. The game's own module gets its own signatures and tables
+
+`SummerRadish.sdll` and `SummerRadish2.sdll` register functions of the same
+names (`MAPSELECT`, `UNISELECT`, `TOPLADY`) that do different things, and
+every other module is shared. `xml_script::SIGNATURES` stays the list of
+Ver1.1, and Summer Radish 2's module has its own list
+(`SUMMER_RADISH2_SIGNATURES`, looked up with `summer_radish2_signature`,
+which falls back on the shared modules), as do its places and maps
+(`SUMMER_RADISH2_PLACES`, `SUMMER_RADISH2_MAPS`). A later game with its own
+module adds its own constants the same way.

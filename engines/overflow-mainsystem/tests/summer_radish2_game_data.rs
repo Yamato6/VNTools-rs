@@ -666,7 +666,10 @@ fn summer_radish2_scripts_follow_the_engine() {
 /// picture and sound named from constants is a member.
 #[test]
 fn summer_radish2_function_calls_fit_their_handlers() {
-    use overflow_mainsystem::xml_script::{picture_suffix, signature};
+    use overflow_mainsystem::xml_script::{
+        SUMMER_RADISH2_MAPS, SUMMER_RADISH2_PLACES, UNIFORM_BASES, picture_suffix,
+        summer_radish2_signature,
+    };
     let Some(dir) = pack_dir() else {
         eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
         return;
@@ -691,7 +694,8 @@ fn summer_radish2_function_calls_fit_their_handlers() {
                     let Node::Function { name, args } = n else {
                         continue;
                     };
-                    let sig = signature(name).unwrap_or_else(|| panic!("{file}: {name}"));
+                    let sig =
+                        summer_radish2_signature(name).unwrap_or_else(|| panic!("{file}: {name}"));
                     *calls.entry(name).or_default() += 1;
                     if !sig.accepts(args) {
                         let shape: Vec<_> = args
@@ -726,7 +730,12 @@ fn summer_radish2_function_calls_fit_their_handlers() {
         }
     }
     let (mut pictures, mut unresolved, mut meters) = (0, 0, 0);
-    for call in common::scripts::picture_calls(&scripts) {
+    // `UNISELECT` sets both to 24 + the uniform chosen (0 to 2).
+    let (uniform, event_uniform) = UNIFORM_BASES[1];
+    let uniforms = [uniform, uniform + 1, uniform + 2];
+    let event_uniforms = [event_uniform, event_uniform + 1, event_uniform + 2];
+    let set_by_modules = [("制服番号", &uniforms[..]), ("EV制服", &event_uniforms[..])];
+    for call in common::scripts::picture_calls(&scripts, &set_by_modules) {
         // The affection meter: `LOVE…` = the affection, 0 to 10, plus
         // 0x2000 (two digits) when above 0.
         if call.stem.starts_with("KANJYO/h_") {
@@ -795,7 +804,74 @@ fn summer_radish2_function_calls_fit_their_handlers() {
             ("WIPE(INT, INT)".to_string(), 1)
         ])
     );
-    assert_eq!((pictures, unresolved), (2_850, 1_305));
+    // The rest are events whose suffix is `EV制服` + `HAIR<heroine>`.
+    assert_eq!((pictures, unresolved), (6_756, 47));
+
+    // The screens of `SummerRadish2.sdll` name their pictures and sounds in
+    // code (FORMATS.md, "Summer Radish 2" > "The game's own module").
+    for path in SUMMER_RADISH2_MAPS
+        .iter()
+        .flat_map(|m| [m.picture, m.click_map, m.chips])
+        .chain([
+            "MAP/FACE.TEXB",
+            "MAP/TIME.TEXB",
+            "MAP/MAPNAME.TEXB",
+            "UNIFORM/UNICHOICE.CGD",
+            "UNIFORM/UNICHOICE.CMAP",
+            "UNIFORM/UNICHOICE.TEXB",
+            "UNIFORM/KAKUNIN.CMAP",
+            "UNIFORM/KAKUNIN.TEXB",
+            "UNIFORM/DECCRU.CGD",
+            "UNIFORM/DECLEM.CGD",
+            "UNIFORM/DECSUK.CGD",
+            "KANJYO/BASE0.CGD",
+            "KANJYO/BASE1.CGD",
+            "KANJYO/BASE2.CGD",
+            "KANJYO/HART.TEXB",
+        ])
+    {
+        assert!(members.contains(&path.to_uppercase()), "{path} missing");
+    }
+    for se in [
+        "SELMAP/016",
+        "SELMAP/018",
+        "SELUNI/000",
+        "SELUNI/002",
+        "SELUNI/004",
+        "SELUNI/006",
+        "SELUNI/008",
+        "SELUNI/010",
+        "SELUNI/014",
+    ] {
+        assert!(sounds.contains(&format!("SE/{se}.OGG")), "SE/{se} missing");
+    }
+    // `移動場所` is only compared with place numbers, and every `CHAR_`
+    // variable is a place.
+    let (mut places, mut char_vars) = (BTreeSet::new(), BTreeSet::new());
+    for (_, script) in &scripts {
+        for n in script.walk() {
+            match n {
+                Node::Operator { args, .. } => {
+                    if let [Node::Value { text: var, .. }, value] = args.as_slice()
+                        && var == "移動場所"
+                        && let Some(v) = value.value(ValueKind::Int)
+                    {
+                        places.insert(v.parse::<usize>().unwrap());
+                    }
+                }
+                Node::Value { text, .. } => {
+                    if let Some(place) = text.strip_prefix("CHAR_") {
+                        char_vars.insert(place);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    // `day` also tests 11 and 12, which `MAPSELECT` never stores (both
+    // branches jump to `::昼`).
+    assert_eq!(places, (0..SUMMER_RADISH2_PLACES.len() + 2).collect());
+    assert_eq!(char_vars, SUMMER_RADISH2_PLACES.into_iter().collect());
     // The 1200 x 600 panorama, loaded at (0, 0): over to its right half and
     // back, 2 s each.
     let int = |v: i32| Node::Value {
