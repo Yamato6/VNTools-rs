@@ -306,6 +306,14 @@ original has a mosaic, with their base; an original part on a patched base
 shows it again, broken. The 128 parts they keep over a patched base still fit
 it.
 
+Majikoi S (2012) has the same 12 columns, 2 243 rows, 1 920 of them with a
+part, but its pictures are PNG: the bases RGB, the parts RGBA with an opacity
+of 0 or 255. The opacity alone says what a part keeps: 422 of its 1 073 parts
+have black pixels with opacity (29 704 in all), none the same as the pixel
+under it, and taking them out leaves holes in the drawing. 906 parts and the
+bases of their rows end in `_Z` (EV_001_01_00_Z.png); none of those are in
+the install, which has the 1 073 others.
+
 ## `.bin` scripts 🔶
 
 | Size | Field |

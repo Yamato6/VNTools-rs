@@ -607,14 +607,8 @@ impl Nexas {
             Ok(Some(visuals)) if visuals.partial(name).is_some() => visuals,
             _ => return View::of_file(name, data),
         };
-        let part = decode_picture(&data)?;
-        let picture = giga_nexas::spm::Picture {
-            width: part.width,
-            height: part.height,
-            pixels: part.rgba.clone(),
-        };
-        let mut view = View::pictures(vec![part]);
-        match visuals.compose(&self.path, name, &picture) {
+        let mut view = View::pictures(vec![decode_picture(&data)?]);
+        match visuals.compose(&self.path, name, &data) {
             Some(Ok(whole)) => {
                 let base = visuals.partial(name).map(|p| p.base.as_str()).unwrap_or("");
                 let label = format!("+ {base}");
@@ -710,7 +704,7 @@ impl Pack for Nexas {
                 Ok(table) => Ok(View::text(table.to_csv())),
                 Err(_) => View::of_file(name, data),
             },
-            "bmp" => self.picture(name, data),
+            "bmp" | "png" => self.picture(name, data),
             _ => View::of_file(name, data),
         }
     }

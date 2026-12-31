@@ -222,7 +222,9 @@ fn parts_of_event_pictures_fit_on_their_base() {
         assert!(!partials.iter().any(|p| p.name == partial.base));
         let (x, y) = (partial.x as u32, partial.y as u32);
         assert!(x + part.width <= base.width && y + part.height <= base.height);
-        let whole = visual::compose(base, part, partial);
+        let mut keyed = part.clone();
+        visual::clear_black(&mut keyed);
+        let whole = visual::compose(base, &keyed, partial);
         for row in 0..part.height {
             for column in 0..part.width {
                 let at = |p: &Picture, x: u32, y: u32| {

@@ -47,9 +47,17 @@ pub fn partials(table: &Table) -> Result<Vec<Partial>, FormatError> {
     Ok(partials)
 }
 
-/// The base with the part drawn over it. Black (0, 0, 0) in the part is
-/// what does not change, and is not drawn; what falls outside the base is
-/// left out.
+/// A part read from a 24-bit BMP, with the opacity the game gives it: none
+/// for black (0, 0, 0), which is what does not change, and full for the rest.
+/// A PNG part has its own opacity.
+pub fn clear_black(part: &mut Picture) {
+    for pixel in part.pixels.chunks_exact_mut(4) {
+        pixel[3] = if pixel[..3] == [0, 0, 0] { 0 } else { 255 };
+    }
+}
+
+/// The base with the part drawn over it by its opacity: a pixel without any
+/// keeps the base. What falls outside the base is left out.
 pub fn compose(base: &Picture, part: &Picture, partial: &Partial) -> Picture {
     let mut out = Picture {
         width: base.width,
@@ -69,9 +77,11 @@ pub fn compose(base: &Picture, part: &Picture, partial: &Partial) -> Picture {
             }
             let from = ((y * i64::from(part.width) + x) * 4) as usize;
             let pixel = &part.pixels[from..from + 4];
-            if pixel[..3] != [0, 0, 0] {
-                let to = ((row * width + column) * 4) as usize;
-                out.pixels[to..to + 4].copy_from_slice(pixel);
+            let alpha = u16::from(pixel[3]);
+            let to = ((row * width + column) * 4) as usize;
+            for (under, &over) in out.pixels[to..to + 3].iter_mut().zip(&pixel[..3]) {
+                let mixed = u16::from(over) * alpha + u16::from(*under) * (255 - alpha);
+                *under = ((mixed + 127) / 255) as u8;
             }
         }
     }
@@ -178,9 +188,10 @@ mod tests {
     }
 
     #[test]
-    fn black_in_the_part_keeps_the_base() {
+    fn black_in_a_bmp_part_keeps_the_base() {
         let base = picture(3, &[[9, 9, 9]; 6]);
-        let part = picture(2, &[[0, 0, 0], [5, 0, 0], [0, 0, 1], [0, 0, 0]]);
+        let mut part = picture(2, &[[0, 0, 0], [5, 0, 0], [0, 0, 1], [0, 0, 0]]);
+        clear_black(&mut part);
         let at = |x, y| Partial {
             name: String::new(),
             base: String::new(),
@@ -208,6 +219,25 @@ mod tests {
             [9, 9, 9],
         ];
         assert_eq!(drawn, picture(3, &expected));
+    }
+
+    #[test]
+    fn a_png_part_is_drawn_by_its_opacity() {
+        let base = picture(2, &[[9, 9, 9], [9, 9, 9]]);
+        let mut part = picture(2, &[[0, 0, 0], [5, 6, 7]]);
+        part.pixels[7] = 0;
+        let at = Partial {
+            name: String::new(),
+            base: String::new(),
+            x: 0,
+            y: 0,
+        };
+        // Black with opacity is drawn; a pixel without it is not.
+        let drawn = compose(&base, &part, &at);
+        assert_eq!(drawn, picture(2, &[[0, 0, 0], [9, 9, 9]]));
+        part.pixels[3] = 128;
+        let drawn = compose(&base, &part, &at);
+        assert_eq!(drawn, picture(2, &[[4, 4, 4], [9, 9, 9]]));
     }
 
     #[test]

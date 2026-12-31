@@ -199,7 +199,8 @@ fn extract_pack(
         return Ok(());
     }
     fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let has_pictures = jobs.iter().any(|(entry, _)| entry.extension() == "bmp");
+    let has_pictures =
+        (jobs.iter()).any(|(entry, _)| matches!(entry.extension().as_str(), "bmp" | "png"));
     let visuals = if options.extras && has_pictures {
         Visuals::beside(path).unwrap_or_else(|e| {
             eprintln!("warning: the parts of pictures are not completed: {e}");
@@ -340,7 +341,7 @@ fn extract_member(
             "spm" => sprite_extras(read, &data, file, folder, by_name, options, &mut done),
             "dat" => table_extras(&data, file, folder, &mut done),
             "nmv" => animation_extras(&data, file, folder, &mut done),
-            "bmp" => match visuals {
+            "bmp" | "png" => match visuals {
                 Some((visuals, pack)) => {
                     composed_extra((visuals, pack), &data, file, folder, &mut done)
                 }
@@ -367,8 +368,7 @@ fn composed_extra(
     if visuals.partial(file).is_none() {
         return Ok(());
     }
-    let part = giga_nexas::visual::decode_bmp(data).map_err(|e| e.to_string())?;
-    let Some(picture) = visuals.compose(pack, file, &part) else {
+    let Some(picture) = visuals.compose(pack, file, data) else {
         return Ok(());
     };
     let picture = picture?;

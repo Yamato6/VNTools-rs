@@ -12,6 +12,7 @@ use giga_nexas::spm::Picture;
 use giga_nexas::visual::{self, Partial};
 
 use super::open;
+use crate::decode_png_rgba;
 
 const TABLE: &str = "Visual.dat";
 
@@ -65,27 +66,27 @@ impl Visuals {
         Ok(Some(data))
     }
 
-    /// The part, of the member `name` of `pack`, drawn on its base as the
-    /// game shows it. A part that a later pack replaces is no longer shown:
-    /// it goes on the base of its own pack if it has one, as the game did
-    /// before that pack. `None` if it is no part.
-    pub fn compose(
-        &self,
-        pack: &Path,
-        name: &str,
-        part: &Picture,
-    ) -> Option<Result<Picture, String>> {
+    /// The part, the member `name` of `pack` with its bytes `data`, drawn on
+    /// its base as the game shows it. A part that a later pack replaces is no
+    /// longer shown: it goes on the base of its own pack if it has one, as
+    /// the game did before that pack. `None` if it is no part.
+    pub fn compose(&self, pack: &Path, name: &str, data: &[u8]) -> Option<Result<Picture, String>> {
         let partial = self.partial(name)?;
-        let base = if self.is_loaded_from(pack, name) {
-            self.read(&partial.base).and_then(|data| {
-                let base = &partial.base;
-                let data = data.ok_or(format!("{base} is in no pack"))?;
-                visual::decode_bmp(&data).map_err(|e| format!("{base}: {e}"))
-            })
-        } else {
-            self.base(pack, &partial.base)
+        let compose = || {
+            let mut part = decode(name, data)?;
+            if !is_png(name) {
+                visual::clear_black(&mut part);
+            }
+            let base = if self.is_loaded_from(pack, name) {
+                let data = self.read(&partial.base)?;
+                let data = data.ok_or(format!("{} is in no pack", partial.base))?;
+                decode(&partial.base, &data)?
+            } else {
+                self.base(pack, &partial.base)?
+            };
+            Ok(visual::compose(&base, &part, partial))
         };
-        Some(base.map(|base| visual::compose(&base, part, partial)))
+        Some(compose())
     }
 
     /// Whether the game takes `name` from `pack`.
@@ -106,8 +107,26 @@ impl Visuals {
             None => self.read(base)?,
         };
         let data = data.ok_or(format!("{base} is in no pack"))?;
-        visual::decode_bmp(&data).map_err(|e| format!("{base}: {e}"))
+        decode(base, &data)
     }
+}
+
+fn is_png(name: &str) -> bool {
+    name.to_lowercase().ends_with(".png")
+}
+
+/// A picture of `Visual.pac`: BMP in マジこい！, PNG in later games.
+fn decode(name: &str, data: &[u8]) -> Result<Picture, String> {
+    let picture = if is_png(name) {
+        decode_png_rgba(data).map(|(width, height, pixels)| Picture {
+            width,
+            height,
+            pixels,
+        })
+    } else {
+        visual::decode_bmp(data).map_err(|e| e.to_string())
+    };
+    picture.map_err(|e| format!("{name}: {e}"))
 }
 
 /// The packs of the folder that the game opens, first to last.
@@ -141,10 +160,21 @@ mod tests {
         path.is_file().then_some(path)
     }
 
-    fn picture(pack: &Path, name: &str) -> Picture {
+    fn member(pack: &Path, name: &str) -> Vec<u8> {
         let mut pac = open(pack).unwrap();
         let entry = (pac.entries().iter()).find(|e| e.name == name).cloned();
-        visual::decode_bmp(&pac.read(&entry.unwrap()).unwrap()).unwrap()
+        pac.read(&entry.unwrap()).unwrap()
+    }
+
+    fn picture(pack: &Path, name: &str) -> Picture {
+        visual::decode_bmp(&member(pack, name)).unwrap()
+    }
+
+    /// A part as the game draws it: black is what it leaves as it was.
+    fn part(pack: &Path, name: &str) -> Picture {
+        let mut part = picture(pack, name);
+        visual::clear_black(&mut part);
+        part
     }
 
     /// The patch replaces HG010606 and its base HG010600, without the mosaic:
@@ -163,24 +193,26 @@ mod tests {
         );
         let mut wholes = Vec::new();
         for pack in [&visual, &patch] {
-            let part = picture(pack, "HG010606.bmp");
+            let data = member(pack, "HG010606.bmp");
             let whole = visuals
-                .compose(pack, "HG010606.bmp", &part)
+                .compose(pack, "HG010606.bmp", &data)
                 .unwrap()
                 .unwrap();
             let base = picture(pack, "HG010600.bmp");
+            let part = part(pack, "HG010606.bmp");
             assert_eq!(whole, visual::compose(&base, &part, &partial));
             wholes.push(whole);
         }
         assert_ne!(wholes[0], wholes[1]);
         // A part the patch keeps goes on the patch's base, as in the game.
-        let part = picture(&visual, "HG011114.bmp");
+        let data = member(&visual, "HG011114.bmp");
         let partial = visuals.partial("HG011114.bmp").unwrap().clone();
         let whole = visuals
-            .compose(&visual, "HG011114.bmp", &part)
+            .compose(&visual, "HG011114.bmp", &data)
             .unwrap()
             .unwrap();
         let base = picture(&patch, &partial.base);
+        let part = part(&visual, "HG011114.bmp");
         assert_eq!(whole, visual::compose(&base, &part, &partial));
     }
 }
