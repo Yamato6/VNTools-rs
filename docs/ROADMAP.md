@@ -188,7 +188,8 @@ done.
 - [x] Identified: modules of Summer Radish Vacation!!'s generation, packs under 妹でいこう！'s key, no scripts: the game is one module (`M-UNITY.sdll`) with its scenes in tables; 499 quiz questions in `QUIZ/DATA.INI`; Indeo 5 movies
 - [x] Packs, pictures, sound and the quiz data back byte for byte: 398 members, every picture decodes, FFmpeg decodes all 258 Oggs, `quiz::Quiz` reads the 499 questions and writes `DATA.INI` back unchanged
 - [x] Movies: video chunks tagged `00iv` read by stream number; all ten movies decode identical to FFmpeg, pictures and sound
-- [ ] The game module: stage flow, quiz rules, scene tables, endings
+- [x] The game module: stage flow, quiz rules (`ANSER0` is right, answers shuffled, no repeats), stage table layout, eight endings
+- [ ] The scene tables as data: lines, voices, pictures, battles; every name checked against the packs
 - [ ] Text export for translation (PO): quiz and scene lines
 - [ ] Profile and saves
 - [ ] Fuzz targets

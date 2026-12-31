@@ -2698,8 +2698,11 @@ ANSER3=おいしい生活
 | `QUESTION0` … `2` | the question in display lines, filled from the top; 167 questions use one line, 215 two, 117 three |
 | `ANSER0` … `3` | the four answers (the game's spelling), never empty |
 
-`ANSER0` reads as the right answer in the questions checked by hand; how
-`M-UNITY.sdll` orders and scores the answers is not confirmed yet.
+`ANSER0` is the right answer: `Quiz_Ask` (`0x10003c80`) shows the four
+answers in a shuffled order and `Quiz_Run` (`0x100040a0`) takes a pick as
+right when the plate shows `ANSER0` (see "The quiz in play" below). The
+three `QUESTIONn` values are joined with U+F400 (the font object's line
+break, `0x10016610`), empty ones included; a missing key reads as empty.
 
 Nine values end in a space (for example `ANSER0=ティファニーで朝食を `),
 which the profile reader cuts, so the file is not what the engine's writer
@@ -2707,3 +2710,128 @@ would give back; six end in an ideographic space, which it keeps.
 `quiz::Quiz` reads the questions through `Profile` and keeps the file's
 lines: unedited, `Quiz::to_bytes` gives `DATA.INI` back byte for byte; an
 edited value is set on its own line, and added questions go at the end.
+
+### The game module (`M-UNITY.sdll`)
+
+The module exports `InitModule`, `ExitModule` and `GetModuleVersion`.
+`InitModule` builds the game object (`Game_Construct`, `0x10006ae0`): it
+seeds `rand` with `GetTickCount`, mounts the `GRAPHIC`, `QUIZ` and `SOUND`
+packs, opens an 800x600 screen, sets up three Shift-JIS fonts (24, 24 and
+28 px) and reads `Config` / `FullScreen` from the profile. Addresses below
+are in the module as loaded (image base `0x10000000`); the names are in
+`re/ghidra/MagicalUnityNameFunctions.java`.
+
+#### Flow
+
+`Game_Run` (`0x10006850`, slot 1 of the game object's vtable at
+`0x100168dc`) is a state machine; each state returns the next one.
+
+| State | What it does | Next |
+|--:|---|---|
+| 1 | `Game_Logo`: `LOGO.CGD` for 3 s or until a click | 2 |
+| 2 | title (`TITLE/TITLE.CGD`, `.TEXB`, `.CMAP`), BGM `opening`; button 0 starts, button 1 asks to quit | 6, or 5 if the quit is confirmed |
+| 3 | continue screen (`CONTINUE/*`), BGM `continue`; lives and the drawn-question flags are reset first, and the stage number goes back one | yes: 13 (the lost stage again), no: 4 |
+| 4 | `GAMEOVER.CGD`, BGM `gameover` (once), waits for a click | 2 |
+| 5 | quit | |
+| 6 | new game: clear flags 0, lives 5, first question drawn | 7 |
+| 7 … 11 | stage 1 … 5 (`Stage_Run`) | 13 if won, 3 if lost |
+| 12 | `Game_StaffRoll` | 1 |
+| 13 | next stage after the last one played (1 → 8, … 4 → 11, 5 → 12) | |
+
+Every stage stops its music and closes when it ends; stage 4 (when won)
+and stage 5 first fade out the boss movie layer. Stage 5 is the epilogue,
+with no quiz.
+
+#### Stage tables
+
+`Stage_Run` (`0x10004930`) reads the table of stage `n` at
+`0x1001be34 + 20·n` (stages 1 … 5; the bytes before stage 1 are not a
+table):
+
+| Offset | Value |
+|--:|---|
+| 0 | background, `GRAPHIC/BG/<name>.bgd`, or null |
+| 4 | number of commands |
+| 8 | index of the command whose time-over has its own scene, or -1 |
+| 12 | pointer to the commands, 8 bytes each: code (u32), pointer to its data |
+| 16 | the time-over scene |
+
+| Code | Command | Data |
+|--:|---|---|
+| 1 | play music, start the stage clock | music name, seconds (240 in every stage) |
+| 2 | scene, timed: the stage clock runs and may end it | scene |
+| 3 | scene, untimed (stops the stage clock) | scene |
+| 4 | battle | battle |
+| 5 | full-screen movie, `MOVIE\<name>.avi` (fades the music out, and a boss movie layer) | movie name |
+| 6 | boss movie, played on a layer behind the HUD, centred | movie name, sound effect |
+| 7 | voice, waited for (fades the music out, and a boss movie layer) | voice name |
+
+A scene is `{CHR name, BG name, line count, lines}`; `CHR` goes to
+`GRAPHIC/CHR/<name>.CHR` and `BG` to `GRAPHIC/BG/<name>.BGD`, either may be
+null. A line is 20 bytes: speaker, text, voice, a lip-sync byte, 3 bytes
+of padding and a sound effect (`-1`: none). With lip-sync set,
+`Scene_LipSync` (`0x10003130`) picks the sprite's mouth frame every 125 ms:
+frame 0 while the voice's level is within ±64, else one or two frames on
+from the last (of 3).
+`Scene_ShowLine` (`0x10003020`) prints speaker, U+F400, text; each line
+waits for its voice and then one more second.
+
+A battle (code 4) is eight words:
+
+| Index | Value |
+|--:|---|
+| 0 | enemy, `GRAPHIC/MANPU/<name>.MANP` |
+| 1 | shadow sprite: 0 `CHR/kagezako` (stages 1 and 3 only), 1 `kageboss`, 3 `kagebos3`, else none |
+| 2, 3 | shadow position |
+| 4 | enemy hit points: right answers needed |
+| 5 | seconds per question (15; 10 for the last boss) |
+| 6 | seven voices: appears, question, under 6 s left, hit, player hit, player out of lives, defeated (null: none) |
+| 7 | three sound effects: appears, player hit, defeated (`-1`: none) |
+
+Voices are `SOUND/VOICE/<name>.ogg`; music plays
+`SOUND/BGM/INTORO/<name>.ogg` once, if there is one, then loops
+`SOUND/BGM/<name>.ogg`; sound effects are `SOUND/SE/%03d.ogg`.
+
+| Stage | Background | Commands | Battles | Time-over scene at | Movies |
+|--:|---|--:|--:|--:|---|
+| 1 | `1` | 13 | 5 (last boss: 3 phases) | 10 | `prorogue` first, `stage1` last; boss `1bosskaiten1`, `2` |
+| 2 | `2` | 13 | 7 | 10 | `stage2` last; boss `2bos2` |
+| 3 | `3` | 12 | 7 | 9 | `stage3` last |
+| 4 | `4b` | 14 | 8 (the earlier bosses again, then `boss401`) | 12 | none of its own; boss `4kaiten1`, `2`, `4henkei` |
+| 5 | none | 2 | 0 | — | none |
+
+#### The quiz in play
+
+- **Lives.** 5 at a new game and after a continue. A wrong answer or a
+  question's time running out costs one; winning a battle gives one back,
+  up to 5. At 0 the stage is lost (state 3).
+- **Battle.** Each right answer takes one hit point; the enemy is beaten at
+  0.
+- **Drawing questions.** `Stage_NewGame` (`0x100047d0`) clears one flag per
+  question and starts at `rand() % MAX`. `Quiz_Ask` shows the current
+  question, flags it, then moves `rand() % MAX + 1` steps forward over
+  unflagged questions (wrapping around), so no question repeats until a
+  continue or a new game clears the flags.
+- **Answers.** The four plates show `ANSER` `order[0…3]`, where `order`
+  starts as 0, 1, 2, 3 and gets five random swaps (`(rand() >> 8) & 3`,
+  twice per swap). A pick is right when its plate shows `ANSER0`. A click
+  on a plate or the keys (up/down/left/right move between the 2x2 plates,
+  confirm picks) choose.
+- **Clocks.** Each question has its own clock (word 5); under 6 seconds the
+  enemy's "hurry" voice plays once. The stage clock (command 1, 240 s) runs
+  through timed scenes, battles and boss movies. When it ends, the stage is
+  lost (`Stage_TimeOver`, `0x10004800`, shows `timeover.CHR`), unless it
+  ends during the command the table names: then the time-over scene plays
+  and the stage counts as won without its clear flag. Stage 3 plays its
+  time-over scene and is lost anyway.
+
+#### Endings
+
+Winning stage 1, 2 or 4 without its time-over sets bit 0, 1 or 2 of the
+clear flags (`Game_SetClearFlag`, `0x10006530`); stages 3 and 5 set none.
+The staff roll (`Game_StaffRoll`, `0x100065f0`) plays BGM `ending_short`,
+cross-fades `EVT/ED01` … `ED13` (5.5 s each), then `EVT/Fin<k>`,
+`Fin<k>a` (2 s) and `Fin<k>b`, with `k = (flags XOR 4) + 1`, so 1 … 8 (all
+three bits: 4; none: 5), then `ED14` until a click or 5.5 s, and ends on
+`KRO`. The pack spells some of these `FIn2`, `FIn6`, `Kro`; names are not
+case-sensitive.
