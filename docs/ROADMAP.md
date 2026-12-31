@@ -35,6 +35,7 @@ What is done, what is open and what comes next.
   - [x] Packages for each system: `.zip`, `.dmg`, `.AppImage` and `.tar.gz`, built by `release.yml`
   - [x] First release, 1.0.0
   - [x] 1.1.0: NeXAS event pictures drawn on their base, packs and sprites read as the game does
+  - [x] 1.2.0: Summer Radish 2 (packs with their key and patch packs, scripts, text, saves), NeXAS PNG parts drawn by their opacity
   - [ ] Later: watch movies (MPEG-1 and Indeo 5 have decoders here; WMV, MP4 and Theora do not)
 - [ ] Picture and sound replacement mods (needs a format for them in VNRevival first)
 
