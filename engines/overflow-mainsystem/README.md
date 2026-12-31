@@ -5,7 +5,7 @@ two generations.
 
 | | |
 |---|---|
-| **Tried with** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002); サマー・ラディッシュ・バケーション！！ Ver1.1 (Summer Radish Vacation!!, 2004), with XML scripts |
+| **Tried with** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002); サマー・ラディッシュ・バケーション！！ Ver1.1 (Summer Radish Vacation!!, 2004) and サマーラディッシュ２ (Summer Radish Vacation!! 2, 2004), with XML scripts |
 | **Command** | `vntools mainsystem`, or `vntools ms` |
 | **Played by** | [VNRevival](https://github.com/Yamato6/VNRevival) |
 
@@ -73,11 +73,13 @@ Vacation!! the messages have the number of their `STR` element as key.
 cargo test -p overflow-mainsystem                         # without the games
 MAINSYSTEM_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
 SUMMER_RADISH_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
+SUMMER_RADISH2_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
 ```
 
 The first variable is the folder of 妹でいこう！ with `pack\` and `SAVE\`; the
 second, that of Summer Radish Vacation!! with `PACK\` (and `SAVE\`, after a
-first run).
+first run); the third, that of サマーラディッシュ２, whose `PACK\` also holds
+its update packs.
 
 **Fuzz targets**: `pack`, `lz`, `graphic`, `script`, `save`, `xml_script`
 (`-max_len=16384`), `ini_utf16` (`-max_len=4096`) and `xml_save`. All but `pack`

@@ -17,7 +17,7 @@ What is done, what is open and what comes next.
 | OverflowADV3 | ✅ | ✅ | — | VNRevival 1.0.0 | — |
 | Overflow MainSystem | ✅ | ✅ | — | VNRevival 1.1.0 | — |
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
-| … Summer Radish 2 | ✅ | ✅ | — | — | VNRevival backend |
+| … Summer Radish 2 | ✅ | ✅ | — | VNRevival 1.5.0 | — |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -179,7 +179,7 @@ done.
 - [x] Profiles and saves: every INI member (both copies of the patch's doubles), plain `ENGINE.INI`, the engine-written `SummerRadish2.INI` and the saves back byte for byte; saves name script versions the packs hold; the patch's CG-mode list checked against the pictures; EasySaveLoad slot titles and comments
 - [x] Opening movie (MPEG-1, compared with FFmpeg), the screens' code (`EasySaveLoad` title and comment, the CG mode's empty keys, `HAIR` from `Config.sdll`), wallpaper and system voice modules (installed, never loaded), asset census (only the heroines are voiced; misnamed and unused takes listed)
 - [x] Fuzz targets: the shared ones cover every format; seeds from this game, packs under the second key (5 min each clean)
-- [ ] VNRevival backend
+- [x] VNRevival backend (`vnr-summer-radish`, second edition, complete in 1.5.0)
 
 ### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)
 
