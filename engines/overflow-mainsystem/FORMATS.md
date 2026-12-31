@@ -1034,10 +1034,13 @@ with the last name plate and no text, over wipes too.
   middle piece is stretched. Plate `i` of `n` is at y = height / 2 −
   (`Height` + 8) n / 2 + 4 + (`Height` + 8) i, its text centred.
 
-The player sees only these texts: the scripts hold no speaker names (the
-name plate is a picture) and the other `STR` constants are jump targets,
-picture, sound and INI names. `text.rs` exports 11 592 messages and 335
-choices from 150 of the 167 scripts. The key of each text is the number of
+The player sees these texts and one more: the scripts hold no speaker
+names (the name plate is a picture), and the other `STR` constants are jump
+targets, picture, sound and INI names, but for the progress texts set to
+`進行状況` (`【８月　５日（火）】`...), which the save dialog writes at the
+end of slot titles (see "Save and load dialog"); `text.rs` leaves them
+out. It exports 11 592 messages and 335 choices from 150 of the 167
+scripts. The key of each text is the number of
 its `STR` among all the `STR` constants of the file, in file order (D18).
 The PO files write `U+F8F0 + n` as `*n` (`*0` 10 times, `*1` 356 times),
 since no text contains `*`. No text has a line break. A translated text is
@@ -2175,6 +2178,22 @@ affection (`FLAG001`… clamped to 0 to 10) + `0x2000` when above 0, so
 scripts play (`REP001`, `REP007`, `REP012`, `REP013`, `S2_KUU2`,
 `S2_RINN`, `S2_SAYU`, `S2_TOMA3`); `SOUND.cmp` has `SE/110` and `SE/112`
 only. What `Sound.sdll` does with a missing name is not traced.
+
+### Text
+
+As in 1.1, `text.rs` exports the messages and choices of the scripts that
+run (`PackGroup`, `SCRIPT000.cmp` first): 10 574 messages and 92 choices
+from 56 scripts, 45 of them from the patch pack. No text holds a name
+placeholder. `vntools ms text export` and `check` given `SCRIPT.cmp` read
+the patch packs beside it the same way (a patch pack given by name is read
+alone); test `summer_radish2_text_exports_and_applies`.
+
+11 of the 92 choices are the names of locals (`@MISEMAE`, `@EKIMAE`...),
+in the two `SELECT`s of `selmap.XML`, a menu of places built from the
+`CHAR_` variables (`駅前　さゆら`). No script calls `selmap`: `MAPSELECT`
+picks the place instead. They are exported as they are. The 14 progress
+texts of `dateview.XML` (`【８月　　１日（日）】` to `【８月　１４日（土）】`)
+are left out, as in 1.1.
 
 ### The game's own module (`SummerRadish2.sdll`)
 

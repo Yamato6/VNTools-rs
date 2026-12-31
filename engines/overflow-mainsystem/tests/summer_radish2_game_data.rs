@@ -890,3 +890,97 @@ fn summer_radish2_function_calls_fit_their_handlers() {
         ]
     );
 }
+
+/// The text of the scripts the game runs (`PackGroup`: `SCRIPT000.cmp`
+/// before `SCRIPT.cmp`): an identity translation gives every file back byte
+/// for byte, and a full one that keeps the placeholders reads back.
+#[test]
+fn summer_radish2_text_exports_and_applies() {
+    use overflow_mainsystem::text::{self, Progress, Role, Translation};
+    use vntools_po::Catalog;
+    let Some(dir) = pack_dir() else {
+        eprintln!("SUMMER_RADISH2_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut group = PackGroup::open(&dir, "SCRIPT").unwrap();
+    let names: Vec<String> = group.names().into_iter().map(str::to_owned).collect();
+    let mut roles = BTreeMap::new();
+    let (mut with_text, mut placeholders) = (0, BTreeMap::new());
+    let (mut from_patch, mut variables) = (0, BTreeSet::new());
+    for name in &names {
+        let (pack, _) = group.find(name).unwrap();
+        let data = group.read(name).unwrap().unwrap();
+        let script = XmlScript::parse(&data).unwrap();
+        let entries = text::analyze_xml(&script);
+        for entry in &entries {
+            *roles.entry(entry.role).or_insert(0) += 1;
+            if entry.text.starts_with('@') {
+                variables.insert((name.clone(), entry.text.clone()));
+            }
+            for p in text::placeholders(&entry.text) {
+                *placeholders.entry(p).or_insert(0) += 1;
+            }
+        }
+        if entries.is_empty() {
+            continue;
+        }
+        with_text += 1;
+        from_patch += usize::from(pack == 0);
+
+        let mut catalog = text::export_xml(name, &script, "en");
+        assert_eq!(catalog.messages.len(), entries.len());
+        for m in &mut catalog.messages {
+            m.string = m.id.clone();
+        }
+        let mut same = Translation::new();
+        let issues = same.add_catalog("same.po", &Catalog::parse(&catalog.write()).unwrap());
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut copy = script.clone();
+        let (progress, issues) = same.apply_xml(name, &mut copy);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(progress.translated, entries.len());
+        assert!(copy.to_bytes() == data, "{name}: identity changed the file");
+
+        let mut t = Translation::new();
+        for entry in &entries {
+            let names: String = text::placeholders(&entry.text).concat();
+            t.insert(
+                name,
+                entry.index,
+                entry.text.clone(),
+                format!("<{}> & {names}", entry.index),
+            );
+        }
+        let (progress, issues) = t.check_xml(name, &script);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        let mut translated = script.clone();
+        assert_eq!(t.apply_xml(name, &mut translated), (progress, Vec::new()));
+        assert_eq!(
+            progress,
+            Progress {
+                total: entries.len(),
+                translated: entries.len()
+            }
+        );
+        let back = XmlScript::parse(&translated.to_bytes()).unwrap();
+        assert_eq!(back, translated, "{name}");
+        let after = text::analyze_xml(&back);
+        assert_eq!(after.len(), entries.len());
+        for (a, b) in after.iter().zip(&entries) {
+            assert_eq!((a.index, a.role), (b.index, b.role));
+            assert!(a.text.starts_with(&format!("<{}> & ", b.index)), "{a:?}");
+        }
+    }
+    // 56 scripts show text, 45 of them from the patch pack.
+    assert_eq!((with_text, from_patch), (56, 45));
+    assert_eq!(
+        roles,
+        BTreeMap::from([(Role::Dialogue, 10_574), (Role::Choice, 92)])
+    );
+    // No text holds a name placeholder (`*n`).
+    assert!(placeholders.is_empty(), "{placeholders:?}");
+    // Options naming a local (`@EKIMAE`) are only in selmap.XML, which no
+    // script calls.
+    assert_eq!(variables.len(), 11);
+    assert!(variables.iter().all(|(n, _)| n == "selmap.XML"));
+}

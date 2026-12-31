@@ -13,7 +13,7 @@ use overflow_mainsystem::xml_save::{
     GLOBAL_MARK, GlobalData, LOCAL_MARK, LocalData, Record as XmlRecord, Value as XmlValue,
     XmlSaveError,
 };
-use overflow_mainsystem::{Entry, Manp, Pack, Script, XmlScript, pack};
+use overflow_mainsystem::{Entry, Manp, Pack, PackGroup, Script, XmlScript, pack};
 use vntools_po::Catalog;
 
 use crate::members::{MemberOptions, Members};
@@ -89,9 +89,10 @@ pub enum Command {
 pub enum TextCommand {
     /// Write one PO file per script with the text shown to the player
     /// (dialogue, speakers and choices), ready for translation. Reads the
-    /// .scr or .xml scripts of the pack.
+    /// .scr or .xml scripts of the pack; patch packs beside SCRIPT.cmp
+    /// (SCRIPT000.cmp...) come first, as the game reads them.
     Export {
-        /// Path to SCRIPT.cmp.
+        /// Path to SCRIPT.cmp (or a patch pack, read alone).
         pack: PathBuf,
         /// Output folder (created if missing).
         #[arg(short, long)]
@@ -106,7 +107,7 @@ pub enum TextCommand {
     /// Check a folder of translated PO files against the game: stale or
     /// unknown entries, lost placeholders, and progress.
     Check {
-        /// Path to SCRIPT.cmp.
+        /// Path to SCRIPT.cmp (with its patch packs, as for export).
         pack: PathBuf,
         /// Folder with the translated PO files.
         translation: PathBuf,
@@ -396,20 +397,40 @@ enum AnyScript {
     Xml(XmlScript),
 }
 
-/// Every script of a pack, parsed by extension (`.scr` or `.xml`).
+/// Every script of a pack, parsed by extension (`.scr` or `.xml`). A main
+/// pack (`SCRIPT.cmp`) is read with its patch packs (`SCRIPT000.cmp`...) in
+/// the engine's order, so each script comes from the pack the game takes it
+/// from; a patch pack given by name is read alone.
 fn read_scripts(path: &Path) -> Result<Vec<(String, AnyScript)>, String> {
-    let mut pack = open(path)?;
+    let mut members = Vec::new();
+    match patch_group(path)? {
+        Some(mut group) => {
+            let names: Vec<String> = group.names().into_iter().map(str::to_owned).collect();
+            for name in names {
+                if matches!(extension(&name).as_str(), "scr" | "xml") {
+                    let data = group
+                        .read(&name)
+                        .expect("a name the group lists")
+                        .map_err(|e| format!("{name}: {e}"))?;
+                    members.push((name, data));
+                }
+            }
+        }
+        None => {
+            let mut pack = open(path)?;
+            for entry in pack.entries().to_vec() {
+                if matches!(extension(&entry.name).as_str(), "scr" | "xml") {
+                    let data = pack
+                        .read(&entry)
+                        .map_err(|e| format!("{}: {e}", entry.name))?;
+                    members.push((entry.name, data));
+                }
+            }
+        }
+    }
     let mut scripts = Vec::new();
-    for entry in pack.entries().to_vec() {
-        let xml = match extension(&entry.name).as_str() {
-            "scr" => false,
-            "xml" => true,
-            _ => continue,
-        };
-        let data = pack
-            .read(&entry)
-            .map_err(|e| format!("{}: {e}", entry.name))?;
-        let parsed = if xml {
+    for (name, data) in members {
+        let parsed = if extension(&name) == "xml" {
             XmlScript::parse(&data)
                 .map(AnyScript::Xml)
                 .map_err(|e| e.to_string())
@@ -418,8 +439,8 @@ fn read_scripts(path: &Path) -> Result<Vec<(String, AnyScript)>, String> {
                 .map(AnyScript::Scr)
                 .map_err(|e| e.to_string())
         }
-        .map_err(|e| format!("{}: {e}", entry.name))?;
-        scripts.push((entry.name, parsed));
+        .map_err(|e| format!("{name}: {e}"))?;
+        scripts.push((name, parsed));
     }
     if scripts.is_empty() {
         return Err(format!(
@@ -428,6 +449,32 @@ fn read_scripts(path: &Path) -> Result<Vec<(String, AnyScript)>, String> {
         ));
     }
     Ok(scripts)
+}
+
+/// The main pack at `path` with the patch packs beside it, when there are
+/// any (`None` for a pack without them, or for a patch pack itself).
+fn patch_group(path: &Path) -> Result<Option<PackGroup>, String> {
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return Ok(None);
+    };
+    if stem.ends_with(|c: char| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let folder = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let group = PackGroup::open(folder, stem).map_err(|e| format!("{}: {e}", path.display()))?;
+    let packs: Vec<&Path> = group.packs().map(|(p, _)| p).collect();
+    if packs.len() < 2 {
+        return Ok(None);
+    }
+    let order: Vec<String> = (packs.iter())
+        .filter_map(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .collect();
+    eprintln!("reading {} (patch packs first)", order.join(", "));
+    Ok(Some(group))
 }
 
 fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {

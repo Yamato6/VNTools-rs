@@ -583,3 +583,12 @@ Ver1.1, and Summer Radish 2's module has its own list
 which falls back on the shared modules), as do its places and maps
 (`SUMMER_RADISH2_PLACES`, `SUMMER_RADISH2_MAPS`). A later game with its own
 module adds its own constants the same way.
+
+### D60. Text is exported from the scripts the game runs
+
+`vntools ms text export` and `check` given a main pack (`SCRIPT.cmp`) read it
+with the patch packs beside it through `PackGroup`, so a translation is made
+for the copy of each script that runs, not for a copy the game never opens.
+This is the one place where `vntools ms` reads the group (D57); a patch pack
+given by name is still read alone, and a game without patch packs reads as
+before.
