@@ -2904,6 +2904,69 @@ Left unnamed:
   question whose own clock runs out costs a life; one ended by the stage
   clock goes to `Stage_TimeOver` without costing one.
 
+#### The HUD and the quiz screen
+
+`FUN_10001f90` builds the pictures, `Stage_DrawHud` and `FUN_10002a00`
+keep the HUD up to date, `FUN_10002c90` puts the quiz's layers up or takes
+them down. As for scenes, the smaller z is nearer, and a placed `CHR` moves
+by its own offset.
+
+- **HUD** (stages 1 to 4: `Stage_Begin` sets `Stage + 0x99` to stage < 5;
+  it stays up through the stage's scenes, and `Stage_End` leaves it):
+  `QUIZ/TOPBAR.CHR` at (0, 0), z 950. On it, from `QUIZ/TOPBAR.TEXB`, z
+  900: the stage clock, three digits (32 x 44, digit `d` at (`32 d`, 0))
+  at x `0x160 + 32 i`, y 0x22, the seconds left rounded up and 000 while
+  the clock is stopped; the enemy's hit points (`Stage + 0x74`), up to five
+  stars (0x160, 0, 32 x 28) at x `0xf + 40 i`, y 9, none outside a battle;
+  the lives (`Stage + 0x6c`), up to five hearts (0x140, 0, 32 x 31) at x
+  `0x2ea − 36 i`, y 8, so they go from the right.
+- **Quiz** (up from the end of `Quiz_Ask` to the answer): `QUIZ/WAKU1.CHR`
+  at (0x1c, 0x14c) and `WAKU2.CHR` at (0x42, 0x1f5), z 950; from
+  `QUIZ/CHIP.TEXB`, z 900, the question clock, two digits (35 x 45, digit
+  `d` at (`36 d`, 0)) at x `0x6b + 40 i`, y 0x19a, and the stage's number
+  (20 x 27 at (`20 (n − 1)`, 0x2e)) at (0x2bd, 0x1b9).
+- **Text.** The question is a text object of 430 x 100 at (188, 371)
+  (`Stage + 8`, `Stage_Construct`) in font 0 (ＭＳ ゴシック, 24 px, weight
+  700), colour 0 (black), no wrap: its three lines (`QUESTION0..2` joined
+  with U+F400) at (8, `5 + 33 i`). The object cuts what goes past it: one
+  line of the game (`『ホースラディッシュ』って何のこと？`, 18 full-width
+  characters) loses its last 10 pixels. Each plate's answer is a 285 x 33
+  text object at (0x76, 0x204), moved 0x120 right for plates 1 and 3 and
+  0x25 down for plates 2 and 3, in font 1 (ＭＳ Ｐゴシック, 24 px, 700),
+  colour 1 (black), its line at x `(285 − width) / 2`, y 0. `GObj_Font`
+  messages used besides those of scenes: 0xf appends text, 0x20 measures a
+  line.
+- **Plates.** The plates' rectangles (`DAT_1001b050`) are 285 x 33 at
+  (0x71, 0x200), (0x192, 0x200), (0x71, 0x225), (0x192, 0x225); regions 1
+  to 4 of `QUIZ/QUIZ.CMAP` cover them. The lit plate (`Stage + 100`, none
+  = −1) shows `CHIP.TEXB` (0x84, 0x2e, 285 x 33) over its rectangle, z
+  920. `Quiz_Ask` lights the plate under the pointer at once.
+- **Input** (`Quiz_Run`, each frame after the clocks are checked, so a
+  pick in the frame a clock runs out does not count): a click of mouse
+  button 0 picks the lit plate if the pointer is on it; without a click,
+  the input module's action 0 picks the lit plate. Then, when the pointer
+  has moved more than 3 pixels (the sum of both axes, `FUN_10006500`) from
+  where it last counted, the plate under it is lit (none off the plates);
+  otherwise the first of the input module's moves 0 to 3 that is down
+  moves the light: from none, move 0 lights plate 2, move 1 plate 0, move
+  2 plate 1, move 3 plate 0; from a plate, moves 0 and 1 go to the other
+  row (`^ 2`), 2 and 3 to the other column (`^ 1`). The moves are the
+  input module's (`Game_Construct` hands it a table at `0x1001b0e8`); as
+  the defaults show, 0 to 3 are up, down, left, right.
+- **Voices.** `Quiz_Run` plays the battle's "question" voice; once the
+  question clock shows under 6 seconds it stops the voice and plays the
+  "hurry" one. A pick or a clock running out stops the voice.
+- **After the answer** (`Stage_Run`): the quiz's layers go, then
+  `QUIZ/MARU.CHR` at (0xb6, 0x6f) with SE 001 on channel 0 and the "hit"
+  voice for a right answer, or `QUIZ/BATU.CHR` at (0xdd, 0x98) with the
+  battle's "player hit" sound on channel 0 and its voice for a wrong one
+  or a time-out, z 800. The enemy's animation for the event plays (see
+  the battles), then the voice is waited for, the voice and both sound
+  channels stop, and `FUN_10002e70` takes the mark down. After a wrong
+  answer the module also places `CHIP.TEXB`'s red ring (100, 0x2e, 32 x
+  29) on the right plate (`DAT_1001b070`) and shows it, but the quiz's
+  layers, the ring's among them, are already down: it never appears.
+
 #### Endings
 
 Winning stage 1, 2 or 4 without its time-over sets bit 0, 1 or 2 of the
