@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 overflow-mainsystem = { path = ".." }
+vntools-po = { path = "../../../tools/vntools-po" }
 
 # Not part of the main workspace: it needs a nightly toolchain.
 [workspace]
@@ -66,6 +67,20 @@ bench = false
 [[bin]]
 name = "xml_save"
 path = "fuzz_targets/xml_save.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "quiz"
+path = "fuzz_targets/quiz.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stages"
+path = "fuzz_targets/stages.rs"
 test = false
 doc = false
 bench = false

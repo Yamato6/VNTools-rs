@@ -192,7 +192,7 @@ done.
 - [x] The scene tables as data: `stages::GameModule` reads the five stages (51 scene lines, 27 battles) from `M-UNITY.sdll`, `vntools mainsystem stages` lists them; every name they and the code use is a pack member, unused members listed
 - [x] Text export for translation (PO): quiz and scene lines; `vntools ms text export|check` given the game folder writes `data.po` (499 questions, 1996 answers) and `m-unity.po` (50 lines, 7 names), D62
 - [x] Profile and saves: none to read; the only kept setting is `FullScreen` in the registry (Alt+Enter), clear flags are not kept
-- [ ] Fuzz targets
+- [x] Fuzz targets: quiz (`DATA.INI` back byte for byte, translated and read back) and stages (the module's tables, translated); pack and graphic shared, seeded from this game (5 min each clean). Applying a whole quiz translation was quadratic in `Profile::set`; a changed value no longer rebuilds the index
 - [ ] VNRevival backend
 
 ### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)

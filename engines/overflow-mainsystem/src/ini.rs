@@ -151,6 +151,8 @@ pub struct Profile {
     sections: Vec<Section>,
     /// Per section and entry, the line that set its value.
     places: Vec<Vec<usize>>,
+    /// Position of each section by name.
+    section_at: HashMap<String, usize>,
 }
 
 impl Profile {
@@ -192,6 +194,7 @@ impl Profile {
             odd,
             sections: Vec::new(),
             places: Vec::new(),
+            section_at: HashMap::new(),
         };
         profile.index();
         profile
@@ -200,8 +203,9 @@ impl Profile {
     fn index(&mut self) {
         self.sections.clear();
         self.places.clear();
+        self.section_at.clear();
         // Positions by name, so that a file with many keys stays linear.
-        let mut section_at: HashMap<String, usize> = HashMap::new();
+        let section_at = &mut self.section_at;
         let mut entry_at: Vec<HashMap<String, usize>> = Vec::new();
         let mut current = String::new();
         for (n, line) in self.lines.iter().enumerate() {
@@ -253,9 +257,7 @@ impl Profile {
 
     /// `Profile_GetString` (`0x10002a90`): the value, or `None`.
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
-        self.sections
-            .iter()
-            .find(|s| s.name == section)?
+        self.sections[*self.section_at.get(section)?]
             .entries
             .iter()
             .find(|(k, _)| k == key)
@@ -274,7 +276,7 @@ impl Profile {
     /// at the end.
     pub fn set(&mut self, section: &str, key: &str, value: &str) {
         let value: Vec<u16> = value.encode_utf16().collect();
-        let s = self.sections.iter().position(|s| s.name == section);
+        let s = self.section_at.get(section).copied();
         if let Some(s) = s
             && let Some(e) = self.sections[s].entries.iter().position(|(k, _)| k == key)
         {
@@ -286,6 +288,12 @@ impl Profile {
                 .count();
             line.text.truncate(eq + 1 + skip);
             line.text.extend(value);
+            // Same line, same key: only this value changes, so the index
+            // stays (rebuilding it on every edit is quadratic).
+            if let Kind::Entry { value, .. } = line.kind() {
+                self.sections[s].entries[e].1 = value;
+                return;
+            }
         } else {
             let ending = self.ending();
             let mut text: Vec<u16> = key.encode_utf16().collect();

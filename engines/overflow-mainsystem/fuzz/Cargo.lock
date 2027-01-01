@@ -109,6 +109,7 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "overflow-mainsystem",
+ "vntools-po",
 ]
 
 [[package]]
