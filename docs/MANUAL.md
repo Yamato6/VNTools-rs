@@ -460,9 +460,11 @@ vntools adv2 extract "<game>/PACK/SOUND.DAT"   --output extracted --wav
 vntools adv3 extract "<game>/PACK/GRAPHIC.DAT" --output extracted --png
 vntools ms   extract "<game>/PACK/GRAPHIC.cmp" --output extracted --convert
 vntools tcd3 extract "<game>/DATA.TCD"         --output extracted --convert
+vntools ms   stages  "<game>/module/M-UNITY.sdll"                    # マジカル★ユニティー's stages
 
 vntools adv2 text export "<game>/PACK/SCRIPT.DAT" --output po --lang es
 vntools adv2 text check  "<game>/PACK/SCRIPT.DAT" po
+vntools ms   text export "<game>" --output po --lang es              # マジカル★ユニティー: the game folder
 ```
 
 `--convert`, `--png` and `--wav` turn the files into common formats; without

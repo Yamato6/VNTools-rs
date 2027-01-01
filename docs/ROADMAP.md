@@ -18,7 +18,7 @@ What is done, what is open and what comes next.
 | Overflow MainSystem | ✅ | ✅ | — | VNRevival 1.1.0 | — |
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
 | … Summer Radish 2 | ✅ | ✅ | — | VNRevival 1.5.0 | — |
-| … マジカル★ユニティー | 🔶 | 🔶 | — | — | quiz, game module, stage tables, movies |
+| … マジカル★ユニティー | ✅ | ✅ | — | — | VNRevival backend |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -193,6 +193,7 @@ done.
 - [x] Text export for translation (PO): quiz and scene lines; `vntools ms text export|check` given the game folder writes `data.po` (499 questions, 1996 answers) and `m-unity.po` (50 lines, 7 names), D62
 - [x] Profile and saves: none to read; the only kept setting is `FullScreen` in the registry (Alt+Enter), clear flags are not kept
 - [x] Fuzz targets: quiz (`DATA.INI` back byte for byte, translated and read back) and stages (the module's tables, translated); pack and graphic shared, seeded from this game (5 min each clean). Applying a whole quiz translation was quadratic in `Profile::set`; a changed value no longer rebuilds the index
+- [x] Crate README section, user manual and CLI help
 - [ ] VNRevival backend
 
 ### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)
