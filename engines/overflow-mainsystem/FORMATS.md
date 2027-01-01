@@ -2774,7 +2774,52 @@ of padding and a sound effect (`-1`: none). With lip-sync set,
 frame 0 while the voice's level is within ±64, else one or two frames on
 from the last (of 3).
 `Scene_ShowLine` (`0x10003020`) prints speaker, U+F400, text; each line
-waits for its voice and then one more second.
+waits for its voice, and lasts at least one second from its start
+(`Stage_PlayScene`, `0x10004420`). In a timed scene the stage clock is
+checked while the voice plays; in what is left of the second after a short
+voice (under 1 s) it is checked in every scene, so there a stopped clock
+ends an untimed scene at once. In the game every such short voice is a
+scene's last line, so no scene is cut.
+
+How a scene is drawn (`Stage_PlayScene`, `Stage_DrawHud` `0x10003830`,
+`Stage_Construct` `0x100035f0`):
+
+- The sprite goes to the stage's sprite object at the `CHR`'s own
+  position; a background replaces the stage's (`Stage + 0x9c`) for the
+  rest of the stage. A stage without a background (stage 5) clears it
+  (`Stage_Run`).
+- Layers, back to front: background (z 2000), sprite (1000),
+  `QUIZ/waku3.CHR` (950), the text (900). `waku3` is moved to (30, 400)
+  (`FUN_1000b5b0`, which, like every placed `CHR` of the module, adds the
+  `CHR`'s own small offset).
+- The text object is 658 x 120 at (71, 437); its lines are placed at
+  x 0, y `8 + 40 i` and wrapped to its width. `GObj_Font` message 9
+  selects font 2 of `Game_Construct`: ＭＳ Ｐゴシック, 28 px, weight
+  700 (fonts 0 and 1 are ＭＳ ゴシック and ＭＳ Ｐゴシック at 24 px).
+  Message 0x1f picks colour 2 from the module's colour table (message
+  0x1e), which `Game_Construct` fills with black for colours 0 to 2
+  (white when an index is missing). Glyphs are grey-level masks turned
+  into 7-bit alpha; there is no shadow or outline. Message 7 clears the
+  text, 0x10 sets the wrap width, 0x17 lays it out, 0x18 counts its lines
+  and 0x23 places one.
+- Before the first line the scene comes in through a 1 s mask wipe
+  (`FUN_100033c0`): `ALPMASK/0014` when the last transition was a
+  scene's, `0030` otherwise. The last transition (`Stage + 0x4c`) is reset
+  by `Stage_Begin` and by `Stage_FadeMovieLayer`, and set to the command
+  code by a scene (2), a battle (4) and a boss movie (6). The text is
+  shown after the wipe.
+- `Scene_LipSync` draws part 0 of the sprite's animation block; the frame
+  it counts from (`DAT_1001cde0`) is kept across lines and scenes, and the
+  moves use the game's `rand`. So does every frame: the module's frame
+  function (`FUN_10006490`) calls `rand` each time, so the questions drawn
+  depend on timing as well as on the `GetTickCount` seed.
+
+Codes 5 and 7 start a 500 ms fade of the music (`FUN_10007140`), fade a
+boss movie layer if one has played (`Stage_FadeMovieLayer`: the whole
+screen to black over 500 ms, then cleared), then stop the music
+(`FUN_10007080`): without a layer the music stops at once. The movie plays
+full screen and cannot be skipped: the wait ends only when the game is
+asked to close (`FUN_10006490` returns 1 only then).
 
 A battle (code 4) is eight words:
 
@@ -2815,15 +2860,16 @@ tables, the code names `LOGO.CGD`, `GAMEOVER.CGD`, `TIMEOVER.CHR`,
 `QUIZ/*` members, `ALPMASK/0014.ALP` and `0030.ALP`, the shadow sprites,
 BGM `opening`, `continue`, `gameover`, `ending_short` (and the intros of
 any of them that has one), the staff-roll pictures, and SE `031` (cursor
-moves) and `032` (confirm) in `Screen_RunMenu`; every other `Sound_PlaySe`
-call takes its number from a table.
+moves) and `032` (confirm) in `Screen_RunMenu`, and SE `001` on a right
+answer (`Stage_Run`); every other `Sound_PlaySe` call takes its number from
+a table.
 
 Left unnamed:
 
 | Pack | Members |
 |---|---|
 | `GRAPHIC` | 27 `ALPMASK` masks (all but 0014 and 0030), `BG/4.BGD` (stage 4 uses `4b`), `MANPU/boss301`, `boss301a`, `daina2`, `daina3`, `hanedama6` |
-| `SOUND` | SE `000`, `001`, `025`, `100`, `101`, `102`; 14 voices `ダイナＢ_*`, `ダイナＣ_*` (the module defines battles for `daina2` and `daina3` with them, but no stage uses those battles); 65 voices `ワーニング_*` (not named anywhere in the module) |
+| `SOUND` | SE `000`, `025`, `100`, `101`, `102`; 14 voices `ダイナＢ_*`, `ダイナＣ_*` (the module defines battles for `daina2` and `daina3` with them, but no stage uses those battles); 65 voices `ワーニング_*` (not named anywhere in the module) |
 
 #### The quiz in play
 
@@ -2836,19 +2882,27 @@ Left unnamed:
   question and starts at `rand() % MAX`. `Quiz_Ask` shows the current
   question, flags it, then moves `rand() % MAX + 1` steps forward over
   unflagged questions (wrapping around), so no question repeats until a
-  continue or a new game clears the flags.
+  continue or a new game clears the flags. The step is drawn before the
+  answers are shuffled: eleven `rand` calls per question.
 - **Answers.** The four plates show `ANSER` `order[0…3]`, where `order`
   starts as 0, 1, 2, 3 and gets five random swaps (`(rand() >> 8) & 3`,
   twice per swap). A pick is right when its plate shows `ANSER0`. A click
   on a plate or the keys (up/down/left/right move between the 2x2 plates,
   confirm picks) choose.
 - **Clocks.** Each question has its own clock (word 5); under 6 seconds the
-  enemy's "hurry" voice plays once. The stage clock (command 1, 240 s) runs
-  through timed scenes, battles and boss movies. When it ends, the stage is
-  lost (`Stage_TimeOver`, `0x10004800`, shows `timeover.CHR`), unless it
-  ends during the command the table names: then the time-over scene plays
-  and the stage counts as won without its clear flag. Stage 3 plays its
-  time-over scene and is lost anyway.
+  enemy's "hurry" voice plays once. Both clocks count wall time
+  (`Stage_TickTimers`, `0x10003f80`): `n` seconds run out `n·1000` ms after
+  they start, and the HUD shows the seconds left rounded up. The stage clock
+  (command 1, 240 s) runs through timed scenes, battles and boss movies;
+  `Stage_Begin`, an untimed scene and the time-over scene stop it. It is
+  checked in timed scenes, in boss movies and at every question: when it
+  has run out, the stage is lost (`Stage_TimeOver`, `0x10004800`, shows
+  `timeover.CHR`), unless the check comes during the command the table
+  names: then the time-over scene plays, the stage's other commands (its
+  end scene and movie) are skipped, and the stage counts as won without its
+  clear flag. Stage 3 plays its time-over scene and is lost anyway. A
+  question whose own clock runs out costs a life; one ended by the stage
+  clock goes to `Stage_TimeOver` without costing one.
 
 #### Endings
 
