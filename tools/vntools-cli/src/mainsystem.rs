@@ -13,7 +13,7 @@ use overflow_mainsystem::xml_save::{
     GLOBAL_MARK, GlobalData, LOCAL_MARK, LocalData, Record as XmlRecord, Value as XmlValue,
     XmlSaveError,
 };
-use overflow_mainsystem::{Entry, Manp, Pack, PackGroup, Script, XmlScript, pack};
+use overflow_mainsystem::{Entry, GameModule, Manp, Pack, PackGroup, Script, XmlScript, pack};
 use vntools_po::Catalog;
 
 use crate::members::{MemberOptions, Members};
@@ -83,6 +83,12 @@ pub enum Command {
         /// Path to the file.
         file: PathBuf,
     },
+    /// Show the stage tables of マジカル★ユニティー's module\M-UNITY.sdll:
+    /// music, scenes and their lines, battles, movies and voices.
+    Stages {
+        /// Path to M-UNITY.sdll.
+        module: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -134,7 +140,85 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Text(TextCommand::Check { pack, translation }) => text_check(&pack, &translation),
         Command::Save { file } => save_info(&file),
         Command::Ini { file } => ini_info(&file),
+        Command::Stages { module } => stages_info(&module),
     }
+}
+
+fn stages_info(path: &Path) -> Result<(), String> {
+    use overflow_mainsystem::stages::{BATTLE_SOUNDS, BATTLE_VOICES, Command, Scene};
+    let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let module = GameModule::read(&data).map_err(|e| format!("{}: {e}", path.display()))?;
+    let or_none = |s: &Option<String>| s.clone().unwrap_or_else(|| "-".to_owned());
+    let sound = |s: Option<u32>| s.map_or_else(|| "-".to_owned(), |n| format!("{n:03}"));
+    let scene = |indent: &str, scene: &Scene| {
+        println!(
+            "{indent}sprite {} background {}",
+            or_none(&scene.sprite),
+            or_none(&scene.background)
+        );
+        for line in &scene.lines {
+            let lip = if line.lip_sync { " lip-sync" } else { "" };
+            println!(
+                "{indent}  {} {}  [voice {} se {}{lip}]",
+                line.speaker,
+                line.text,
+                or_none(&line.voice),
+                sound(line.sound)
+            );
+        }
+    };
+    for (n, stage) in module.stages.iter().enumerate() {
+        println!(
+            "== stage {}: background {}, {} commands",
+            n + 1,
+            or_none(&stage.background),
+            stage.commands.len()
+        );
+        for (k, command) in stage.commands.iter().enumerate() {
+            let mark = if stage.time_over_command == Some(k) {
+                " (its time-over plays the time-over scene)"
+            } else {
+                ""
+            };
+            match command {
+                Command::Music { name, seconds } => {
+                    println!("{k:>3} music {name}, stage clock {seconds} s{mark}")
+                }
+                Command::Scene { timed, scene: s } => {
+                    let timed = if *timed { "timed" } else { "untimed" };
+                    println!("{k:>3} scene, {timed}{mark}");
+                    scene("      ", s);
+                }
+                Command::Battle(b) => {
+                    let shadow = b.shadow_sprite().unwrap_or("-");
+                    println!(
+                        "{k:>3} battle {}: {} hits, {} s per question, shadow {shadow} at ({}, {}){mark}",
+                        b.enemy, b.hit_points, b.seconds_per_question, b.shadow_x, b.shadow_y
+                    );
+                    for (what, v) in BATTLE_VOICES.iter().zip(&b.voices) {
+                        if let Some(v) = v {
+                            println!("        voice {what}: {v}");
+                        }
+                    }
+                    for (what, s) in BATTLE_SOUNDS.iter().zip(b.sounds) {
+                        if s.is_some() {
+                            println!("        se {what}: {}", sound(s));
+                        }
+                    }
+                }
+                Command::Movie(name) => println!("{k:>3} movie {name}{mark}"),
+                Command::BossMovie { name, sound: s } => {
+                    println!("{k:>3} boss movie {name}, se {}{mark}", sound(*s))
+                }
+                Command::Voice(name) => println!("{k:>3} voice {name}{mark}"),
+            }
+        }
+        if let Some(s) = &stage.time_over_scene {
+            println!("    time-over scene");
+            scene("      ", s);
+        }
+    }
+    Ok(())
 }
 
 /// Numbers as a short list (`1 2 5..9`).

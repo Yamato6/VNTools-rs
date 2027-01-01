@@ -18,7 +18,7 @@ What is done, what is open and what comes next.
 | Overflow MainSystem | ✅ | ✅ | — | VNRevival 1.1.0 | — |
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
 | … Summer Radish 2 | ✅ | ✅ | — | VNRevival 1.5.0 | — |
-| … マジカル★ユニティー | 🔶 | 🔶 | — | — | quiz, game module, movies |
+| … マジカル★ユニティー | 🔶 | 🔶 | — | — | quiz, game module, stage tables, movies |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -189,7 +189,7 @@ done.
 - [x] Packs, pictures, sound and the quiz data back byte for byte: 398 members, every picture decodes, FFmpeg decodes all 258 Oggs, `quiz::Quiz` reads the 499 questions and writes `DATA.INI` back unchanged
 - [x] Movies: video chunks tagged `00iv` read by stream number; all ten movies decode identical to FFmpeg, pictures and sound
 - [x] The game module: stage flow, quiz rules (`ANSER0` is right, answers shuffled, no repeats), stage table layout, eight endings
-- [ ] The scene tables as data: lines, voices, pictures, battles; every name checked against the packs
+- [x] The scene tables as data: `stages::GameModule` reads the five stages (51 scene lines, 27 battles) from `M-UNITY.sdll`, `vntools mainsystem stages` lists them; every name they and the code use is a pack member, unused members listed
 - [ ] Text export for translation (PO): quiz and scene lines
 - [ ] Profile and saves
 - [ ] Fuzz targets

@@ -2790,7 +2790,8 @@ A battle (code 4) is eight words:
 
 Voices are `SOUND/VOICE/<name>.ogg`; music plays
 `SOUND/BGM/INTORO/<name>.ogg` once, if there is one, then loops
-`SOUND/BGM/<name>.ogg`; sound effects are `SOUND/SE/%03d.ogg`.
+`SOUND/BGM/<name>.ogg`; sound effects are `SOUND/SE/%03d.ogg`, played by
+`Sound_PlaySe` (`0x10007880`, channel and number).
 
 | Stage | Background | Commands | Battles | Time-over scene at | Movies |
 |--:|---|--:|--:|--:|---|
@@ -2799,6 +2800,30 @@ Voices are `SOUND/VOICE/<name>.ogg`; music plays
 | 3 | `3` | 12 | 7 | 9 | `stage3` last |
 | 4 | `4b` | 14 | 8 (the earlier bosses again, then `boss401`) | 12 | none of its own; boss `4kaiten1`, `2`, `4henkei` |
 | 5 | none | 2 | 0 | — | none |
+
+`stages::GameModule` reads these tables (only from this build: PE
+timestamp `0x3fe09b2d`); `vntools mainsystem stages M-UNITY.sdll` lists
+them. A pointer past a section's raw data but inside the section reads
+zero, as when loaded.
+
+#### What the game names
+
+Every name in the tables is a pack member (case ignored) and the ten
+movies in `MOVIE\` are exactly the ones the tables name. Besides the
+tables, the code names `LOGO.CGD`, `GAMEOVER.CGD`, `TIMEOVER.CHR`,
+`TITLE/*` and `CONTINUE/*` (`.CGD`, `.TEXB`, `.CMAP`), the nine
+`QUIZ/*` members, `ALPMASK/0014.ALP` and `0030.ALP`, the shadow sprites,
+BGM `opening`, `continue`, `gameover`, `ending_short` (and the intros of
+any of them that has one), the staff-roll pictures, and SE `031` (cursor
+moves) and `032` (confirm) in `Screen_RunMenu`; every other `Sound_PlaySe`
+call takes its number from a table.
+
+Left unnamed:
+
+| Pack | Members |
+|---|---|
+| `GRAPHIC` | 27 `ALPMASK` masks (all but 0014 and 0030), `BG/4.BGD` (stage 4 uses `4b`), `MANPU/boss301`, `boss301a`, `daina2`, `daina3`, `hanedama6` |
+| `SOUND` | SE `000`, `001`, `025`, `100`, `101`, `102`; 14 voices `ダイナＢ_*`, `ダイナＣ_*` (the module defines battles for `daina2` and `daina3` with them, but no stage uses those battles); 65 voices `ワーニング_*` (not named anywhere in the module) |
 
 #### The quiz in play
 

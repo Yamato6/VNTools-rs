@@ -413,3 +413,232 @@ fn magical_unity_every_movie_decodes() {
         }
     }
 }
+
+/// The stage tables of `M-UNITY.sdll`, and every asset they and the
+/// game module's code name, against the packs and `MOVIE\`.
+#[test]
+fn magical_unity_stage_tables_name_assets_that_exist() {
+    use overflow_mainsystem::GameModule;
+    use overflow_mainsystem::stages::Command;
+    use std::collections::BTreeSet;
+
+    let Some(dir) = std::env::var_os("MAGICAL_UNITY_GAME_DIR").map(PathBuf::from) else {
+        eprintln!("MAGICAL_UNITY_GAME_DIR not set, skipping");
+        return;
+    };
+    let module = GameModule::read(&fs::read(dir.join("module/M-UNITY.sdll")).unwrap()).unwrap();
+
+    // (commands, battles, time-over command, background)
+    let shape: Vec<_> = module
+        .stages
+        .iter()
+        .map(|s| {
+            let battles = s
+                .commands
+                .iter()
+                .filter(|c| matches!(c, Command::Battle(_)))
+                .count();
+            (
+                s.commands.len(),
+                battles,
+                s.time_over_command,
+                s.background.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (13, 5, Some(10), Some("1")),
+            (13, 7, Some(10), Some("2")),
+            (12, 7, Some(9), Some("3")),
+            (14, 8, Some(12), Some("4b")),
+            (2, 0, None, None),
+        ]
+    );
+    assert_eq!(module.scenes().map(|s| s.lines.len()).sum::<usize>(), 51);
+
+    // Every member, lower case, per pack.
+    let mut members = BTreeMap::new();
+    for name in ["GRAPHIC", "SOUND"] {
+        let pack = Pack::open(pack_path(name).unwrap()).unwrap();
+        let set: BTreeSet<String> = pack
+            .entries()
+            .iter()
+            .map(|e| e.name.to_lowercase())
+            .collect();
+        members.insert(name, set);
+    }
+    let mut used: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    let mut missing = Vec::new();
+    let mut want = |pack: &'static str, path: String| {
+        let path = path.to_lowercase();
+        if !members[pack].contains(&path) {
+            missing.push(format!("{pack}/{path}"));
+        }
+        used.entry(pack).or_default().insert(path);
+    };
+    let mut movies = BTreeSet::new();
+    let mut intros = Vec::new();
+    for stage in &module.stages {
+        if let Some(bg) = &stage.background {
+            want("GRAPHIC", format!("BG/{bg}.BGD"));
+        }
+        for scene in stage.scenes() {
+            if let Some(chr) = &scene.sprite {
+                want("GRAPHIC", format!("CHR/{chr}.CHR"));
+            }
+            if let Some(bg) = &scene.background {
+                want("GRAPHIC", format!("BG/{bg}.BGD"));
+            }
+            for line in &scene.lines {
+                if let Some(v) = &line.voice {
+                    want("SOUND", format!("VOICE/{v}.ogg"));
+                }
+                if let Some(se) = line.sound {
+                    want("SOUND", format!("SE/{se:03}.ogg"));
+                }
+            }
+        }
+        for command in &stage.commands {
+            match command {
+                Command::Music { name, seconds } => {
+                    assert_eq!(*seconds, 240);
+                    want("SOUND", format!("BGM/{name}.ogg"));
+                    intros.push(name.clone());
+                }
+                Command::Scene { .. } => {}
+                Command::Battle(b) => {
+                    want("GRAPHIC", format!("MANPU/{}.MANP", b.enemy));
+                    if let Some(shadow) = b.shadow_sprite() {
+                        want("GRAPHIC", format!("CHR/{shadow}.CHR"));
+                    }
+                    for v in b.voices.iter().flatten() {
+                        want("SOUND", format!("VOICE/{v}.ogg"));
+                    }
+                    for se in b.sounds.iter().flatten() {
+                        want("SOUND", format!("SE/{se:03}.ogg"));
+                    }
+                }
+                Command::Movie(name) => {
+                    movies.insert(name.to_lowercase());
+                }
+                Command::BossMovie { name, sound } => {
+                    movies.insert(name.to_lowercase());
+                    if let Some(se) = sound {
+                        want("SOUND", format!("SE/{se:03}.ogg"));
+                    }
+                }
+                Command::Voice(v) => want("SOUND", format!("VOICE/{v}.ogg")),
+            }
+        }
+    }
+    // What the module's code names itself (FORMATS.md, "Flow", "Endings").
+    for name in ["LOGO.CGD", "GAMEOVER.CGD", "timeover.CHR"] {
+        want("GRAPHIC", name.to_owned());
+    }
+    for screen in ["TITLE", "CONTINUE"] {
+        for ext in ["CGD", "TEXB", "CMAP"] {
+            want("GRAPHIC", format!("{screen}/{screen}.{ext}"));
+        }
+    }
+    for bgm in ["opening", "continue", "gameover", "ending_short"] {
+        want("SOUND", format!("BGM/{bgm}.ogg"));
+        intros.push(bgm.to_owned());
+    }
+    // `Sound_PlayBgm` plays the intro first when there is one.
+    for name in intros {
+        let intro = format!("BGM/INTORO/{name}.ogg").to_lowercase();
+        if members["SOUND"].contains(&intro) {
+            want("SOUND", intro);
+        }
+    }
+    for name in [
+        "WAKU1.CHR",
+        "WAKU2.CHR",
+        "WAKU3.CHR",
+        "MARU.CHR",
+        "BATU.CHR",
+    ] {
+        want("GRAPHIC", format!("QUIZ/{name}"));
+    }
+    for name in ["QUIZ.CMAP", "CHIP.TEXB", "TOPBAR.TEXB", "TOPBAR.CHR"] {
+        want("GRAPHIC", format!("QUIZ/{name}"));
+    }
+    for mask in ["0014", "0030"] {
+        want("GRAPHIC", format!("ALPMASK/{mask}.ALP"));
+    }
+    // `Screen_RunMenu`: cursor move and confirm.
+    for se in [31, 32] {
+        want("SOUND", format!("SE/{se:03}.ogg"));
+    }
+    for ed in 1..=14 {
+        want("GRAPHIC", format!("EVT/ED{ed:02}.CGD"));
+    }
+    for k in 1..=8 {
+        for suffix in ["", "a", "b"] {
+            want("GRAPHIC", format!("EVT/Fin{k}{suffix}.CGD"));
+        }
+    }
+    want("GRAPHIC", "EVT/KRO.CGD".to_owned());
+    assert!(
+        missing.is_empty(),
+        "named but not in the packs: {missing:#?}"
+    );
+
+    // Every movie but none of the others in MOVIE\ is named.
+    let on_disk: BTreeSet<String> = fs::read_dir(dir.join("MOVIE"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_lowercase())
+        .filter_map(|n| n.strip_suffix(".avi").map(str::to_owned))
+        .collect();
+    assert_eq!(movies, on_disk);
+
+    // What nothing names: wipe masks, a background, enemies (and their
+    // voices) defined in the module but in no stage, six sound effects and
+    // the ワーニング voices.
+    let unused = |pack: &str| -> Vec<&str> {
+        members[pack]
+            .difference(&used[pack])
+            .map(String::as_str)
+            .collect()
+    };
+    let graphic = unused("GRAPHIC");
+    let masks: Vec<_> = (1..=30)
+        .filter(|n| ![6, 14, 30].contains(n))
+        .map(|n| format!("alpmask/{n:04}.alp"))
+        .collect();
+    let mut expected: Vec<&str> = masks.iter().map(String::as_str).collect();
+    expected.extend([
+        "bg/4.bgd",
+        "manpu/boss301.manp",
+        "manpu/boss301a.manp",
+        "manpu/daina2.manp",
+        "manpu/daina3.manp",
+        "manpu/hanedama6.manp",
+    ]);
+    assert_eq!(graphic, expected);
+    let sound = unused("SOUND");
+    let (voices, other): (Vec<&str>, Vec<&str>) =
+        sound.iter().partition(|n| n.starts_with("voice/"));
+    assert_eq!(
+        other,
+        [
+            "se/000.ogg",
+            "se/001.ogg",
+            "se/025.ogg",
+            "se/100.ogg",
+            "se/101.ogg",
+            "se/102.ogg"
+        ]
+    );
+    assert_eq!(voices.len(), 79);
+    for v in voices {
+        assert!(
+            ["voice/ダイナｂ_", "voice/ダイナｃ_", "voice/ワーニング_"]
+                .iter()
+                .any(|p| v.starts_with(p)),
+            "{v}"
+        );
+    }
+}

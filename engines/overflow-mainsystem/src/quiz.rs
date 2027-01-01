@@ -23,9 +23,9 @@
 //! four answers (`ANSER0..3`, the game's spelling). Values are read as the
 //! engine reads profiles, so the trailing spaces a few lines carry are cut;
 //! [`Quiz`] keeps the file's lines and rewrites only the values that change,
-//! so an unedited file comes back byte for byte. `ANSER0` reads as the
-//! right answer in the questions checked by hand; how the game orders and
-//! scores the answers is not confirmed yet.
+//! so an unedited file comes back byte for byte. `ANSER0` is the right
+//! answer: the game shuffles the four on screen (FORMATS.md, "The quiz in
+//! play").
 
 use thiserror::Error;
 
@@ -51,7 +51,7 @@ pub enum QuizError {
 pub struct Question {
     /// The question as shown, one display line each (`QUESTION0..2`).
     pub lines: [String; QUESTION_LINES],
-    /// `ANSER0..3`; the first looks like the right one.
+    /// `ANSER0..3`; the first is the right one.
     pub answers: [String; ANSWERS],
 }
 
