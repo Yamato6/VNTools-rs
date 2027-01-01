@@ -2860,3 +2860,25 @@ cross-fades `EVT/ED01` … `ED13` (5.5 s each), then `EVT/Fin<k>`,
 three bits: 4; none: 5), then `ED14` until a click or 5.5 s, and ends on
 `KRO`. The pack spells some of these `FIn2`, `FIn6`, `Kro`; names are not
 case-sensitive.
+
+### Text
+
+The text is the quiz and the scene lines; `unity_text` exports them as two
+PO files (D62), and `vntools ms text export` and `check` given the game
+folder (the one holding `PACK\` and `module\`) write and check them:
+
+| File | Context | Messages |
+|---|---|---|
+| `data.po` | `data:QUIZnnnn/QUESTION`, `data:QUIZnnnn/ANSER0` … `3` | 499 questions and 1996 answers |
+| `m-unity.po` | address of the string in `M-UNITY.sdll`, in hex | 50 lines and 7 speakers' names |
+
+A question's message is its `QUESTIONn` lines joined with `\n`, without
+the empty ones at the end; a translation may have three lines at most
+(`check` reports more, and they are not applied), since the game shows each
+line as it is, joined with U+F400. Answers and scene lines are shown on one
+line: a line break in their translation is reported.
+
+The 51 scene lines point at 50 strings: stage 2's and stage 3's
+`あぁっ！！　逃げられちゃった` are one. Each speaker's name is one string
+for all its lines. No text holds a name placeholder, U+F400 or a line
+break. Test `magical_unity_text_exports_and_applies`.

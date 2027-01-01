@@ -9,11 +9,14 @@ use overflow_mainsystem::graphic::SeqOp;
 use overflow_mainsystem::ini::{self, WorkFile};
 use overflow_mainsystem::save::{Flags, History, HistoryKind, Save, SavedHistory};
 use overflow_mainsystem::text::{self, Translation};
+use overflow_mainsystem::unity_text;
 use overflow_mainsystem::xml_save::{
     GLOBAL_MARK, GlobalData, LOCAL_MARK, LocalData, Record as XmlRecord, Value as XmlValue,
     XmlSaveError,
 };
-use overflow_mainsystem::{Entry, GameModule, Manp, Pack, PackGroup, Script, XmlScript, pack};
+use overflow_mainsystem::{
+    Entry, GameModule, Manp, Pack, PackGroup, Quiz, Script, XmlScript, pack,
+};
 use vntools_po::Catalog;
 
 use crate::members::{MemberOptions, Members};
@@ -96,9 +99,12 @@ pub enum TextCommand {
     /// Write one PO file per script with the text shown to the player
     /// (dialogue, speakers and choices), ready for translation. Reads the
     /// .scr or .xml scripts of the pack; patch packs beside SCRIPT.cmp
-    /// (SCRIPT000.cmp...) come first, as the game reads them.
+    /// (SCRIPT000.cmp...) come first, as the game reads them. Given
+    /// マジカル★ユニティー's game folder instead, writes data.po (the quiz)
+    /// and m-unity.po (the lines of the stage scenes).
     Export {
-        /// Path to SCRIPT.cmp (or a patch pack, read alone).
+        /// Path to SCRIPT.cmp (or a patch pack, read alone), or
+        /// マジカル★ユニティー's game folder.
         pack: PathBuf,
         /// Output folder (created if missing).
         #[arg(short, long)]
@@ -113,7 +119,8 @@ pub enum TextCommand {
     /// Check a folder of translated PO files against the game: stale or
     /// unknown entries, lost placeholders, and progress.
     Check {
-        /// Path to SCRIPT.cmp (with its patch packs, as for export).
+        /// Path to SCRIPT.cmp (with its patch packs, as for export), or
+        /// マジカル★ユニティー's game folder.
         pack: PathBuf,
         /// Folder with the translated PO files.
         translation: PathBuf,
@@ -561,7 +568,62 @@ fn patch_group(path: &Path) -> Result<Option<PackGroup>, String> {
     Ok(Some(group))
 }
 
+/// The quiz and the game module of マジカル★ユニティー, from its game
+/// folder.
+fn read_unity(dir: &Path) -> Result<(Quiz, GameModule), String> {
+    let pack_path = dir.join("PACK").join("QUIZ.cmp");
+    let mut pack = open(&pack_path)?;
+    let entry = (pack.find("DATA.INI").cloned())
+        .ok_or_else(|| format!("{}: no DATA.INI", pack_path.display()))?;
+    let data = pack
+        .read(&entry)
+        .map_err(|e| format!("{}: {e}", pack_path.display()))?;
+    let quiz = Quiz::parse(&data).map_err(|e| format!("{}: DATA.INI: {e}", pack_path.display()))?;
+    let module_path = dir.join("module").join("M-UNITY.sdll");
+    let module = fs::read(&module_path)
+        .map_err(|e| e.to_string())
+        .and_then(|data| GameModule::read(&data).map_err(|e| e.to_string()))
+        .map_err(|e| format!("{}: {e}", module_path.display()))?;
+    Ok((quiz, module))
+}
+
+fn unity_text_export(dir: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {
+    let (quiz, module) = read_unity(dir)?;
+    let file = |key: &str| output.join(format!("{key}.po"));
+    let catalogs = vec![
+        (
+            file(unity_text::QUIZ_KEY),
+            unity_text::export_quiz(&quiz, lang),
+        ),
+        (
+            file(unity_text::MODULE_KEY),
+            unity_text::export_module(&module, lang),
+        ),
+    ];
+    crate::write_catalogs(output, catalogs, force)
+}
+
+fn unity_text_check(dir: &Path, translation: &Path) -> Result<(), String> {
+    let (quiz, module) = read_unity(dir)?;
+    let (translation, found) = unity_text::Translation::load_dir(translation)
+        .map_err(|e| format!("{}: {e}", translation.display()))?;
+    let mut issues: Vec<String> = found.iter().map(ToString::to_string).collect();
+    issues.extend(translation.unknown_files().iter().map(ToString::to_string));
+    let mut rows = Vec::new();
+    for (key, (progress, found)) in [
+        (unity_text::QUIZ_KEY, translation.check_quiz(&quiz)),
+        (unity_text::MODULE_KEY, translation.check_module(&module)),
+    ] {
+        rows.push((key.to_owned(), progress.translated, progress.total));
+        issues.extend(found.iter().map(ToString::to_string));
+    }
+    crate::report_check(&rows, &issues)
+}
+
 fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<(), String> {
+    if pack.is_dir() {
+        return unity_text_export(pack, output, lang, force);
+    }
     let catalogs: Vec<(PathBuf, Catalog)> = read_scripts(pack)?
         .iter()
         .map(|(name, script)| {
@@ -577,6 +639,9 @@ fn text_export(pack: &Path, output: &Path, lang: &str, force: bool) -> Result<()
 }
 
 fn text_check(pack: &Path, dir: &Path) -> Result<(), String> {
+    if pack.is_dir() {
+        return unity_text_check(pack, dir);
+    }
     let scripts = read_scripts(pack)?;
     let (translation, found) =
         Translation::load_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

@@ -42,6 +42,7 @@ next number and a line in the list of their subject.
 * [D45](#d45-a-dropped-result-is-not-a-read-flag) A dropped result is not a read flag
 * [D46](#d46-siglusengine-text-leaves-out-empty-strings) SiglusEngine text leaves out empty strings
 * [D61](#d61-save-progress-texts-are-not-translated) Save progress texts are not translated
+* [D62](#d62-マジカルユニティー-text-is-keyed-by-profile-key-and-module-address) マジカル★ユニティー text is keyed by profile key and module address
 
 ### Ported engines
 
@@ -600,3 +601,15 @@ The MainSystem XML scripts set `進行状況` to a text (`プロローグ`,
 `【８月１０日（日）】`) that only ends a save slot's title. Text export
 leaves it out, as it is neither a message nor a choice, and slot titles
 stay as the game writes them.
+
+### D62. マジカル★ユニティー text is keyed by profile key and module address
+
+The game has no scripts, so its text comes in two PO files. `data.po`
+holds the quiz, keyed by the profile's own section and key
+(`data:QUIZ0001/ANSER0`); a question is one message, its three display
+lines joined with `\n`, because the game splits them mid-word and a
+translation needs its own breaks (three lines at most). `m-unity.po` holds
+the scene lines and the speakers' names, keyed by the address of the string
+in `M-UNITY.sdll` (`m-unity:1001d2a4`, hex as in D6); a name is one message
+for all its lines, as D32. Under D7 the module is never patched: VNRevival
+replaces the texts when it reads the tables.

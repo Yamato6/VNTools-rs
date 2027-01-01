@@ -16,6 +16,7 @@ pub mod save;
 pub mod script;
 pub mod stages;
 pub mod text;
+pub mod unity_text;
 pub mod xml_save;
 pub mod xml_script;
 

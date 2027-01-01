@@ -65,6 +65,10 @@ pub struct Line {
     /// Speaker as shown, e.g. `【クリス】`.
     pub speaker: String,
     pub text: String,
+    /// Addresses of the speaker's and the text's strings in the module:
+    /// what the translations are keyed by (`unity_text`).
+    pub speaker_address: u32,
+    pub text_address: u32,
     /// `SOUND/VOICE/<name>.ogg`.
     pub voice: Option<String>,
     /// The sprite's mouth follows the voice.
@@ -396,6 +400,8 @@ impl<'a> Image<'a> {
                 Ok(Line {
                     speaker: self.name(l, "speaker")?,
                     text: self.name(l.wrapping_add(4), "text")?,
+                    speaker_address: self.u32(l)?,
+                    text_address: self.u32(l.wrapping_add(4))?,
                     voice: self.string(self.u32(l.wrapping_add(8))?)?,
                     lip_sync: self.byte(l.wrapping_add(12))? != 0,
                     sound: self.sound(l.wrapping_add(16))?,

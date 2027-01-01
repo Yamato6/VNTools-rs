@@ -642,3 +642,81 @@ fn magical_unity_stage_tables_name_assets_that_exist() {
         );
     }
 }
+
+/// The PO export of the quiz and the scenes: counts per kind, no text the
+/// PO files would change, and a translation of every text into itself
+/// checks clean and leaves the quiz's file and the stages as they were.
+#[test]
+fn magical_unity_text_exports_and_applies() {
+    use overflow_mainsystem::GameModule;
+    use overflow_mainsystem::unity_text::{self, Kind, Translation};
+    use vntools_po::Catalog;
+
+    let Some(dir) = std::env::var_os("MAGICAL_UNITY_GAME_DIR").map(PathBuf::from) else {
+        eprintln!("MAGICAL_UNITY_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(pack_path("QUIZ").unwrap()).unwrap();
+    let e = pack.find("DATA.INI").cloned().unwrap();
+    let data = pack.read(&e).unwrap();
+    let mut quiz = Quiz::parse(&data).unwrap();
+    let mut module = GameModule::read(&fs::read(dir.join("module/M-UNITY.sdll")).unwrap()).unwrap();
+
+    let quiz_texts = unity_text::quiz_texts(&quiz);
+    let module_texts = unity_text::module_texts(&module);
+    let mut kinds: BTreeMap<Kind, usize> = BTreeMap::new();
+    for t in quiz_texts.iter().chain(&module_texts) {
+        *kinds.entry(t.kind).or_default() += 1;
+        // Nothing the PO files or the game's line break would read otherwise.
+        assert!(!t.text.is_empty(), "{}", t.context);
+        assert!(!t.text.contains(['\u{f400}', '\r']), "{}", t.context);
+        if t.kind != Kind::Question {
+            assert!(!t.text.contains('\n'), "{}", t.context);
+        }
+    }
+    let expected = [
+        (Kind::Question, 499),
+        (Kind::Answer(0), 499),
+        (Kind::Answer(1), 499),
+        (Kind::Answer(2), 499),
+        (Kind::Answer(3), 499),
+        (Kind::Dialogue, 50),
+        (Kind::Speaker, 7),
+    ];
+    assert_eq!(kinds, BTreeMap::from(expected));
+    // 51 lines, two of them one string; each name is one string.
+    let lines: Vec<_> = module.scenes().flat_map(|s| &s.lines).collect();
+    assert_eq!(lines.len(), 51);
+    let mut addresses: BTreeMap<&str, std::collections::BTreeSet<u32>> = BTreeMap::new();
+    for l in &lines {
+        addresses
+            .entry(&l.speaker)
+            .or_default()
+            .insert(l.speaker_address);
+    }
+    assert!(addresses.values().all(|a| a.len() == 1), "{addresses:?}");
+
+    let mut translation = Translation::new();
+    for (catalog, name) in [
+        (unity_text::export_quiz(&quiz, "ja"), "data.po"),
+        (unity_text::export_module(&module, "ja"), "m-unity.po"),
+    ] {
+        let mut catalog = Catalog::parse(&catalog.write()).unwrap();
+        for m in &mut catalog.messages {
+            m.string = m.id.clone();
+        }
+        assert!(translation.add_catalog(name, &catalog).is_empty());
+    }
+    let (progress, issues) = translation.check_quiz(&quiz);
+    assert_eq!((progress.translated, progress.total), (2495, 2495));
+    assert!(issues.is_empty(), "{issues:?}");
+    let before = module.clone();
+    let (progress, issues) = translation.apply_module(&mut module);
+    assert_eq!((progress.translated, progress.total), (57, 57));
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(module, before);
+    let (_, issues) = translation.apply_quiz(&mut quiz);
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(quiz.to_bytes(), data);
+    assert!(translation.unknown_files().is_empty());
+}
