@@ -31,7 +31,9 @@ pub enum Command {
     /// Extract a .pac pack, or every pack of the game folder, to
     /// <output>/<pack>/, with the masks (.fil) as PNG. Where a pack repeats
     /// a name, the first member keeps it and the rest get a number
-    /// (day10#2.png). `_files.json` lets `repack` find the edited files.
+    /// (day10#2.png). Each sprite (.spm) is also put together as PNG, a
+    /// picture per pattern (a face on its body), in `_sprites`. `_files.json`
+    /// lets `repack` find the edited files.
     Extract {
         /// The game folder or one .pac pack.
         source: PathBuf,
@@ -52,12 +54,13 @@ pub enum Command {
         /// Leave out the files that are only to look at: sprites as JSON
         /// (_spm), .dat tables as CSV (_csv), .nmv frames (_frames) and the
         /// event pictures that are a part of another, completed as the game
-        /// shows them (_composed).
-        #[arg(long, conflicts_with = "sprites")]
-        no_extras: bool,
-        /// Put every sprite (.spm) together as PNG too, in _sprites.
+        /// shows them (_composed), and the sprites put together (_sprites).
         #[arg(long)]
-        sprites: bool,
+        no_extras: bool,
+        /// Do not put the sprites (.spm) together as PNG in _sprites, nor the
+        /// event pictures that are a part of another in _composed.
+        #[arg(long)]
+        no_composed: bool,
         /// Threads to use (half the cores by default).
         #[arg(long)]
         workers: Option<usize>,
@@ -232,7 +235,7 @@ pub fn run(command: Command) -> Result<(), String> {
             resume,
             raw,
             no_extras,
-            sprites,
+            no_composed,
             workers,
         } => files::extract(
             &source,
@@ -243,7 +246,7 @@ pub fn run(command: Command) -> Result<(), String> {
                 resume,
                 convert: !raw,
                 extras: !no_extras,
-                sprites,
+                composed: !no_composed,
                 workers,
             },
         ),

@@ -70,7 +70,8 @@ pub struct ExtractOptions {
     pub resume: bool,
     pub convert: bool,
     pub extras: bool,
-    pub sprites: bool,
+    /// Sprites and parts of event pictures are also put together.
+    pub composed: bool,
     pub workers: Option<usize>,
 }
 
@@ -132,6 +133,8 @@ fn write_records(folder: &Path, pack: &Path, records: &Records) -> Result<(), St
 struct Extracted {
     record: Record,
     extras: usize,
+    /// Sprite patterns left out, as their pictures are not in the pack.
+    unshown: usize,
     warnings: Vec<String>,
 }
 
@@ -142,6 +145,7 @@ struct Totals {
     extras: usize,
     skipped: usize,
     errors: usize,
+    unshown: usize,
 }
 
 pub fn extract(source: &Path, output: &Path, options: &ExtractOptions) -> Result<(), String> {
@@ -156,6 +160,13 @@ pub fn extract(source: &Path, output: &Path, options: &ExtractOptions) -> Result
         "{} files ({} converted), {} extra files, {} already done, {} errors",
         totals.files, totals.converted, totals.extras, totals.skipped, totals.errors
     );
+    if totals.unshown > 0 {
+        // Faces that the pack does not hold: the game never shows them.
+        println!(
+            "{} sprite patterns not put together: their pictures are not in the pack",
+            totals.unshown
+        );
+    }
     if totals.errors > 0 {
         return Err(format!("{} members failed", totals.errors));
     }
@@ -201,7 +212,7 @@ fn extract_pack(
     fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let has_pictures =
         (jobs.iter()).any(|(entry, _)| matches!(entry.extension().as_str(), "bmp" | "png"));
-    let visuals = if options.extras && has_pictures {
+    let visuals = if options.extras && options.composed && has_pictures {
         Visuals::beside(path).unwrap_or_else(|e| {
             eprintln!("warning: the parts of pictures are not completed: {e}");
             None
@@ -256,6 +267,7 @@ fn extract_pack(
                     count += 1;
                     totals.converted += usize::from(done.record.mask);
                     totals.extras += done.extras;
+                    totals.unshown += done.unshown;
                     records.insert(key_of(file), done.record);
                 }
                 Err(e) => {
@@ -322,6 +334,7 @@ fn extract_member(
                 mask: true,
             },
             extras: 0,
+            unshown: 0,
             warnings: Vec::new(),
         });
     }
@@ -333,6 +346,7 @@ fn extract_member(
             mask: false,
         },
         extras: 0,
+        unshown: 0,
         warnings: Vec::new(),
     };
     if options.extras {
@@ -478,7 +492,7 @@ fn sprite_extras(
     let info = to_json(&sprite_json(&spm));
     write_in(folder, &format!("_spm/{file}.json"), info.as_bytes())?;
     done.extras += 1;
-    if !options.sprites {
+    if !options.composed {
         return Ok(());
     }
     let used: HashSet<usize> = spm
@@ -503,7 +517,6 @@ fn sprite_extras(
             );
         }
     }
-    let mut missing = 0;
     for (i, pattern) in spm.patterns.iter().enumerate() {
         if pattern.parts.is_empty() || pattern.size.iter().any(|&n| n <= 0) {
             continue; // not used
@@ -513,7 +526,7 @@ fn sprite_extras(
             .iter()
             .any(|p| !pictures.contains_key(&p.image))
         {
-            missing += 1;
+            done.unshown += 1;
             continue;
         }
         match spm.compose(pattern, |i| pictures.get(&i)) {
@@ -525,11 +538,6 @@ fn sprite_extras(
             }
             Err(e) => done.warnings.push(format!("pattern {i}: {e}")),
         }
-    }
-    if missing > 0 {
-        done.warnings.push(format!(
-            "{missing} patterns skipped: their pictures are not in the pack"
-        ));
     }
     Ok(())
 }

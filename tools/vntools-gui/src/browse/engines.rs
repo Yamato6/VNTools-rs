@@ -88,6 +88,7 @@ pub const ALL: &[Engine] = &[
                 pack,
                 path: path.to_owned(),
                 visuals: None,
+                faces: None,
             }))
         },
         find: |folder| files_with(folder, "pac"),
@@ -596,12 +597,19 @@ struct Nexas {
     path: PathBuf,
     /// The packs beside this one and `Visual.dat`, once a picture is seen.
     visuals: Option<Result<Option<views::NexasVisuals>, String>>,
+    /// The pictures that a sprite draws over another (the faces), by their
+    /// name in lower case: the sprite's member and the first such pattern.
+    /// Made once a picture is seen.
+    faces: Option<HashMap<String, (usize, usize)>>,
 }
 
 impl Nexas {
     /// A picture, and before it, if it is a part of another, both together
     /// as the game shows them.
     fn picture(&mut self, name: &str, data: Vec<u8>) -> Result<View, String> {
+        if let Some(&(sprite, pattern)) = self.faces().get(&name.to_lowercase()) {
+            return self.face(&data, sprite, pattern);
+        }
         let visuals = (self.visuals).get_or_insert_with(|| views::NexasVisuals::beside(&self.path));
         let visuals = match visuals {
             Ok(Some(visuals)) if visuals.partial(name).is_some() => visuals,
@@ -621,26 +629,95 @@ impl Nexas {
         Ok(view)
     }
 
-    /// A sprite's patterns, drawn with the pictures of its pack.
-    fn sprite(&mut self, data: &[u8]) -> Result<View, String> {
-        use giga_nexas::spm::{Picture, Spm};
-        let spm = Spm::parse(data).map_err(text)?;
-        let mut pictures: HashMap<usize, Picture> = HashMap::new();
+    /// The pictures that the sprites of this pack draw over another.
+    fn faces(&mut self) -> &HashMap<String, (usize, usize)> {
+        let pack = &mut self.pack;
+        self.faces.get_or_insert_with(|| {
+            let mut faces = HashMap::new();
+            let sprites = (pack.entries().iter().enumerate())
+                .filter(|(_, e)| e.extension() == "spm")
+                .map(|(i, e)| (i, e.clone()))
+                .collect::<Vec<_>>();
+            for (index, entry) in sprites {
+                let Ok(spm) = pack.read(&entry).map(|d| giga_nexas::spm::Spm::parse(&d)) else {
+                    continue;
+                };
+                let Ok(spm) = spm else { continue };
+                for (i, pattern) in spm.patterns.iter().enumerate() {
+                    for part in pattern.parts.iter().skip(1) {
+                        if let Some(name) = spm.images.get(part.image) {
+                            faces.entry(name.to_lowercase()).or_insert((index, i));
+                        }
+                    }
+                }
+            }
+            faces
+        })
+    }
+
+    /// A picture that a sprite draws over another: the pattern it is in,
+    /// then the picture alone.
+    fn face(&mut self, data: &[u8], sprite: usize, i: usize) -> Result<View, String> {
+        let mut view = View::pictures(vec![decode_picture(data)?]);
+        let entry = at(self.pack.entries(), sprite)?;
+        let spm =
+            giga_nexas::spm::Spm::parse(&self.pack.read(&entry).map_err(text)?).map_err(text)?;
+        let pattern = &spm.patterns[i];
+        let used: Vec<usize> = pattern.parts.iter().map(|p| p.image).collect();
+        let (pictures, notes) = self.sprite_pictures(&spm, &used)?;
+        if !notes.is_empty() {
+            view.notes.extend(notes);
+            return Ok(view);
+        }
+        match spm.compose(pattern, |i| pictures.get(&i)) {
+            Ok(p) => {
+                let label = format!(
+                    "+ {}",
+                    pattern.parts.first().map_or("", |p| &spm.images[p.image])
+                );
+                view.frames
+                    .insert(0, Frame::new(label, p.width, p.height, 4, p.pixels));
+            }
+            Err(e) => view
+                .notes
+                .push(format!("not drawn on its sprite {}: {e}", entry.name)),
+        }
+        Ok(view)
+    }
+
+    /// The pictures of a sprite that are in this pack, of those asked for.
+    fn sprite_pictures(
+        &mut self,
+        spm: &giga_nexas::spm::Spm,
+        wanted: &[usize],
+    ) -> Result<(HashMap<usize, giga_nexas::spm::Picture>, Vec<String>), String> {
+        let mut pictures = HashMap::new();
         let mut notes = Vec::new();
         for (i, name) in spm.images.iter().enumerate() {
+            if !wanted.contains(&i) {
+                continue;
+            }
             let entry = (self.pack.entries().iter()).find(|e| e.name.eq_ignore_ascii_case(name));
             let Some(entry) = entry.cloned() else {
                 notes.push(format!("{name} is not in this pack"));
                 continue;
             };
             let frame = decode_picture(&self.pack.read(&entry).map_err(text)?)?;
-            let picture = Picture {
+            let picture = giga_nexas::spm::Picture {
                 width: frame.width,
                 height: frame.height,
                 pixels: frame.rgba,
             };
             pictures.insert(i, picture);
         }
+        Ok((pictures, notes))
+    }
+
+    /// A sprite's patterns, drawn with the pictures of its pack.
+    fn sprite(&mut self, data: &[u8]) -> Result<View, String> {
+        let spm = giga_nexas::spm::Spm::parse(data).map_err(text)?;
+        let all: Vec<usize> = (0..spm.images.len()).collect();
+        let (pictures, mut notes) = self.sprite_pictures(&spm, &all)?;
         let mut frames = Vec::new();
         for (i, pattern) in spm.patterns.iter().enumerate() {
             let is_used = !pattern.parts.is_empty() && pattern.size.iter().all(|&n| n > 0);

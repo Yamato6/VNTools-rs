@@ -139,11 +139,19 @@ fn packs_in_order(folder: &Path) -> Result<Vec<PathBuf>, String> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         by_name.insert(name.to_lowercase(), path);
     }
-    let packs = LOAD_ORDER.iter().filter_map(|name| {
-        let path = by_name.get(&format!("{name}.pac").to_lowercase())?;
-        path.is_file().then(|| path.clone())
-    });
-    Ok(packs.collect())
+    let mut packs: Vec<PathBuf> = (LOAD_ORDER.iter())
+        .filter_map(|name| by_name.remove(&format!("{name}.pac").to_lowercase()))
+        .filter(|path| path.is_file())
+        .collect();
+    // The other packs, by name: the game's other order (Majikoi A lists it
+    // in `packlist.dat`, one per episode, with `Visual.dat` in the pack of
+    // each episode) is not followed, as only event pictures are looked up.
+    let mut rest: Vec<(String, PathBuf)> = (by_name.into_iter())
+        .filter(|(name, path)| name.ends_with(".pac") && path.is_file())
+        .collect();
+    rest.sort();
+    packs.extend(rest.into_iter().map(|(_, path)| path));
+    Ok(packs)
 }
 
 fn file_name(name: &str) -> &str {

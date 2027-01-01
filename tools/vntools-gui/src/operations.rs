@@ -387,7 +387,7 @@ const ALL: &[Operation] = &[
         settings: &[
             RESUME,
             RAW,
-            check("--sprites", |t| t.sprites),
+            NO_COMPOSED,
             check("--no-extras", |t| t.no_extras),
             WORKERS,
         ],

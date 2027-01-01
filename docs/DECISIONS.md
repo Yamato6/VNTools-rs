@@ -515,6 +515,13 @@ SiglusEngine also knows those that dresses share (`BS_RK3x_face`), which the
 Python tool did not: `extract` saves some 900 more pictures in `_composed`.
 A face goes where its point is over that of the picture, not at the corner as
 in the Python tool, which left out 43 sprites and misplaced the face of one.
+The NeXAS engine keeps the faces of its sprites as pictures of their own that
+an `.spm` pattern draws over the body: `extract` puts every pattern together
+in `_sprites` unless `--no-composed` is given, and the window shows a face on
+its body, from the first pattern that draws it over another picture. Patterns
+whose faces the pack does not hold (about half in Majikoi A, all the same
+kinds of face for every pose) are counted once at the end, not warned of one
+by one.
 
 ### D53. The window plays sound with rodio, and decodes it apart
 

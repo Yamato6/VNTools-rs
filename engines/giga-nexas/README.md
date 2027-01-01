@@ -29,7 +29,7 @@ Reads and writes the data of **NeXAS**, GIGA's engine.
 vntools nexas list    "<game>/System.pac" --filter day
 vntools nexas extract "<game>" --output extracted
 vntools nexas extract "<game>/System.pac" --output extracted
-vntools nexas extract "<game>/Stand.pac" --output extracted --sprites
+vntools nexas extract "<game>/Stand.pac" --output extracted --no-composed
 vntools nexas extract "<game>" --output extracted --only images,data --resume
 vntools nexas repack  "<game>/System.pac" extracted --output System.pac
 vntools nexas repack  "<game>/System.pac" extracted --patch --output patch.pac
@@ -51,9 +51,11 @@ vntools nexas text apply  "<game>/Script.pac" po --patch --output patch.pac
   saved complete, drawn on it as the game shows them, in `Visual/_composed`.
   That reads `Visual.dat` and the other pictures from the packs beside. A
   part that a patch pack replaces goes on the base of its own pack.
-* `_spm` (JSON), `_csv`, `_frames`, `_composed` and, with `--sprites`,
-  `_sprites` are only to look at: editing them changes nothing.
-  `--no-extras` leaves them out.
+* Each sprite (`.spm`) is also put together as PNG in `_sprites`, a picture
+  per pattern: the body with each of its faces, which the pack keeps apart.
+  `--no-composed` leaves out `_sprites` and `_composed`.
+* `_spm` (JSON), `_csv`, `_frames`, `_composed` and `_sprites` are only to
+  look at: editing them changes nothing. `--no-extras` leaves them out.
 * The movies of the game's folder are copied too. They are MPEG-1, which
   [`vntools mpeg`](../../codecs/mpeg1/) reads.
 

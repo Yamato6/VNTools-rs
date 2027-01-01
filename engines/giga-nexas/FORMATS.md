@@ -314,6 +314,16 @@ under it, and taking them out leaves holes in the drawing. 906 parts and the
 bases of their rows end in `_Z` (EV_001_01_00_Z.png); none of those are in
 the install, which has the 1 073 others.
 
+Majikoi A (2016) has no `Config.pac`: each episode has its own executable
+and pack (`まじこいＡ－１.pac` to `－５`) with the tables, and its
+`packlist.dat` (name, number) lists the packs it opens, those of the episode
+numbered: `Update1`, `Update`, `Config`, `System`, `Script1`, `Voice1`,
+`Stand`, `Face`, `Thumbnail`, `Bgm`, `Visual`, `Se`, `Effect`, `Movie`. The
+`visual.dat` of the five is the same: 14 columns, the two more at the end −1
+in every row, and 2 303 rows, 1 782 of them with a part, all PNG in
+`Visual.pac`. Here the packs that are not in the order above are looked up
+after it, by name, which is enough to find the table and the pictures.
+
 ## `.bin` scripts 🔶
 
 | Size | Field |

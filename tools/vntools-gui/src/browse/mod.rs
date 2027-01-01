@@ -399,6 +399,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn faces_of_nexas_sprites_come_on_their_body() {
+        let (body, face) = ("S01_MOMO_0_00A_00_00_N.png", "S01_MOMO_0_00A_00_01_N.png");
+        let is_wanted = |m: &Member| m.name == body || m.name == face;
+        let Some(views) = views_of("NEXAS_GAME_DIR", is_wanted) else {
+            return;
+        };
+        assert_eq!(views.len(), 2);
+        for (name, view) in views {
+            assert!(view.notes.is_empty(), "{name}: {:?}", view.notes);
+            if name == body {
+                assert_eq!(view.frames.len(), 1);
+                continue;
+            }
+            assert_eq!(view.frames.len(), 2);
+            let (whole, alone) = (&view.frames[0], &view.frames[1]);
+            assert_eq!(whole.label, format!("+ {body}"));
+            assert!(whole.width > alone.width && whole.height > alone.height);
+        }
+    }
+
     /// Decodes some sounds of every pack: each has to have as many samples as
     /// it says. Skipped without the variable of the game's folder.
     fn listen(variable: &str) {
