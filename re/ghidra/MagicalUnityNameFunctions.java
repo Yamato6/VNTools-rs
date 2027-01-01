@@ -44,6 +44,7 @@ public class MagicalUnityNameFunctions extends GhidraScript {
         {0x100047d0L, "Stage_NewGame"},
         {0x10004800L, "Stage_TimeOver"},
         {0x10004930L, "Stage_Run"},
+        {0x100062b0L, "Game_WindowMessage"},
         {0x10006530L, "Game_SetClearFlag"},
         {0x10006560L, "Game_Logo"},
         {0x100065f0L, "Game_StaffRoll"},
@@ -52,6 +53,12 @@ public class MagicalUnityNameFunctions extends GhidraScript {
         {0x10007580L, "Sound_PlayVoice"},
         {0x100076f0L, "Sound_PlayBgm"},
         {0x10007880L, "Sound_PlaySe"},
+        {0x10009670L, "Screen_IsFullScreen"},
+        {0x100096b0L, "Screen_ToggleFullScreen"},
+        {0x100097c0L, "Profile_Open"},
+        {0x10009800L, "Profile_Close"},
+        {0x10009840L, "Profile_GetInt"},
+        {0x100098a0L, "Profile_SetInt"},
     };
 
     private static final Map<String, Object[][]> MODULES = Map.ofEntries(

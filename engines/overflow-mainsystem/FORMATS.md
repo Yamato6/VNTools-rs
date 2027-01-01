@@ -2861,6 +2861,34 @@ three bits: 4; none: 5), then `ED14` until a click or 5.5 s, and ends on
 `KRO`. The pack spells some of these `FIn2`, `FIn6`, `Kro`; names are not
 case-sensitive.
 
+### Profile and saves
+
+The game keeps no save files and writes nothing in its folder. Its
+profile, opened with no name (`Profile_Open` `0x100097c0`; the messages
+are those of "Profiles"), is the registry key
+`HKCU\Software\Overflow\MagicalUNITy`, named from `ApplicationCompany`
+and `ApplicationName` in `M-UNITY.CNF`:
+
+| Key | Value | Type | Written by |
+|---|---|---|---|
+| `MagicalUNITy` | `InstallDire` (sic): the game folder | `REG_SZ` | the installer |
+| `MagicalUNITy\Config` | `FullScreen`: 0 or 1 | `REG_DWORD` | Alt+Enter |
+
+`Game_Construct` reads `FullScreen` (`Profile_GetInt` `0x10009840`,
+default 0) and switches the screen when it differs from the current mode.
+The window handler (`Game_WindowMessage`, `0x100062b0`) answers Alt+Enter
+(`WM_SYSKEYDOWN`, Enter) by switching the screen
+(`Screen_ToggleFullScreen` `0x100096b0`) and writing the new mode
+(`Profile_SetInt` `0x100098a0`, its only caller). A right click opens menu
+`0x66`: item `0x9c42` switches the screen without writing it, `0x9c44`
+posts `WM_CLOSE`, which asks before quitting. There is no other option.
+
+The clear flags and the ending number live only in the game object
+(`Game_SetClearFlag`, see "Endings"); the module has no other profile
+call, no registry or file-creating import, and `Fin%d`, `Fin%da` and
+`Fin%db` are picture names of the staff roll. Nothing carries over between
+runs but the screen mode, so there is no reader for this game's saves.
+
 ### Text
 
 The text is the quiz and the scene lines; `unity_text` exports them as two

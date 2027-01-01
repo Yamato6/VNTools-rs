@@ -191,7 +191,7 @@ done.
 - [x] The game module: stage flow, quiz rules (`ANSER0` is right, answers shuffled, no repeats), stage table layout, eight endings
 - [x] The scene tables as data: `stages::GameModule` reads the five stages (51 scene lines, 27 battles) from `M-UNITY.sdll`, `vntools mainsystem stages` lists them; every name they and the code use is a pack member, unused members listed
 - [x] Text export for translation (PO): quiz and scene lines; `vntools ms text export|check` given the game folder writes `data.po` (499 questions, 1996 answers) and `m-unity.po` (50 lines, 7 names), D62
-- [ ] Profile and saves
+- [x] Profile and saves: none to read; the only kept setting is `FullScreen` in the registry (Alt+Enter), clear flags are not kept
 - [ ] Fuzz targets
 - [ ] VNRevival backend
 
