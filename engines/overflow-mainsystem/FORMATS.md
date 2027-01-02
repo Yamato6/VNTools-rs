@@ -3005,6 +3005,10 @@ by its own offset.
   to 4 of `QUIZ/QUIZ.CMAP` cover them. The lit plate (`Stage + 100`, none
   = −1) shows `CHIP.TEXB` (0x84, 0x2e, 285 x 33) over its rectangle, z
   920. `Quiz_Ask` lights the plate under the pointer at once.
+- **The enemy in the quiz.** `Quiz_Run` checks the clocks with
+  `Stage_TickTimers(…, 1)`, which runs `Stage_DrawHud`; in a battle (mode
+  2) that sends message 11 to the enemy (`FUN_1000b350`), so the enemy's
+  animation takes one step on every frame of the question.
 - **Input** (`Quiz_Run`, each frame after the clocks are checked, so a
   pick in the frame a clock runs out does not count): a click of mouse
   button 0 picks the lit plate if the pointer is on it; without a click,
@@ -3097,7 +3101,20 @@ the music goes on. Each frame the stage clock is checked (with no HUD
 step, so the enemy behind stands still) and the `TOPBAR` redrawn; when
 the clock has run out the movie stops and `Stage_TimeOver` follows. At
 its end the movie stops and the object leaves its layer (messages 7, 3,
-5 of `GObj_Movie`, the same numbering as `GObj_Manpu`'s).
+5 of `GObj_Movie`).
+
+`GObj_Movie.mod` numbers its messages as `GObj_Manpu` does (table at
+`0x1001504c`: 0 creates, 1 destroys, 2 gives the layer's draw functions
+`0x10015040`):
+
+| Message | Function | What it does |
+|---|---|---|
+| 3 | `FUN_10001980` | takes the object off its layer (`FUN_10001900(0, 0, 0)`) |
+| 4 | `FUN_10001990` | opens a file |
+| 5 | `FUN_10001660` | closes: stops the graph if it is open and releases it |
+| 6 | `FUN_10001b80` | `IMediaControl::Run` |
+| 7 | `FUN_10001c00` | `IMediaControl::Stop` |
+| 8 | `FUN_10001c80` | true while it plays (`IMediaEvent::WaitForCompletion(0)` gives `E_ABORT`) |
 
 **Time over** (`Stage_TimeOver`, `0x10004800`): at the command the table
 names, the time-over scene plays untimed; then, except in stage 3, the
