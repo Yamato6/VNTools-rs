@@ -34,7 +34,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "criware"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "thiserror",
 ]
@@ -189,7 +189,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "vntools-po"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "encoding_rs",
  "thiserror",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "yeti-regista"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "criware",
  "encoding_rs",
