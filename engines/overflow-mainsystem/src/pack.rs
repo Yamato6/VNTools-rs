@@ -65,8 +65,13 @@ pub const KEY: Key = [
 pub const KEY_SUMMER_RADISH2: Key = [
     0x6c, 0x14, 0xf2, 0x03, 0xe3, 0x62, 0x32, 0xac, 0x03, 0x04, 0xac, 0xf2, 0xd3, 0x84, 0xf8, 0xca,
 ];
+/// The key of LOST-M: `BINARY` resource of `Lost-M.exe` at the same file
+/// offset as Summer Radish 2's (`0x181a0`).
+pub const KEY_LOST_M: Key = [
+    0x67, 0xd8, 0x16, 0x28, 0x21, 0x05, 0x50, 0x0a, 0x6c, 0xc3, 0x89, 0x71, 0xdb, 0x5c, 0x03, 0xce,
+];
 /// Every known key, in the order [`Pack`] tries them.
-pub const KEYS: [Key; 2] = [KEY, KEY_SUMMER_RADISH2];
+pub const KEYS: [Key; 3] = [KEY, KEY_SUMMER_RADISH2, KEY_LOST_M];
 /// Footer magic once the key is removed.
 pub const MAGIC: [u8; 4] = *b"PACK";
 /// Size of the footer.
