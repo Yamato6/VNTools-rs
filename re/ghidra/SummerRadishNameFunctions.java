@@ -346,9 +346,10 @@ public class SummerRadishNameFunctions extends GhidraScript {
     };
 
     // module\FileSystem.mod: files, packs and the StackWorkFile1.0 wrapper.
-    // Summer Radish 2 ships the same file.
+    // Summer Radish 2 and LOST-M ship the same file.
     private static final Object[][] FILESYSTEM_MOD = {
         {0x100010b0L, "FileSystem_OpenWorkFile"},
+        {0x100014d0L, "Pack_New"},
         {0x10001c90L, "PackGroup_Find"},
         {0x10001cf0L, "PackGroup_OpenMember"},
         {0x10001dd0L, "PackGroup_MemberInfo"},
@@ -361,6 +362,7 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10003b60L, "Service07_OpenVersion"},
         {0x10004160L, "Pack_Open"},
         {0x100043f0L, "Pack_OpenMember"},
+        {0x100047a0L, "Pack_OpenW"},
         {0x10004520L, "Pack_MemberInfo"},
         {0x10004610L, "Pack_OpenMemberVersion"},
     };
@@ -374,6 +376,8 @@ public class SummerRadishNameFunctions extends GhidraScript {
     private static final Object[][] SUMMERRADISH2_MAINSYSTEM = {
         {0x100010e0L, "MainSystem_CreateWindow"},
         {0x100031d0L, "FileSystem_SetPackKey"},
+        {0x10003250L, "Disc_Wait"},
+        {0x100032a0L, "Disc_Check"},
     };
 
     // module\PopupMenu.sdll: the right-click menu.
@@ -468,7 +472,11 @@ public class SummerRadishNameFunctions extends GhidraScript {
         Map.entry("edaabb1f00d0ddbc8795f201da1c938dcf605a524e4fcc3fd9fbdf59d20776a9", POPUPMENU_SDLL),
         Map.entry("975f5dfc67b2715a63d317a3fc77f149e622a78ceac0bca64398466d96c49072", FILESYSTEM_MOD),
         Map.entry("ed8c8a66ba6d6eccc02e59685954ee3b3d2518e98d842093cf481fd3b2916f04", SUMMERRADISH2_EXE),
+        // LOST-M's root Lost-M.exe: the same loader at the same address.
+        Map.entry("d84097e15658c24f989f121f5bb7c4f5fba64dc5e882a402736decb31f3a6565", SUMMERRADISH2_EXE),
         Map.entry("0cb05887d35ba41fbb9f4dc64dc6116f3955faaabefd2d3544a1bce9bc4f97ab", SUMMERRADISH2_MAINSYSTEM),
+        // LOST-M's MainSystem.dll: only MainSystem's disc check differs, every address holds.
+        Map.entry("68f0ce497f18e4ba4b54c243f3f58686f0d073e46bba60f4231a78ae1ca308ce", SUMMERRADISH2_MAINSYSTEM),
         Map.entry("d7e1322433e13cdd2d70233b84163be9d455394891703165b10ba74d8ad25cdb", SUMMERRADISH2_SDLL),
         Map.entry("c6e1ed84cf6a389a2a4d8ea80f4a843016e33c4c562cb5c6606a05c76ba66418", EASYSAVELOAD_SDLL));
 

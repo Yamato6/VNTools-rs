@@ -36,8 +36,9 @@
 //! The engine opens packs with case folding on (`FUN_10001340(this, 1)`), so
 //! names compare after mapping `a..=z` to uppercase. It also opens patch
 //! packs `<NAME>099.CMP` down to `<NAME>000.CMP` (or `.COM`) next to the main
-//! one and searches them first ([`PackGroup`]); only Summer Radish 2 ships
-//! some.
+//! one and searches them first ([`PackGroup`]), leaving out any that does
+//! not open. Summer Radish 2 ships real ones; LOST-M ships a
+//! `VOICE000.cmp` that is only the DLL stub, with no index or footer.
 
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
@@ -65,8 +66,8 @@ pub const KEY: Key = [
 pub const KEY_SUMMER_RADISH2: Key = [
     0x6c, 0x14, 0xf2, 0x03, 0xe3, 0x62, 0x32, 0xac, 0x03, 0x04, 0xac, 0xf2, 0xd3, 0x84, 0xf8, 0xca,
 ];
-/// The key of LOST-M: `BINARY` resource of `Lost-M.exe` at the same file
-/// offset as Summer Radish 2's (`0x181a0`).
+/// The key of LOST-M: `BINARY` resource 109 of `Lost-M.exe`, at the same
+/// file offset as Summer Radish 2's (`0x181a0`).
 pub const KEY_LOST_M: Key = [
     0x67, 0xd8, 0x16, 0x28, 0x21, 0x05, 0x50, 0x0a, 0x6c, 0xc3, 0x89, 0x71, 0xdb, 0x5c, 0x03, 0xce,
 ];
@@ -96,6 +97,10 @@ pub enum PackError {
     TooSmall,
     #[error("footer magic {0:02x?} is not \"PACK\" under any known key")]
     BadMagic([u8; 4]),
+    /// A `0x6400`-byte file starting `MZ` with no footer: the DLL stub
+    /// alone (LOST-M's `VOICE000.cmp`).
+    #[error("only the DLL stub: no members, index or footer (the engine skips such a patch pack)")]
+    StubOnly,
     #[error("index offset {offset:#x} is outside a {file_size}-byte file")]
     IndexOutOfBounds { offset: u32, file_size: u64 },
     #[error("unpacked size {0} is too large")]
@@ -258,14 +263,23 @@ impl<R: Read + Seek> Pack<R> {
         reader.seek(SeekFrom::Start(file_size - FOOTER_SIZE))?;
         reader.read_exact(&mut footer)?;
         let stored: [u8; 4] = footer[..4].try_into().unwrap();
-        let key = *KEYS
+        let key = KEYS
             .iter()
             .find(|key| {
                 let mut magic = stored;
                 xor_key(&mut magic, key);
                 magic == MAGIC
             })
-            .ok_or(PackError::BadMagic(stored))?;
+            .ok_or(PackError::BadMagic(stored));
+        let key = match key {
+            Err(e) if file_size == DATA_OFFSET => {
+                let mut mz = [0u8; 2];
+                reader.seek(SeekFrom::Start(0))?;
+                reader.read_exact(&mut mz)?;
+                return Err(if &mz == b"MZ" { PackError::StubOnly } else { e });
+            }
+            key => *key?,
+        };
         let index_offset = u32::from_le_bytes(footer[4..].try_into().unwrap());
         let index_start = u64::from(index_offset);
         if index_start + 4 > file_size - FOOTER_SIZE {
@@ -355,7 +369,9 @@ impl<R: Read + Seek> Pack<R> {
 /// `<NAME>` itself; at each step `.CMP` before `.COM`. A member resolves to
 /// the first pack that has it (`PackGroup_OpenMember` `0x10001cf0`), so a
 /// patch pack hides the main pack's member of the same name, unless a
-/// version is asked for and only the main pack has that one.
+/// version is asked for and only the main pack has that one. A patch pack
+/// that does not open (`Pack_New` `0x100014d0` returns null) is left out;
+/// LOST-M's `FileSystem.mod` is byte-identical to Summer Radish 2's.
 #[derive(Debug)]
 pub struct PackGroup {
     packs: Vec<(PathBuf, Pack<BufReader<File>>)>,
@@ -363,8 +379,8 @@ pub struct PackGroup {
 
 impl PackGroup {
     /// Opens the group `name` (`"SCRIPT"`, ...) in `folder`. File names
-    /// match in any case. Fails if the main pack is missing, as the engine
-    /// does.
+    /// match in any case. Skips patch packs that do not open and fails only
+    /// if the main pack is missing or does not open, as the engine does.
     pub fn open(folder: impl AsRef<Path>, name: &str) -> Result<Self, PackError> {
         let folder = folder.as_ref();
         let mut files = std::collections::HashMap::new();
@@ -375,26 +391,33 @@ impl PackGroup {
             }
         }
         let name = fold(name);
-        let find = |stem: &str| {
-            ["CMP", "COM"]
-                .iter()
-                .find_map(|ext| files.get(&format!("{stem}.{ext}")).cloned())
+        // `.CMP`, then `.COM` when `.CMP` is missing or does not open
+        // (`Pack_New` `0x100014d0` returns null for both).
+        let open = |stem: &str| -> Result<(PathBuf, Pack<BufReader<File>>), PackError> {
+            let mut last = None;
+            for ext in ["CMP", "COM"] {
+                if let Some(path) = files.get(&format!("{stem}.{ext}")) {
+                    match Pack::open(path) {
+                        Ok(pack) => return Ok((path.clone(), pack)),
+                        Err(e) => last = Some(e),
+                    }
+                }
+            }
+            Err(last.unwrap_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("{}: no {stem}.CMP", folder.display()),
+                )
+                .into()
+            }))
         };
-        let mut paths: Vec<PathBuf> = (0..100)
+        // A patch pack that does not open is left out, as the engine does
+        // (LOST-M ships a `VOICE000.cmp` that is only the DLL stub).
+        let mut packs: Vec<_> = (0..100)
             .rev()
-            .filter_map(|n| find(&format!("{name}{n:03}")))
+            .filter_map(|n| open(&format!("{name}{n:03}")).ok())
             .collect();
-        let main = find(&name).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("{}: no {name}.CMP", folder.display()),
-            )
-        })?;
-        paths.push(main);
-        let packs = paths
-            .into_iter()
-            .map(|path| Ok((path.clone(), Pack::open(&path)?)))
-            .collect::<Result<_, PackError>>()?;
+        packs.push(open(&name)?);
         Ok(Self { packs })
     }
 
@@ -643,6 +666,43 @@ mod tests {
         assert_eq!(group.find_version("B.XML", 0).unwrap().0, 2);
         assert_eq!(group.names(), ["B.XML", "A.XML"]);
         assert!(PackGroup::open(&dir, "MISSING").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn group_skips_patches_that_do_not_open() {
+        let dir = std::env::temp_dir().join(format!("ms-group-stub-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut buf = Vec::new();
+        let member = NewMember {
+            name: "A.OGG",
+            data: b"a",
+            compress: false,
+            reserved: 0,
+        };
+        write(&mut buf, &KEY_LOST_M, &[], &[member]).unwrap();
+        let mut stub = vec![0u8; DATA_OFFSET as usize];
+        stub[..2].copy_from_slice(b"MZ");
+        std::fs::write(dir.join("VOICE.cmp"), &buf).unwrap();
+        // LOST-M's VOICE000.cmp: the stub alone.
+        std::fs::write(dir.join("VOICE000.cmp"), &stub).unwrap();
+        // A .CMP that does not open falls back to the .COM of the same number.
+        std::fs::write(dir.join("VOICE001.cmp"), &stub).unwrap();
+        std::fs::write(dir.join("VOICE001.com"), &buf).unwrap();
+
+        let group = PackGroup::open(&dir, "VOICE").unwrap();
+        let files: Vec<_> = group
+            .packs()
+            .map(|(p, _)| p.file_name().unwrap().to_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(files, ["VOICE001.com", "VOICE.cmp"]);
+
+        // The main pack must open.
+        std::fs::write(dir.join("VOICE.cmp"), &stub).unwrap();
+        assert!(matches!(
+            PackGroup::open(&dir, "VOICE"),
+            Err(PackError::StubOnly)
+        ));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

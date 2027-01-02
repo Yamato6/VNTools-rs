@@ -4,8 +4,8 @@ The files of Overflow's modular engine, in its two generations.
 
 | | First generation | Second generation, with XML scripts |
 |---|---|---|
-| **Game read** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002) | サマー・ラディッシュ・バケーション！！ Ver1.1 (2004), サマーラディッシュ２ (2004), マジカル★ユニティー (2003) |
-| **Where** | the first sections | [Summer Radish Vacation!!](#summer-radish-vacation), [Summer Radish 2](#summer-radish-2), [マジカル★ユニティー](#マジカルユニティー) |
+| **Game read** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002) | サマー・ラディッシュ・バケーション！！ Ver1.1 (2004), サマーラディッシュ２ (2004), マジカル★ユニティー (2003), ＬＯＳＴ−Ｍ (2004) |
+| **Where** | the first sections | [Summer Radish Vacation!!](#summer-radish-vacation), [Summer Radish 2](#summer-radish-2), [マジカル★ユニティー](#マジカルユニティー), [ＬＯＳＴ−Ｍ](#ｌｏｓｔｍ) |
 | **Addresses** | of its modules | of its own modules, which are different |
 
 **What is where**
@@ -31,6 +31,7 @@ engine's modules, or "inferred" when it comes only from the data.
 * [Summer Radish Vacation!!](#summer-radish-vacation)
 * [Summer Radish 2](#summer-radish-2)
 * [マジカル★ユニティー](#マジカルユニティー)
+* [ＬＯＳＴ−Ｍ](#ｌｏｓｔｍ)
 
 ## Install layout
 
@@ -3184,3 +3185,103 @@ The 51 scene lines point at 50 strings: stage 2's and stage 3's
 `あぁっ！！　逃げられちゃった` are one. Each speaker's name is one string
 for all its lines. No text holds a name placeholder, U+F400 or a line
 break. Test `magical_unity_text_exports_and_applies`.
+
+## ＬＯＳＴ−Ｍ
+
+ＬＯＳＴ−Ｍ (Overflow, 2004, two discs) runs Summer Radish 2's modules:
+every file in `module\` is byte-identical to Summer Radish 2's (so the
+Summer Radish Vacation!! addresses hold), except `DiscCheck.mod` (see
+below). It has no game module of its own; its scripts call the stock
+`EASYTITLE`, `EASYCGMODE`, `EASYSOUNDMODE` and `EASYREPLAYMODE` screens.
+`MainSystem.dll` is a newer build (PE date 2004-09-26; Summer Radish 2's is
+2004-07-28).
+
+### Install layout
+
+```text
+Lost-M.exe      loader (sha256 d84097e1…, PE date 2004-09-27)
+MainSystem.dll  engine core (68f0ce49…)
+Lost-M.conf     Shift-JIS property file: ApplicationName = LOST-M,
+                PackFolder = PACK\, CurrentPackFolder = DISC2\PACK\,
+                CurrentDiscNo = 2, the INI-* lines, Module00 = Engine.sdll
+ENGINE.INI      plain UTF-16 profile
+opening.mpg     opening movie
+spmovie.mpg     second movie (the scripts call PLAYMOVIE twice)
+module\         Summer Radish 2's modules
+PACK\*.cmp      data packs and two patch packs
+SAVE\           GLOBAL.DAT, LOAST-M.INI (the profile's name as CONFIG.INI
+                spells it)
+```
+
+The install read here carries a fix for newer Windows: `Orig\` keeps the
+files it replaced. `Orig\Lost-M.exe` (1 320 072 bytes) is the shipped exe,
+wrapped by a copy protection; the root `Lost-M.exe` (102 400 bytes, the size
+of `SummerRadish2.exe`) is the plain loader. `module\DiscCheck.mod` differs
+from `DiscCheck.OLD`, the other games' module, in 2 bytes. `MainSystem.dll`,
+`Lost-M.conf` and `ENGINE.INI` are the same in both places.
+
+The root loader is Summer Radish 2's (`Loader_RunMainSystem` `0x401000`)
+with other values in the block it hands to `MainSystem`:
+
+| Offset | LOST-M | Summer Radish 2 |
+|--------|--------|-----------------|
+| +0x04 | `"LOST-M"` | `"Summer Radish 2"` |
+| +0x08, +0x0C, +0x10 | bitmap 106, icons 107 and 108 | 105, 106, 107 |
+| +0x14 | 109, the pack key | 110 |
+| +0x1C | 0 | 1 |
+| +0x24 | `"Lost-M.conf"` | `"SRadish2.conf"` |
+
+`MainSystem.dll` differs from Summer Radish 2's only in 69 bytes of
+`MainSystem` (`0x100014a0`), besides the build date and PDB path, so every
+function keeps its address (`MainSystem_CreateWindow` `0x100010e0`,
+`FileSystem_SetPackKey` `0x100031d0`, message `0x19`). The difference is the
+order of the disc check. Summer Radish 2's skips the whole check when +0x1C
+is 0. LOST-M's always reads `CurrentDiscNo` (and exits without it) and
+always asks the disc module (`Disc_Check` `0x100032a0`, module message 1);
++0x1C only decides whether a failed check loops on the `InsertStartDisc`
+prompt (`Disc_Wait` `0x10003250`, message 0). With the root loader's 0, the
+game never asks for the disc.
+
+### Packs
+
+Same `.CMP` layout, LZ and stub, **a third key**:
+`67 d8 16 28 21 05 50 0a 6c c3 89 71 db 5c 03 ce`, `BINARY` resource 109 of
+`Lost-M.exe` (file offset `0x181a0`, as in `SummerRadish2.exe`). Checked on
+all 5 647 members (`tests/lost_m_game_data.rs`): every member reads, every
+LZ stream ends at its member's end, every unpacked index rebuilds byte for
+byte, every pack rebuilds, every `+6` word is 0 and no pack holds a name
+twice.
+
+| Pack          | Members | Contents |
+|---------------|--------:|----------|
+| `GRAPHIC.cmp` |     644 | 118 `.BGD` and 287 `.CHR` (compressed), 170 `.CGD` (stored; the 22 of `CALENDAR/` compressed), 29 `ALPMASK/*.ALP`, 7 `.CMAP`, 11 `.TEXB` |
+| `INI.cmp`     |      10 | `.INI` |
+| `SCRIPT.cmp`  |     103 | `.XML` scripts |
+| `SOUND.cmp`   |     449 | `.ogg` (stored) under `BGM/`, `BGM/INTORO/`, `SE/`, `SE/SR11/`, `SE/SR2/` |
+| `VOICE.cmp`   |    4435 | `.ogg` (stored) in 73 folders |
+
+### Patch packs
+
+`PackGroup_Open` (`0x100035f0`) opens `<NAME>099` down to `<NAME>000` with
+`Pack_New` (`0x100014d0`), which returns null when `Pack_Open`
+(`0x10004160`) fails; a null patch pack is left out of the group and the
+search goes on (`.CMP` first, then `.COM` of the same number). Only a
+failing main pack fails the group. `pack::PackGroup` does the same.
+
+Two patch packs ship:
+
+* `GRAPHIC000.cmp`, 6 members: `c25a.CGD` (new), `ST_OTM01a.CHR`,
+  `ST_SMS08a2.CHR`, `ST_SMS09a2.CHR` and `MODE/REPLAY.TEXB` (changed), and
+  `MODE/CG.TEXB`, the same bytes as the main pack's `MODE/cg.TEXB`.
+* `VOICE000.cmp` is the `0x6400`-byte stub alone, identical to the start of
+  every pack: no member, index or footer. `Pack_Open` fails on it, so the
+  engine skips it and VOICE is `VOICE.cmp` alone. `Pack::open` reports it as
+  `PackError::StubOnly`.
+
+| Group     | Names | From the patch | Differ from the main pack | Only in the patch |
+|-----------|------:|---------------:|--------------------------:|-------------------|
+| `GRAPHIC` |   645 |              6 |                         4 | `c25a.CGD` |
+| `INI`     |    10 |              0 |                         0 | |
+| `SCRIPT`  |   103 |              0 |                         0 | |
+| `SOUND`   |   449 |              0 |                         0 | |
+| `VOICE`   |  4435 |              0 |                         0 | |
