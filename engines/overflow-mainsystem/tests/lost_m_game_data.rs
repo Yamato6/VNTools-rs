@@ -4,6 +4,8 @@
 //! install, not `Orig\`). Without it these tests are skipped, so CI never
 //! needs copyrighted data.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Cursor;
@@ -384,4 +386,194 @@ fn every_group_opens_as_the_engine_does() {
             "{name}"
         );
     }
+}
+
+/// Every GRAPHIC member decodes and passes the checks of the other
+/// MainSystem games; the counts, parts and sizes are this game's.
+#[test]
+fn lost_m_every_graphic_decodes() {
+    let Some(path) = pack_path("GRAPHIC") else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pictures = common::Pictures::default();
+    let mut pack = Pack::open(&path).unwrap();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let what = format!("GRAPHIC/{}", e.name);
+        let ext = common::extension(&e.name);
+        assert!(pictures.check(&ext, &data, &what), "{what}: not a picture");
+    }
+    let counts: Vec<(&str, usize)> = (pictures.counts.iter())
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("ALP", 29),
+            ("BGD", 118),
+            ("CGD", 192),
+            ("CHR", 287),
+            ("CMAP", 7),
+            ("TEXB", 11)
+        ]
+    );
+    assert_eq!(pictures.cgd_without_block, 0);
+    assert_eq!(pictures.cgd_parts, 130);
+    assert_eq!(pictures.chr_parts, 279);
+    assert_eq!(pictures.chr_outside, 0);
+    assert_eq!(pictures.shapes, BTreeMap::from([((3, 0, 0), 409)]));
+    assert_eq!(
+        pictures.characters.iter().copied().collect::<Vec<_>>(),
+        [3, 4, 5, 6, 8]
+    );
+    // Every background and event fills the screen; the wipe masks are
+    // 妹でいこう！'s, 200x150.
+    for ((ext, w, h), n) in &pictures.sizes {
+        match ext.as_str() {
+            "BGD" => assert_eq!((*w, *h, *n), (800, 600, 118)),
+            "CGD" => assert_eq!((*w, *h, *n), (800, 600, 192)),
+            "ALP" => assert_eq!((*w, *h, *n), (200, 150, 29)),
+            _ => {}
+        }
+    }
+}
+
+/// `GRAPHIC000.cmp`: every picture decodes and keeps the size of the one
+/// it replaces. Two sprites gain the mouth the others of the character
+/// have, one is redrawn, one strip of the replay screen changes, one
+/// member is the main pack's under another case, and one event is new.
+#[test]
+fn lost_m_patch_pictures_decode() {
+    use overflow_mainsystem::graphic::{Chr, Image, decode_texb, parse_anim};
+
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut main = Pack::open(dir.join("GRAPHIC.cmp")).unwrap();
+    let mut patch = Pack::open(dir.join("GRAPHIC000.cmp")).unwrap();
+    let mut pictures = common::Pictures::default();
+    /// Name, changed pixels and their box, characters of the old and new parts.
+    type Change = (String, usize, (u32, u32, u32, u32), Vec<i16>, Vec<i16>);
+    let mut changes: Vec<Change> = Vec::new();
+    let mut new = Vec::new();
+    for e in patch.entries().to_vec() {
+        let data = patch.read(&e).unwrap();
+        let what = format!("GRAPHIC000/{}", e.name);
+        let ext = common::extension(&e.name);
+        assert!(pictures.check(&ext, &data, &what), "{what}");
+        let Some(old) = main.find(&e.name).cloned() else {
+            new.push(e.name.clone());
+            continue;
+        };
+        let old = main.read(&old).unwrap();
+        let decode = |d: &[u8]| -> (Image, Vec<i16>) {
+            if ext == "CHR" {
+                let h = Chr::parse(d).unwrap();
+                let (parts, _) = parse_anim(h.anim_block(d).unwrap()).unwrap();
+                let who = parts.iter().map(|p| p.character).collect();
+                (Chr::decode(d).unwrap().0, who)
+            } else {
+                (decode_texb(d).unwrap(), Vec::new())
+            }
+        };
+        let ((a, old_parts), (b, new_parts)) = (decode(&old), decode(&data));
+        assert_eq!((a.width, a.height), (b.width, b.height), "{what}: size");
+        let (mut n, mut area) = (0, (u32::MAX, u32::MAX, 0, 0));
+        for y in 0..a.height {
+            for x in 0..a.width {
+                let i = ((y * a.width + x) * 4) as usize;
+                if a.rgba[i..i + 4] != b.rgba[i..i + 4] {
+                    n += 1;
+                    area = (area.0.min(x), area.1.min(y), area.2.max(x), area.3.max(y));
+                }
+            }
+        }
+        if n == 0 {
+            assert_eq!(old, data, "{what}: same picture, other bytes");
+        }
+        changes.push((e.name.clone(), n, area, old_parts, new_parts));
+    }
+    assert_eq!(new, ["c25a.CGD"]);
+    let none = (u32::MAX, u32::MAX, 0, 0);
+    assert_eq!(
+        changes,
+        [
+            ("MODE/CG.TEXB".into(), 0, none, vec![], vec![]),
+            (
+                "MODE/REPLAY.TEXB".into(),
+                6731,
+                (150, 2588, 380, 2644),
+                vec![],
+                vec![]
+            ),
+            (
+                "ST_OTM01a.CHR".into(),
+                26515,
+                (30, 0, 388, 562),
+                vec![5],
+                vec![5]
+            ),
+            // The mouth's place is cleared under the new part.
+            (
+                "ST_SMS08a2.CHR".into(),
+                484,
+                (101, 115, 122, 136),
+                vec![],
+                vec![6]
+            ),
+            (
+                "ST_SMS09a2.CHR".into(),
+                440,
+                (101, 116, 122, 135),
+                vec![],
+                vec![6]
+            ),
+        ]
+    );
+}
+
+/// Every `.ogg` of SOUND and VOICE is a whole Ogg Vorbis file (VOICE000 is
+/// only the stub), all 44 100 Hz, and nothing else is in those packs.
+#[test]
+fn lost_m_every_sound_is_ogg_vorbis() {
+    let mut formats: BTreeMap<(&str, String, (u8, u32)), usize> = BTreeMap::new();
+    for name in ["SOUND", "VOICE"] {
+        let Some(path) = pack_path(name) else {
+            eprintln!("LOST_M_GAME_DIR not set, skipping");
+            return;
+        };
+        let mut pack = Pack::open(&path).unwrap();
+        for e in pack.entries().to_vec() {
+            let data = pack.read(&e).unwrap();
+            let what = format!("{name}/{}", e.name);
+            assert_eq!(common::extension(&e.name), "OGG", "{what}");
+            // Voices are counted per pack, sounds per folder.
+            let folder = match name {
+                "SOUND" => e.name.rsplit_once('/').map_or("", |(d, _)| d).to_owned(),
+                _ => String::new(),
+            };
+            let format = common::check_ogg(&data, &what);
+            *formats.entry((name, folder, format)).or_default() += 1;
+        }
+    }
+    let formats: Vec<(&str, &str, u8, u32, usize)> = formats
+        .iter()
+        .map(|((pack, folder, (channels, rate)), n)| (*pack, folder.as_str(), *channels, *rate, *n))
+        .collect();
+    assert_eq!(
+        formats,
+        [
+            ("SOUND", "BGM", 2, 44100, 21),
+            ("SOUND", "BGM/INTORO", 2, 44100, 7),
+            ("SOUND", "SE", 1, 44100, 182),
+            ("SOUND", "SE", 2, 44100, 31),
+            ("SOUND", "SE/SR11", 1, 44100, 128),
+            ("SOUND", "SE/SR11", 2, 44100, 4),
+            ("SOUND", "SE/SR2", 1, 44100, 1),
+            ("SOUND", "SE/SR2", 2, 44100, 75),
+            ("VOICE", "", 1, 44100, 4435),
+        ]
+    );
 }

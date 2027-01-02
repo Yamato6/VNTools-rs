@@ -3285,3 +3285,58 @@ Two patch packs ship:
 | `SCRIPT`  |   103 |              0 |                         0 | |
 | `SOUND`   |   449 |              0 |                         0 | |
 | `VOICE`   |  4435 |              0 |                         0 | |
+
+### Pictures
+
+Every GRAPHIC member, and the six of `GRAPHIC000.cmp`, decodes with the
+妹でいこう！ decoders and passes the same checks as the other games
+(`tests/lost_m_game_data.rs`):
+
+| | Summer Radish 2 | ＬＯＳＴ−Ｍ |
+|---|---|---|
+| `.BGD` / `.CGD` / `.CHR` | 39 / 236 / 253 | 118 / 192 / 287 |
+| `.CGD` without an animation block | none | none |
+| animated parts | 311 (184 in events, 127 in sprites), characters 1-4 | 409 (130 in events, 279 in sprites), characters 3-6 and 8 |
+| mouths | 3 frames | 3 frames |
+| sprite parts outside the sprite | none | none |
+| `.CMAP` / `.TEXB` | 11 / 18 | 7 / 11 |
+| `.ALP` | 29 (`ALPMASK/`) | the same 29, byte for byte |
+| picture sizes | 800x600, `EV10.CGD` 1200x600 | 800x600, no wider event |
+
+Sprites without a mouth: `ST_KOZ*` (5), `ST_MPA01a`, and in the main pack
+`ST_SMS08a2` and `ST_SMS09a2`, the only two of their character's 99 sprites
+without one. `GRAPHIC000.cmp` fixes those two; every changed picture keeps
+its size:
+
+| Member | Changed pixels | Area (x, y to x, y) | What changes |
+|---|--:|---|---|
+| `ST_SMS08a2.CHR` | 484 | 101,115 to 122,136 | the mouth is cleared and a 22x22 mouth part (character 6) added |
+| `ST_SMS09a2.CHR` | 440 | 101,116 to 122,135 | the same, 22x20 |
+| `ST_OTM01a.CHR` | 26 515 | 30,0 to 388,562 | redrawn; same part (character 5) |
+| `MODE/REPLAY.TEXB` | 6 731 | 150,2588 to 380,2644 | one strip of the 540x3012 replay sheet |
+| `MODE/CG.TEXB` | 0 | | the main pack's `MODE/cg.TEXB`, byte for byte |
+| `c25a.CGD` | | | new event, 800x600 |
+
+### Sound
+
+Every member of SOUND and VOICE is an `.ogg`, a whole Ogg Vorbis file
+(libVorbis I 20030909, as Summer Radish 2) with the same checks as the other
+games (one logical stream, pages in order with valid checksums up to the
+member's last byte, beginning and end flagged), all 44 100 Hz. FFmpeg 8.1.2
+decodes all 4 884 without an error. `VOICE000.cmp` holds none (see above).
+
+| Pack / folder | Files | Channels |
+|---|--:|--:|
+| `SOUND/BGM/` | 21 | 2 |
+| `SOUND/BGM/INTORO/` | 7 | 2 |
+| `SOUND/SE/` | 182 / 31 | 1 / 2 |
+| `SOUND/SE/SR11/` | 128 / 4 | 1 / 2 |
+| `SOUND/SE/SR2/` | 1 / 75 | 1 / 2 |
+| `VOICE/` (73 folders) | 4 435 | 1 |
+
+`SE/SR2/` and `SE/SR11/` carry the sound effects of the two Summer Radish
+games under their names there (Summer Radish 2's `SE/`, Summer Radish
+Vacation!!'s flat `SOUND`), re-encoded at a nominal 96 kbit/s instead of 64:
+no file is byte-identical, but every one has the same channels and length in
+samples, except `SE/SR11/060.ogg` (194 596 samples; 1.1's `060.ogg` has
+176 219 and its `60.ogg` 211 135).

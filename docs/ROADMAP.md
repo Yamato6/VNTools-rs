@@ -19,7 +19,7 @@ What is done, what is open and what comes next.
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
 | … Summer Radish 2 | ✅ | ✅ | — | VNRevival 1.5.0 | — |
 | … マジカル★ユニティー | ✅ | ✅ | — | — | VNRevival backend |
-| … LOST-M | 🔶 | 🔶 | — | — | pictures and sound, scripts, movies |
+| … LOST-M | 🔶 | 🔶 | — | — | scripts, text, movies |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -202,7 +202,7 @@ done.
 
 - [x] Identified: every module but `MainSystem.dll` is Summer Radish 2's, no module of its own (the stock title, CG, sound and replay screens); packs under a third key; `VOICE000.cmp` is the pack stub alone; two MPEG-1 movies
 - [x] Packs: the key (resource 109), the empty patch pack skipped as the engine does, every pack rebuilt; the loader skips the disc prompt
-- [ ] Pictures and sound
+- [x] Pictures and sound: every picture and Ogg checked (FFmpeg decodes all 4 884); the patch pack gives two sprites their mouth
 - [ ] XML scripts: every script back byte for byte, the functions it calls, the members it names
 - [ ] Text export for translation (PO)
 - [ ] Profiles and saves
