@@ -964,3 +964,396 @@ fn lost_m_messages_that_name_the_hero() {
         ["13B_MEIKO:13B_MEIKO/096", "5G:5G/144", "7G:7G/174"]
     );
 }
+
+/// The CG mode's pictures as `CGMODE.INI` lists them: per `[GRAPHICnnn]`
+/// (`nnn` below `CGMAX`), `CGnnn` for `nnn` below `COUNT`. Gives the
+/// listed names and the `(section, key)` pairs that are missing.
+fn cg_mode_pictures(
+    profile: &overflow_mainsystem::ini::Profile,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let (mut names, mut missing) = (Vec::new(), Vec::new());
+    for g in 0..profile.int("TOTAL", "CGMAX", 0) {
+        let section = format!("GRAPHIC{g:03}");
+        for c in 0..profile.int(&section, "COUNT", 0) {
+            let key = format!("CG{c:03}");
+            match profile.get(&section, &key) {
+                Some(name) => names.push(name.to_owned()),
+                None => missing.push((section.clone(), key)),
+            }
+        }
+    }
+    (names, missing)
+}
+
+/// Every profile of `INI.cmp` (there is no `INI000.cmp`) reads and is
+/// written back; the CG mode's 125 pictures are all in the packs;
+/// `ENGINE.INI` is the same file in the root and in `Orig\` and loads
+/// NameEntry where Summer Radish 2 loads its game module;
+/// the profile the engine wrote (`SAVE\LOAST-M.INI`, the game's spelling)
+/// comes back byte for byte.
+#[test]
+fn lost_m_profiles_read_and_rebuild() {
+    use overflow_mainsystem::ini::{self, Profile, WorkFile};
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    assert!(!dir.join("INI000.cmp").exists());
+    let mut pack = Pack::open(dir.join("INI.cmp")).unwrap();
+    let mut profiles = BTreeMap::new();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let profile = Profile::parse(&data);
+        assert_eq!(profile.to_bytes(), data, "{}", e.name);
+        assert_eq!(profile.odd_lines(), 0, "{}", e.name);
+        let name = e.name.rsplit(['/', '\\']).next().unwrap().to_uppercase();
+        profiles.insert(name, profile);
+    }
+    assert_eq!(profiles.len(), 10);
+    let int = |file: &str, section: &str, key: &str| profiles[file].int(section, key, -1);
+    let get = |file: &str, section: &str, key: &str| profiles[file].get(section, key).unwrap();
+    assert_eq!(
+        get("CONFIG.INI", "System", "ProfileName"),
+        "SAVE\\LOAST-M.INI"
+    );
+    assert_eq!(
+        get("CONFIG.INI", "System", "Info"),
+        "ＬＯＳＴ－Ｍ\\Version 1.0"
+    );
+    assert_eq!(
+        get("CONFIG.INI", "System", "EasyConfigINI"),
+        "@INI/EASYCONFIG.INI"
+    );
+    // The hero's default names, in the `@` form (FORMATS.md, "Text").
+    let player: Vec<&str> = (0..4)
+        .map(|n| get("CONFIG.INI", "Player", &format!("PlayerName{n:02}")))
+        .collect();
+    assert_eq!(player, ["@遠野", "@周平", "@とおの", "@しゅうへい"]);
+    assert_eq!(int("CGMODE.INI", "TOTAL", "CGMAX"), 53);
+    assert_eq!(int("REPLAYMODE.INI", "TOTAL", "REPLAYMAX"), 24);
+    assert_eq!(int("SOUNDMODE.INI", "TOTAL", "SOUNDMAX"), 18);
+    assert_eq!(int("SOUNDMODE.INI", "TOTAL", "TITLEMAX"), 18);
+    assert_eq!(int("EASYTITLE.INI", "TOTAL", "TITLEMAX"), 1);
+    assert_eq!(int("EASYSAVELOAD.INI", "PAGE", "PAGEMAX"), 5);
+    assert_eq!(int("EASYSAVELOAD.INI", "BUTTON", "BASEMAX"), 10);
+    assert_eq!(int("EASYCONFIG.INI", "TOTAL", "GROUPMAX"), 9);
+    assert_eq!(
+        get("GRAPHIC.INI", "Charactor", "Position"),
+        "0,-200,200,-1,-2,1,2"
+    );
+
+    // The CG mode names pictures the packs hold.
+    let graphic = PackGroup::open(&dir, "GRAPHIC").unwrap();
+    let pictures: BTreeSet<String> = graphic
+        .names()
+        .into_iter()
+        .filter_map(|n| n.to_uppercase().strip_suffix(".CGD").map(str::to_owned))
+        .collect();
+    let (names, missing) = cg_mode_pictures(&profiles["CGMODE.INI"]);
+    let absent: Vec<&String> = names
+        .iter()
+        .filter(|n| !pictures.contains(&n.to_uppercase()))
+        .collect();
+    assert_eq!((names.len(), absent.len()), (125, 0));
+    assert!(missing.is_empty(), "{missing:?}");
+
+    let root = dir.parent().unwrap();
+    let engine = fs::read(root.join("ENGINE.INI")).unwrap();
+    assert_eq!(
+        fs::read(root.join("Orig").join("ENGINE.INI")).ok(),
+        Some(engine.clone())
+    );
+    assert!(!WorkFile::is_work_file(&engine));
+    assert_eq!(Profile::parse(&engine).to_bytes(), engine);
+    let engine = ini::read_profile(&engine).unwrap();
+    assert_eq!(engine.odd_lines(), 0);
+    assert_eq!(engine.int("Window", "Width", 0), 800);
+    assert_eq!(engine.get("SaveFile", "INI"), Some("@INI/EASYSAVELOAD.INI"));
+    assert_eq!(
+        engine.get("SaveFile", "LocalData"),
+        Some("SAVE\\LOCAL%04d.DAT")
+    );
+    let modules: Vec<&str> = (0..)
+        .map_while(|n| engine.get("ExtendModule", &format!("Module{n:03}")))
+        .collect();
+    // Summer Radish 2's list with NameEntry for its game module.
+    assert_eq!(
+        modules,
+        [
+            "Graphic.sdll",
+            "Message.sdll",
+            "Sound.sdll",
+            "Config.sdll",
+            "PopupMenu.sdll",
+            "EasyConfig.sdll",
+            "EasySelect.sdll",
+            "EasyTitle.sdll",
+            "EasySaveLoad.sdll",
+            "NameEntry.sdll",
+            "EasyOmakeMode.sdll",
+        ]
+    );
+
+    // Written by the engine: its own writer gives the same bytes back.
+    let data = fs::read(root.join("SAVE").join("LOAST-M.INI")).unwrap();
+    let profile = Profile::parse(&data);
+    assert_eq!(profile.to_engine_bytes(), data);
+    assert_eq!(profile.to_bytes(), data);
+}
+
+/// The first text of resource `no` of a script, as the XML holds it.
+fn first_text_of_resource(xml: &str, no: u16) -> Option<&str> {
+    let start = xml.find(&format!("<RESOURCE no=\"{no}\">"))?;
+    let body = &xml[start..start + xml[start..].find("</RESOURCE>")?];
+    let text = body.split("<CREATE type=\"STR\">").nth(1)?;
+    text.split("</CREATE>").next()
+}
+
+/// Every file of `SAVE\` is rebuilt byte for byte. `GLOBAL.DAT` holds the
+/// hero's names (without the `@` of the defaults) and `HAIR<heroine>` as
+/// `Config.sdll` sets it from `CHRnnnCgFlag`; the pictures seen are
+/// `CGnnnn` flags the scripts set;
+/// each flag table names a script the pack holds and its flags are
+/// `GSCRIPT` numbers of it. Every slot with a `LOCALnnnn.DAT` has a title
+/// (`EasySaveLoad.sdll`: date and time) and a comment, the first text of
+/// the last `RESOURCE` the game recorded.
+#[test]
+fn lost_m_saves_parse_and_rebuild() {
+    use overflow_mainsystem::ini::Profile;
+    use overflow_mainsystem::xml_save::{GlobalData, LocalData, Record, Value, slots};
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let save = dir.parent().unwrap().join("SAVE");
+    let Ok(listing) = fs::read_dir(&save) else {
+        eprintln!("no SAVE folder, skipping");
+        return;
+    };
+    let group = PackGroup::open(&dir, "SCRIPT").unwrap();
+    let packs: Vec<PathBuf> = group.packs().map(|(p, _)| p.to_path_buf()).collect();
+    let mut packs: Vec<_> = packs.iter().map(|p| Pack::open(p).unwrap()).collect();
+    // The script a save names, by file and version.
+    let mut script = |file: &str, version: u32| -> String {
+        let (i, e) = group
+            .find_version(&format!("{file}.XML"), version)
+            .unwrap_or_else(|| panic!("{file}.v{version:08X}"));
+        let e = e.clone();
+        String::from_utf8(packs[i].read(&e).unwrap()).unwrap()
+    };
+    let profile = Profile::parse(&fs::read(save.join("LOAST-M.INI")).unwrap());
+    let mut ini = Pack::open(dir.join("INI.cmp")).unwrap();
+    let e = ini.find("CONFIG.INI").cloned().unwrap();
+    let config = Profile::parse(&ini.read(&e).unwrap());
+    let (mut globals, mut locals) = (0, 0);
+    for entry in listing {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_uppercase();
+        let data = fs::read(&path).unwrap();
+        if name == "GLOBAL.DAT" {
+            let g = GlobalData::parse(&data).unwrap();
+            assert_eq!(g.to_bytes(), data);
+            // The hero's four names, as NameEntry or the defaults left them.
+            for n in 0..4 {
+                let v = g.global(&format!("PlayerName{n:02}"));
+                assert!(v.and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
+            }
+            // `HAIR<name>` from bit 0 of `CHRnnnCgFlag` when it has bit
+            // 0x8000; `[CharConfig]` overrides `[Char]`.
+            let mut hair = Vec::new();
+            for c in 0.. {
+                let Some(name) = config.get("Char", &format!("CHR{c:03}Name")) else {
+                    break;
+                };
+                let key = format!("CHR{c:03}CgFlag");
+                let flag = profile.int("CharConfig", &key, config.int("Char", &key, 0));
+                if flag & 0x8000 != 0 {
+                    let var = format!("HAIR{}", name.trim_start_matches('@'));
+                    assert_eq!(g.global(&var), Some(&Value::Int((flag & 1) << 16)));
+                    hair.push(var);
+                }
+            }
+            assert_eq!(hair, ["HAIR円", "HAIR操子", "HAIR美沙子"]);
+            // Pictures seen: only flags the scripts set.
+            let cg = lost_m_cg_flags(&lost_m_scripts(&dir));
+            for (name, v) in &g.globals {
+                if name.starts_with("CG") {
+                    assert!(cg.contains_key(name), "{name}");
+                    assert_eq!(v, &Value::Int(1), "{name}");
+                }
+            }
+            for t in &g.tables {
+                let (file, version) = t.file_and_version().unwrap();
+                let xml = script(file, version);
+                for (n, _) in &t.flags {
+                    let tag = format!("<CREATE type=\"GSCRIPT\">{n}</CREATE>");
+                    assert!(xml.contains(&tag), "{file}: flag {n}");
+                }
+                assert!(t.flags.windows(2).all(|w| w[0].0 < w[1].0));
+            }
+            globals += 1;
+        } else if let Some(slot) = name
+            .strip_prefix("LOCAL")
+            .and_then(|n| n.strip_suffix(".DAT"))
+        {
+            let slot: u32 = slot.parse().unwrap();
+            let l = LocalData::parse(&data).unwrap();
+            assert_eq!(l.to_bytes(), data, "{name}");
+            assert!(matches!(l.records.first(), Some(Record::Checkpoint { .. })));
+            let (mut xml, mut last) = (String::new(), None);
+            for r in &l.records {
+                match r {
+                    Record::Checkpoint { place, .. }
+                    | Record::Call(place)
+                    | Record::Return(place) => xml = script(&place.file, place.version),
+                    Record::Resource(n) => {
+                        assert!(
+                            xml.contains(&format!("<RESOURCE no=\"{n}\">")),
+                            "{name}: {n}"
+                        );
+                        last = first_text_of_resource(&xml, *n).map(str::to_owned);
+                    }
+                    Record::Other(k) => panic!("unknown kind {k:#x} in {name}"),
+                    _ => {}
+                }
+            }
+            let title = profile
+                .get("SaveData", &format!("Title{slot:03}"))
+                .unwrap_or_else(|| panic!("slot {slot} has a file but no title"));
+            let numbers: Vec<u16> = title
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|n| !n.is_empty())
+                .map(|n| n.parse().unwrap())
+                .collect();
+            let weekday = "日月火水木金土"
+                .chars()
+                .position(|w| title.contains(&format!("({w})")))
+                .unwrap();
+            let [year, month, day, hour, minute] = numbers[..] else {
+                panic!("{title}");
+            };
+            let want = slots::title(
+                year,
+                month as u8,
+                day as u8,
+                weekday as u8,
+                hour as u8,
+                minute as u8,
+                "",
+            );
+            assert_eq!(title, want.trim_end_matches('\u{3000}'));
+            let comment = profile
+                .get("SaveData", &format!("Comment{slot:03}"))
+                .unwrap();
+            assert!(comment.encode_utf16().count() <= 31);
+            assert_eq!(Some(comment), last.as_deref(), "slot {slot}");
+            locals += 1;
+        }
+    }
+    assert_eq!(globals, 1);
+    assert!(locals > 0);
+}
+
+/// The `CGnnnn` globals the scripts set, each with the event pictures the
+/// next `LOADEVENT` shows (some flags stand for a picture and its variants).
+fn lost_m_cg_flags(scripts: &[(String, XmlScript)]) -> BTreeMap<String, BTreeSet<String>> {
+    let mut flags: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (_, script) in scripts {
+        let mut pending = None;
+        for n in script.walk() {
+            match n {
+                Node::Operator {
+                    op: Operator::Assign,
+                    args,
+                } => {
+                    if let [var, value] = args.as_slice()
+                        && let Some(var) = var.value(ValueKind::Global)
+                        && var.starts_with("CG")
+                    {
+                        assert_eq!(value.value(ValueKind::Int), Some("1"), "{var}");
+                        flags.entry(var.to_owned()).or_default();
+                        pending = Some(var.to_owned());
+                    }
+                }
+                Node::Function { name, args } if name == "LOADEVENT" => {
+                    let picture = args[0].value(ValueKind::Str).unwrap();
+                    if let Some(var) = pending.take() {
+                        flags.get_mut(&var).unwrap().insert(picture.to_lowercase());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    flags
+}
+
+/// The CG mode against the scripts: 117 of its 125 pictures unlock; the
+/// other eight are in `GRAPHIC.cmp` but no script shows them or sets their
+/// flag, so the mode never fills. `c41` has a second flag the mode does not
+/// read, and `c60e` is shown and flagged but not in the mode (FORMATS.md,
+/// "ＬＯＳＴ−Ｍ" > "Profiles and saves").
+#[test]
+fn lost_m_cg_mode_against_the_scripts() {
+    use overflow_mainsystem::ini::Profile;
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let scripts = lost_m_scripts(&dir);
+    let set = lost_m_cg_flags(&scripts);
+    assert_eq!(set.len(), 90);
+    let shown: BTreeSet<String> = scripts
+        .iter()
+        .flat_map(|(_, s)| s.walk())
+        .filter_map(|n| match n {
+            Node::Function { name, args } if name == "LOADEVENT" => {
+                Some(args[0].value(ValueKind::Str).unwrap().to_lowercase())
+            }
+            _ => None,
+        })
+        .collect();
+
+    let mut pack = Pack::open(dir.join("INI.cmp")).unwrap();
+    let e = pack.find("CGMODE.INI").cloned().unwrap();
+    let mode = Profile::parse(&pack.read(&e).unwrap());
+    let (mut unset, mut read) = (Vec::new(), BTreeSet::new());
+    for g in 0..mode.int("TOTAL", "CGMAX", 0) {
+        let section = format!("GRAPHIC{g:03}");
+        for c in 0..mode.int(&section, "COUNT", 0) {
+            // Some name the `_h` picture the scripts load through `HAIR…`.
+            let picture = mode.get(&section, &format!("CG{c:03}")).unwrap();
+            let picture = picture.strip_suffix("_h").unwrap_or(picture);
+            let flag = mode.get(&section, &format!("FLAG{c:03}")).unwrap();
+            let flag = flag.strip_prefix('$').unwrap();
+            read.insert(flag.to_owned());
+            match set.get(flag) {
+                Some(p) => assert!(p.contains(picture), "{flag}: {picture} {p:?}"),
+                None => {
+                    assert!(!shown.contains(picture), "{picture}");
+                    unset.push(format!("{picture}:{flag}"));
+                }
+            }
+        }
+    }
+    assert_eq!(read.len(), 96);
+    assert_eq!(
+        unset,
+        [
+            "c27a:CG0035",
+            "c32a:CG0145",
+            "c59c:CG0076",
+            "c59d:CG0077",
+            "c59f:CG0079",
+            "c60f:CG0087",
+            "c62:CG0094",
+            "c63b:CG0197",
+        ]
+    );
+    let unread: Vec<String> = set
+        .iter()
+        .filter(|(f, _)| !read.contains(*f))
+        .map(|(f, p)| format!("{f}:{}", p.first().unwrap()))
+        .collect();
+    assert_eq!(unread, ["CG0065:c41", "CG0086:c60e"]);
+}

@@ -3442,3 +3442,69 @@ the written line: `13B_MEIKO/096` (`よかった！ありがとう！`), `5G/144
 (`……私、神崎円は誓います！神崎哲平と………`) and `7G/174`
 (`土産を選ぶのも、苦労するよ……ハハハ。`). That makes the 606 of
 "Scripts". Test `lost_m_messages_that_name_the_hero`.
+
+### Profiles and saves
+
+The 1.1 readers handle every file (`ini::Profile`, `xml_save`); tests
+`lost_m_profiles_read_and_rebuild` and `lost_m_saves_parse_and_rebuild`.
+
+`INI.cmp` holds the ten profiles of Summer Radish 2 (`DEBUG.INI` still names
+that game's heroines); there is no `INI000.cmp`. Each is written back byte
+for byte.
+
+| Profile | Count | Notes |
+|---|---|---|
+| `CONFIG.INI` | | `ProfileName = SAVE\LOAST-M.INI` (the game's spelling), `EasyConfigINI = @INI/EASYCONFIG.INI`, `Info = ＬＯＳＴ－Ｍ\Version 1.0`; `[Player]` defaults (see "Text") |
+| `CGMODE.INI` | `CGMAX` 53 | 125 pictures, all in `GRAPHIC`, no missing key |
+| `REPLAYMODE.INI` | `REPLAYMAX` 24 | |
+| `SOUNDMODE.INI` | `SOUNDMAX` 18, `TITLEMAX` 18 | |
+| `EASYTITLE.INI` | `TITLEMAX` 1 | |
+| `EASYSAVELOAD.INI` | `PAGEMAX` 5, `BASEMAX` 10 | five pages of ten slots |
+| `EASYCONFIG.INI` | `GROUPMAX` 9 | |
+
+`ENGINE.INI` (the same file in the root and in `Orig\`) is a plain UTF-16
+profile like Summer Radish 2's and loads the same eleven modules with
+NameEntry in the place of the game module: Graphic, Message, Sound,
+Config, PopupMenu, EasyConfig, EasySelect, EasyTitle, EasySaveLoad,
+NameEntry, EasyOmakeMode. `SAVE\LOAST-M.INI`, written by the engine, comes
+back byte for byte through the engine's writer (`to_engine_bytes`).
+
+`SAVE\GLOBAL.DAT` keeps, as in Summer Radish 2, the hero's four names (the
+`[Player]` defaults without the `@`), `ロゴ表示` and `初回起動` (set by
+`Engine.sdll`, see "Scripts"), one flag table per script read, and
+`HAIR円`, `HAIR操子`, `HAIR美沙子`: `Config.sdll` sets them to `0x10000`
+from `CHRnnnCgFlag = 32769` of characters 4 to 6, the value both
+`CONFIG.INI` `[Char]` and the profile's `[CharConfig]` hold, so the events
+and characters of those three load their `_H` pictures. The other globals
+are the game's unlocks: `CGnnnn` (pictures seen), `rep000`..`rep023` (the
+24 replay scenes), `cAyako`, `cMadoka`, `cMeiko`, `cMisako`, `clear` and
+`clear2`. A complete save (129 globals, 75 flag tables) and three local
+saves, one per page (slots 0, 10 and 20, the last past the first choice),
+are rebuilt byte for byte; every place and `RESOURCE` they record is in
+`SCRIPT.cmp`, and each slot's title (date and time) and comment (the first
+text of the last `RESOURCE`) in the profile are what `EasySaveLoad.sdll`
+writes.
+
+#### The CG mode never fills
+
+A script sets `CGnnnn = 1` just before the `LOADEVENT` of the picture (90
+flags, some for a picture and its variants). `CGMODE.INI` reads 96 flags for
+its 125 pictures, some named with the `_h` the scripts add through
+`HAIR<name>`. Eight of those pictures are in `GRAPHIC.cmp` but no script
+shows them or sets their flag, so the CG mode stops at 117 of 125; the
+complete save holds exactly the 90 flags the scripts set. Test
+`lost_m_cg_mode_against_the_scripts`.
+
+| Picture | Flag |
+|---|---|
+| `c27a` | `CG0035` |
+| `c32a` | `CG0145` |
+| `c59c`, `c59d`, `c59f` | `CG0076`, `CG0077`, `CG0079` |
+| `c60f` | `CG0087` |
+| `c62` | `CG0094` |
+| `c63b` | `CG0197` |
+
+Two flags are set but never read: `17B_AYAKO` (and its replay `rep009`)
+shows `c41` after `CG0065` where `11B_MISAKO` uses `CG0054`, the one the
+mode reads, so seen on that route alone `c41` stays locked; `13B_MEIKO`
+(`rep022`, `rep023`) sets `CG0086` for `c60e`, which the mode does not list.
