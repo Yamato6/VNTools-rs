@@ -1077,7 +1077,7 @@ parses (test `summer_radish_text_exports_and_applies`).
 `LOADBACK`, `LOADCHAR`, `LOADADDCHAR`, `ERASECHAR`, `QUAKEX`, `QUAKEY`,
 `SCROLLCG`, `SCROLLBG` and `PLAYMOVIE` (`RegisterGraphicFunctions`
 `0x10006d00`); 1.1's scripts never call the quake and scroll ones (Summer
-Radish 2 calls `SCROLLCG`). A handler
+Radish 2 calls `SCROLLCG`, ＬＯＳＴ−Ｍ the quakes: see its "Scripts"). A handler
 reads argument `i` through the list's method `+0x1c`, an integer through
 the value's `+0x84` and a string (up to 1 024 characters) through `+0x8c`;
 a missing argument keeps the default below. `xml_script::SIGNATURES` lists
@@ -3315,7 +3315,7 @@ its size:
 | `ST_OTM01a.CHR` | 26 515 | 30,0 to 388,562 | redrawn; same part (character 5) |
 | `MODE/REPLAY.TEXB` | 6 731 | 150,2588 to 380,2644 | one strip of the 540x3012 replay sheet |
 | `MODE/CG.TEXB` | 0 | | the main pack's `MODE/cg.TEXB`, byte for byte |
-| `c25a.CGD` | | | new event, 800x600 |
+| `c25a.CGD` | | | new event, 800x600, shown twice in `20AYAKO` (before and after `c25`) |
 
 ### Sound
 
@@ -3340,3 +3340,76 @@ Vacation!!'s flat `SOUND`), re-encoded at a nominal 96 kbit/s instead of 64:
 no file is byte-identical, but every one has the same channels and length in
 samples, except `SE/SR11/060.ogg` (194 596 samples; 1.1's `060.ogg` has
 176 219 and its `60.ogg` 211 135).
+
+### Scripts
+
+`SCRIPT.cmp` holds 103 XML scripts in 1.1's layout (there is no
+`SCRIPT000.cmp`); all come back byte for byte from `xml_script`, and none has
+a statement outside a block. They hold 252 blocks and 24 345 function calls:
+17 133 messages (4 875 voiced, 606 of them with a second voice for a renamed
+hero, as in 1.1), 21 choices, 344 literal `JUMP`/`CALL` targets (157 without
+a label: 62 `call "date"`, the chapter jumps and the 8 `jump "ending"`) and
+one through a variable (`call FILE` in `REPLAY`, `FILE` being the replay
+flag the replay screen returns). Every literal target names a script and a
+label of the set. Three scripts show no text: `date` (the calendar picture of
+`DATE`: `CALENDAR/dateblank` for 0, `CALENDAR/date01` to `date21`, 2 s),
+`ending` (`ENDING/1` to `ENDING/9`, 10 s each, then `SETQUITCODE 1` and back
+to `START`) and `START` (warning, logo, title menu).
+
+The 21 choices: 20 in 14 story scripts (`0G` 3; `5G`, `10MEIKO2`,
+`11B_MISAKO`, `13B_MEIKO` 2; `1G`, `2G`, `3G`, `6G`, `7G`, `8G`, `10G`,
+`14MADOKA`, `15AYAKO` 1), and one in `REPLAY`: 1.1's uniform choice
+(`クルセイダー`, `ランペルール`, `スク水`, setting `制服番号` and `EV制服`)
+in a block `SELUNIORG` that nothing calls. `REPLAY` calls `::SELUNI`, a block
+with `RETURN` alone.
+
+There is no game module; every call is to a function of the stock modules,
+the same as Summer Radish 2's (`xml_script::summer_radish2_signature`), and
+fits its handler but for the slip both Summer Radish games have: 91
+`WAITTIME` calls give the time as a `STR` (`"1000"` to `"3000"`, read with
+`_wtol`). Calls 1.1 and Summer Radish 2 never make: `NAMEENTRY` and
+`SETDEFAULTNAME` (the name entry of `START` and the default name of
+`REPLAY`), and `QUAKEX 8, 4, 2` with `QUAKEY 8, 4, 2` in `10MEIKO` and
+`QUAKEX 6, 4, 3` in `15MADOKA`.
+
+`Fn_QUAKEX` (`Graphic.sdll` `0x100059d0`) and `Fn_QUAKEY` (`0x10005cd0`)
+read three optional `INT`s, each 0 when missing: `pixels`, `times` and
+`step_ms`. The step is scaled as a `FADEOUTBGM` fade is, by
+`(1000 - s) / 500` with `s` the speed the host reports; when the step, the
+times or the pixels come to 0, nothing happens. Otherwise the screen is
+moved `times` times through the offsets (−pixels, 0), (0, 0), (+pixels, 0),
+(0, 0) (`QUAKEY`: the same on y), holding each for one step
+(`Graphic_SetScreenOffset` `0x10001290`, host message `0xb`). A click or a
+quit ends it early, back at (0, 0). Like `WIPE` and `PLAYMOVIE`, both do nothing in
+mode `0x8000` or more (a history replay; see "Pictures and wipes" under
+1.1). `10MEIKO` shakes by 8 px on x, then on y, four
+times each; `15MADOKA` by 6 px on x.
+
+| Function | Calls | | Function | Calls |
+|---|--:|---|---|--:|
+| `MESSAGE` | 17 133 | | `WAITSE` | 177 |
+| `WIPE` | 2 647 | | `ERASECHAR` | 163 |
+| `LOADCHAR` | 1 398 | | `WAITTIME` | 101 |
+| `LOADBACK` | 987 | | `STOPBGM`, `STOPSE` | 42, 11 |
+| `PLAYSE` | 727 | | `SELECT` | 21 |
+| `PLAYBGM` | 453 | | `QUAKEX`, `QUAKEY` | 2, 1 |
+| `LOADEVENT` | 237 | | `PLAYMOVIE`, `MESSWINDOW`, `SETQUITCODE` | 2 each |
+| `FADEOUTBGM` | 233 | | `NAMEENTRY`, `SETDEFAULTNAME`, `EASYTITLE`, `EASY…MODE` (3) | 1 each |
+
+Picture suffixes come from constants and from `HAIR円`, `HAIR操子` and
+`HAIR美沙子`, which `Config.sdll` sets to `0x10000` (the `_h` picture) or 0
+as in Summer Radish 2 (`SAVE\GLOBAL.DAT` holds 65 536 for all three); both
+pictures of each are members, and so is every one of the 2 697 pictures the
+scripts name. Every sound is a member but two:
+
+- `SE/200`, played in `20MISAKO` and its replay copy `REP006` (`SE/199` and
+  `SE/201` are members).
+- The logo voices of `START`: after the `TITLE/OverFlow` picture, an `IF`
+  picks `SE/LOGO_ALL`, `_MISAKO`, `_AYAKO`, `_MADOKA` or `_MEI` by the global
+  `ロゴ表示`, but its first test is `ロゴ表示 == ロゴ表示`, always true, so
+  `SE/LOGO_ALL` is asked for at every start; none of the five is in
+  `SOUND.cmp`. As in Summer Radish 2, what `Sound.sdll` does with a missing
+  name is not traced.
+
+Tests: `lost_m_every_script_parses_and_writes_back`,
+`lost_m_scripts_follow_the_engine`, `lost_m_function_calls_fit_their_handlers`.

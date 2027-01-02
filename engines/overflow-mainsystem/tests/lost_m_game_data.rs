@@ -15,6 +15,7 @@ use overflow_mainsystem::lz;
 use overflow_mainsystem::pack::{
     self, DATA_OFFSET, Entry, FOOTER_SIZE, KEY_LOST_M, Key, NewMember, PackError,
 };
+use overflow_mainsystem::xml_script::{Node, Operator, ValueKind, XmlScript};
 use overflow_mainsystem::{Pack, PackGroup};
 
 /// The install's `PACK` folder.
@@ -576,4 +577,251 @@ fn lost_m_every_sound_is_ogg_vorbis() {
             ("VOICE", "", 1, 44100, 4435),
         ]
     );
+}
+
+/// The scripts the game runs, by upper-cased stem (only `SCRIPT.cmp`: there
+/// is no `SCRIPT000.cmp`).
+fn lost_m_scripts(dir: &std::path::Path) -> Vec<(String, XmlScript)> {
+    let mut group = PackGroup::open(dir, "SCRIPT").unwrap();
+    let names: Vec<String> = group.names().into_iter().map(str::to_owned).collect();
+    names
+        .into_iter()
+        .map(|name| {
+            let data = group.read(&name).unwrap().unwrap();
+            let stem = name.strip_suffix(".XML").unwrap().to_uppercase();
+            (stem, XmlScript::parse(&data).unwrap())
+        })
+        .collect()
+}
+
+/// Every script parses and is written back byte for byte, none has a
+/// statement outside a block, and all but three show text (FORMATS.md,
+/// "ＬＯＳＴ−Ｍ" > "Scripts").
+#[test]
+fn lost_m_every_script_parses_and_writes_back() {
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut pack = Pack::open(dir.join("SCRIPT.cmp")).unwrap();
+    let (mut files, mut blocks, mut functions, mut messages) = (0, 0, 0, 0);
+    let mut silent = BTreeSet::new();
+    for e in pack.entries().to_vec() {
+        let data = pack.read(&e).unwrap();
+        let script = XmlScript::parse(&data).unwrap_or_else(|err| panic!("{}: {err}", e.name));
+        assert!(script.to_bytes() == data, "{}: write-back differs", e.name);
+        assert!(script.blocks.iter().all(|b| !b.bare), "{}", e.name);
+        files += 1;
+        blocks += script.blocks.len();
+        let mut text = 0;
+        for n in script.walk() {
+            if let Node::Function { name, .. } = n {
+                functions += 1;
+                messages += usize::from(name == "MESSAGE");
+                text += usize::from(name == "MESSAGE" || name == "SELECT");
+            }
+        }
+        if text == 0 {
+            silent.insert(e.name.clone());
+        }
+    }
+    assert_eq!(
+        (files, blocks, functions, messages),
+        (103, 252, 24_345, 17_133)
+    );
+    // The calendar, the ending pictures and the title.
+    assert_eq!(
+        silent,
+        ["date.XML", "ending.XML", "START.XML"]
+            .map(String::from)
+            .into()
+    );
+}
+
+#[test]
+fn lost_m_scripts_follow_the_engine() {
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let scripts: BTreeMap<_, _> = lost_m_scripts(&dir).into_iter().collect();
+    assert_eq!(scripts.len(), 103);
+    let c = common::scripts::follow_the_engine(&scripts);
+    assert_eq!(
+        (c.messages, c.voiced, c.renamed, c.choices),
+        (17_133, 4_875, 606, 21)
+    );
+    // The one target in a variable: `call FILE` in `REPLAY`.
+    assert_eq!((c.literal, c.whole_file, c.dynamic), (344, 157, 1));
+}
+
+/// Every call fits the signature of its handler (the modules are Summer
+/// Radish 2's, with no game module; `QUAKEX` and `QUAKEY`, which the Summer
+/// Radish games never call, included), but for the `WAITTIME` slip 1.1 and
+/// Summer Radish 2 have too; every picture is a member, and every sound but
+/// `SE/200` and the title's logo calls (FORMATS.md, "ＬＯＳＴ−Ｍ" >
+/// "Scripts").
+#[test]
+fn lost_m_function_calls_fit_their_handlers() {
+    use overflow_mainsystem::xml_script::{ResourceView, picture_suffix, summer_radish2_signature};
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let upper = |name| -> BTreeSet<String> {
+        let group = PackGroup::open(&dir, name).unwrap();
+        group.names().iter().map(|n| n.to_uppercase()).collect()
+    };
+    let (members, sounds) = (upper("GRAPHIC"), upper("SOUND"));
+    let scripts = lost_m_scripts(&dir);
+
+    let mut calls: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut slips: BTreeMap<String, usize> = BTreeMap::new();
+    let mut quakes = Vec::new();
+    let mut choices: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut self_compared = Vec::new();
+    let mut missing = BTreeSet::new();
+    for (file, script) in &scripts {
+        for n in script.walk() {
+            match n {
+                Node::Function { name, args } => {
+                    *calls.entry(name).or_default() += 1;
+                    if name.starts_with("QUAKE") {
+                        quakes.push((file.as_str(), name.as_str(), args.clone()));
+                    }
+                    let sig =
+                        summer_radish2_signature(name).unwrap_or_else(|| panic!("{file}: {name}"));
+                    if !sig.accepts(args) {
+                        let shape: Vec<_> = args
+                            .iter()
+                            .map(|a| match a {
+                                Node::Value { kind, .. } => kind.name(),
+                                _ => "expression",
+                            })
+                            .collect();
+                        *slips
+                            .entry(format!("{name}({})", shape.join(", ")))
+                            .or_default() += 1;
+                    }
+                    if let Some(member) = common::scripts::sound_member(name, args)
+                        && !sounds.contains(&member)
+                    {
+                        missing.insert(format!("{file}: {name} {member}"));
+                    }
+                }
+                Node::Resource { .. } => {
+                    if let Some(ResourceView::Choices(_)) = n.resource_view() {
+                        *choices.entry(file).or_default() += 1;
+                    }
+                }
+                Node::Operator {
+                    op: Operator::Eq,
+                    args,
+                } if args[0] == args[1] => self_compared.push((file.as_str(), args[0].clone())),
+                _ => {}
+            }
+        }
+    }
+    // `Config.sdll` sets `HAIR<name>` to 0x10000 or 0 (the `_h` events), as
+    // in Summer Radish 2; `SAVE\GLOBAL.DAT` holds 65536 for all three.
+    let hair = [0, 0x1_0000];
+    let set_by_modules = [
+        ("HAIR円", &hair[..]),
+        ("HAIR操子", &hair[..]),
+        ("HAIR美沙子", &hair[..]),
+    ];
+    let (mut pictures, mut unresolved) = (0, 0);
+    for call in common::scripts::picture_calls(&scripts, &set_by_modules) {
+        let Some(suffixes) = call.suffixes else {
+            unresolved += 1;
+            continue;
+        };
+        for s in suffixes {
+            let member = format!("{}{}.{}", call.stem, picture_suffix(s), call.extension);
+            if !members.contains(&member.to_uppercase()) {
+                missing.insert(format!("{}: {} {member}", call.file, call.function));
+            }
+            pictures += 1;
+        }
+    }
+    assert_eq!((pictures, unresolved), (2_697, 0));
+    // `SE/200` (199 and 201 are members) and the five logo calls of the
+    // title, of which the first always runs: it tests `ロゴ表示 ==
+    // ロゴ表示`.
+    let logos = ["ALL", "AYAKO", "MADOKA", "MEI", "MISAKO"]
+        .map(|l| format!("START: PLAYSE SE/LOGO_{l}.OGG"));
+    let mut expected: BTreeSet<String> = logos.into();
+    expected.insert("20MISAKO: PLAYSE SE/200.OGG".into());
+    expected.insert("REP006: PLAYSE SE/200.OGG".into());
+    assert_eq!(missing, expected);
+    let logo = Node::Value {
+        kind: ValueKind::Global,
+        text: "ロゴ表示".into(),
+    };
+    assert_eq!(self_compared, [("START", logo)]);
+    assert_eq!(
+        calls,
+        BTreeMap::from([
+            ("EASYCGMODE", 1),
+            ("EASYREPLAYMODE", 1),
+            ("EASYSOUNDMODE", 1),
+            ("EASYTITLE", 1),
+            ("ERASECHAR", 163),
+            ("FADEOUTBGM", 233),
+            ("LOADBACK", 987),
+            ("LOADCHAR", 1_398),
+            ("LOADEVENT", 237),
+            ("MESSAGE", 17_133),
+            ("MESSWINDOW", 2),
+            ("NAMEENTRY", 1),
+            ("PLAYBGM", 453),
+            ("PLAYMOVIE", 2),
+            ("PLAYSE", 727),
+            ("QUAKEX", 2),
+            ("QUAKEY", 1),
+            ("SELECT", 21),
+            ("SETDEFAULTNAME", 1),
+            ("SETQUITCODE", 2),
+            ("STOPBGM", 42),
+            ("STOPSE", 11),
+            ("WAITSE", 177),
+            ("WAITTIME", 101),
+            ("WIPE", 2_647),
+        ])
+    );
+    // `WAITTIME` reads its `STR` through `_wtol`.
+    assert_eq!(slips, BTreeMap::from([("WAITTIME(STR)".to_string(), 91)]));
+    let int = |v: i32| Node::Value {
+        kind: ValueKind::Int,
+        text: v.to_string(),
+    };
+    // Pixels, times, milliseconds per step: 8 px four times.
+    assert_eq!(
+        quakes,
+        [
+            ("10MEIKO", "QUAKEX", vec![int(8), int(4), int(2)]),
+            ("10MEIKO", "QUAKEY", vec![int(8), int(4), int(2)]),
+            ("15MADOKA", "QUAKEX", vec![int(6), int(4), int(3)]),
+        ]
+    );
+    // 20 choices in the story; the 21st, in `REPLAY`, is 1.1's uniform
+    // choice in a block nothing jumps to.
+    assert_eq!(choices.remove("REPLAY"), Some(1));
+    assert_eq!(choices.values().sum::<usize>(), 20);
+    assert_eq!(choices.len(), 14);
+    let replay = &scripts.iter().find(|(f, _)| f == "REPLAY").unwrap().1;
+    let dead = replay
+        .blocks
+        .iter()
+        .position(|b| b.label.as_deref() == Some("SELUNIORG"));
+    assert!(dead.is_some());
+    for (_, script) in &scripts {
+        for n in script.walk() {
+            if let Node::Jump(t) | Node::Call(t) = n
+                && let Some(s) = t.value(ValueKind::Str)
+            {
+                assert!(!s.contains("SELUNIORG"));
+            }
+        }
+    }
 }

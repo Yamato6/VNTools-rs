@@ -570,8 +570,8 @@ use ArgKind::{Int, Str};
 
 /// The functions whose handlers have been read, in registration order per
 /// module. Registered but never called by the scripts, and not listed:
-/// `QUAKEX`, `QUAKEY`, `SCROLLBG`, `PLAYVOICE`, `STOPVOICE`, `WAITVOICE`,
-/// `AUTOSAVE`, `TITLE`.
+/// `SCROLLBG`, `PLAYVOICE`, `STOPVOICE`, `WAITVOICE`, `AUTOSAVE`, `TITLE`.
+/// `QUAKEX` and `QUAKEY` are only called by ＬＯＳＴ−Ｍ.
 pub const SIGNATURES: &[Signature] = &[
     sig("MESSWINDOW", "Message.sdll", &[opt("show", Int)]),
     sig("MESSAGE", "Message.sdll", &[]),
@@ -621,6 +621,16 @@ pub const SIGNATURES: &[Signature] = &[
         &[req("name", Str), opt("suffix", Int), opt("slot", Int)],
     ),
     sig("ERASECHAR", "Graphic.sdll", &[opt("slot", Int)]),
+    sig(
+        "QUAKEX",
+        "Graphic.sdll",
+        &[opt("pixels", Int), opt("times", Int), opt("step_ms", Int)],
+    ),
+    sig(
+        "QUAKEY",
+        "Graphic.sdll",
+        &[opt("pixels", Int), opt("times", Int), opt("step_ms", Int)],
+    ),
     sig(
         "SCROLLCG",
         "Graphic.sdll",
@@ -1880,8 +1890,15 @@ mod tests {
         assert!(select.accepts(&[local.clone(), value(ValueKind::Bool, "TRUE"), cond.clone()]));
         assert!(!select.accepts(&[cond, local]));
         assert!(signature("MESSAGE").unwrap().accepts(&[]));
-        assert!(!signature("MESSAGE").unwrap().accepts(&[int]));
-        assert!(signature("QUAKEX").is_none());
+        assert!(
+            !signature("MESSAGE")
+                .unwrap()
+                .accepts(std::slice::from_ref(&int))
+        );
+        assert!(signature("SCROLLBG").is_none());
+        let quake = signature("QUAKEX").unwrap();
+        assert!(quake.accepts(&[int.clone(), int.clone(), int.clone()]));
+        assert!(!quake.accepts(&[int.clone(), int.clone(), int.clone(), int.clone()]));
         // Summer Radish 2 swaps the game's own module, keeps the others.
         let module = |name| summer_radish2_signature(name).map(|s| s.module);
         assert_eq!(module("MAPSELECT"), Some("SummerRadish2.sdll"));

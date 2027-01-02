@@ -144,6 +144,7 @@ public class SummerRadishNameFunctions extends GhidraScript {
         {0x10001280L, "Graphic_Redraw"},
         {0x100012c0L, "Graphic_EventPosition"},
         {0x100012e0L, "Graphic_MoveEvent"},
+        {0x10001290L, "Graphic_SetScreenOffset"},
         {0x100013a0L, "Graphic_PollInput"},
         {0x10001420L, "Graphic_PictureSuffix"},
         {0x10001cc0L, "Graphic_LayoutChars"},
