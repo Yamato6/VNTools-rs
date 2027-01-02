@@ -19,7 +19,7 @@ What is done, what is open and what comes next.
 | … with XML scripts | ✅ | ✅ | — | VNRevival 1.3.0 | — |
 | … Summer Radish 2 | ✅ | ✅ | — | VNRevival 1.5.0 | — |
 | … マジカル★ユニティー | ✅ | ✅ | — | — | VNRevival backend |
-| … LOST-M | ✅ | ✅ | — | — | fuzz, VNRevival backend |
+| … LOST-M | ✅ | ✅ | — | — | VNRevival backend |
 | TOPCAT TCD3 | ✅ | ✅ | — | VNRevival 0.10.0 | — |
 | FS, FVP, AdvHD, Yeti, NeXAS, CatSystem2, BGI, KiriKiri 2, SiglusEngine | ✅ | ✅ | ✅ | the original game | see a translated scene in the running game |
 
@@ -207,7 +207,7 @@ done.
 - [x] Text export for translation (PO): 17 177 texts, identity back byte for byte; the hero's family and given name in 619 messages, every voiced one with its take for a renamed hero
 - [x] Profiles and saves: every profile and save back byte for byte, a complete save and three slots; the CG mode stops at 117 of 125 (eight pictures no script shows)
 - [x] Movies, the stock screens as this game sets them up, asset census: both movies match FFmpeg; the extras wait for the ending; 21 event pictures and 223 sounds nothing names
-- [ ] Fuzz targets
+- [x] Fuzz targets: the shared ones cover every format; seeds from this game, packs under the third key (5 min each clean)
 - [ ] VNRevival backend
 
 ### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)
