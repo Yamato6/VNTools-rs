@@ -2742,6 +2742,66 @@ Every stage stops its music and closes when it ends; stage 4 (when won)
 and stage 5 first fade the screen to black (`Stage_FadeMovieLayer`). Stage 5 is the epilogue,
 with no quiz.
 
+#### The game's own screens
+
+`Screen_Open` (`0x100016a0`) builds the screen of a state, `FUN_100011e0`
+brings it in, `Screen_RunMenu` (`0x10001bd0`) runs the title and the
+continue screen, and `FUN_10001410` takes a screen away: the music fades
+over 500 ms, the screen fades to black over 500 ms (states 1 to 4), then
+the music stops.
+
+| State | Pictures | Music | Comes in |
+|--:|---|---|---|
+| 1 | `LOGO.CGD` | none | from black, 500 ms |
+| 2 | `TITLE/TITLE.CGD`, two buttons from `TITLE.TEXB`, `TITLE.CMAP` | `opening`, looped | from black, 500 ms |
+| 3 | `CONTINUE/CONTINUE.CGD`, two buttons from `CONTINUE.TEXB`, `CONTINUE.CMAP` | `continue`, looped | over what was shown, 500 ms |
+| 4 | `GAMEOVER.CGD` | `gameover`, once | from black, 500 ms |
+| 12 | `EVT/KRO.CGD` (black) on two layers | `ending_short`, once | — |
+
+The logo waits 3 s (counted once it is in) or a left click or the
+confirm key, the game over waits for a click of either button or either
+key (`Screen_WaitClick`, `0x10001180`).
+
+The buttons (cut from the `TEXB`; shown only while picked):
+
+| Screen | Button | Cut (x, y, w, h) | At |
+|---|--:|---|---|
+| title | 0 start | 0, 0, 0x1fb, 0x5c | 0x94, 0x172 |
+| title | 1 quit | 0, 0x5c, 0xbf, 0x4a | 0x133, 0x1d9 |
+| continue | 0 yes | 0, 0, 0x83, 0x80 | 0xc5, 0x17b |
+| continue | 1 no | 0x84, 0, 0x83, 0x80 | 0x1f2, 0x17b |
+
+The button under the pointer (the `CMAP` region less one) is picked when
+the screen opens. Each pass of `Screen_RunMenu`:
+
+1. A left click with the pointer on the picked button, or the confirm
+   key, takes the picked button (if any) with SE `032` on channel 1.
+2. Else, if the pointer has moved more than 3 pixels (the sum of both
+   axes, `FUN_10006500`) from where it last counted, the button under it
+   is picked, or none; a new pick of a button plays SE `031` on channel 0.
+3. Else the keys move the pick with SE `031`: up and down on the title,
+   left and right on the continue screen; back from none or the first
+   goes to the last, on from none or the last to the first.
+
+Title: start closes the screen and goes to state 6; quit opens dialog
+resource `0x65` (caption マジカル★ユニティー, マジカル★ユニティーを終了しますか？,
+the default button 終了 and キャンセル; 143 x 49 dialog units in ＭＳ Ｐゴシック
+10 pt, not centred); 終了 (`IDYES`) closes the screen and goes to state 5.
+Continue: yes goes to state 13, no to state 4.
+
+The right button anywhere opens menu resource `0x66`: 画面解像度の変更
+(full screen on or off) and ゲームの終了, which sends `WM_CLOSE`; the window
+answers `WM_CLOSE` with the same dialog, and 終了 sets the quit flag
+(`DAT_1001cdf4`) that ends every wait.
+
+`Game_StaffRoll` (`0x100065f0`) shows `EVT/ED01` … `ED13`, `Fin<k>`,
+`Fin<k>a`, `Fin<k>b`, `ED14`, then `KRO`; `StaffRoll_ShowPicture`
+(`0x10001510`) cross-fades each over the last in 1 s on the other layer.
+Each stays 5.5 s (`0x157c` ms) once in, `Fin<k>a` 2 s; only `ED14` ends
+early, on a left click or the confirm key. `k` is the ending: the clear
+flags xor 4, plus one. Then the logo; the staff roll does not close its
+screen, so the music plays on under the logo until it closes.
+
 #### Stage tables
 
 `Stage_Run` (`0x10004930`) reads the table of stage `n` at
