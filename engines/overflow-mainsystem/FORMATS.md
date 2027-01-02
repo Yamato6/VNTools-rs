@@ -3413,3 +3413,32 @@ scripts name. Every sound is a member but two:
 
 Tests: `lost_m_every_script_parses_and_writes_back`,
 `lost_m_scripts_follow_the_engine`, `lost_m_function_calls_fit_their_handlers`.
+
+### Text
+
+As in 1.1, `text.rs` exports the messages and choices: 17 133 messages and
+44 choices (the options of the 21 `SELECT`s, `SELUNIORG`'s included) from
+the 100 scripts that show text. `vntools ms text export` and `check` given
+`SCRIPT.cmp` write and check one PO file per script. An identity
+translation gives every script back byte for byte, and a full one reads
+back with the same entries; no option names a local. Test
+`lost_m_text_exports_and_applies`.
+
+Unlike the Summer Radish games, the text names the hero, as the name entry
+of `START` lets the player rename him (see "The hero's name" under 1.1):
+`U+F8F0` (`PlayerName00`, family name) 21 times and `U+F8F1`
+(`PlayerName01`, given name) 607 times, in 619 messages (3 hold both, as
+`\u{f8f0}\u{f8f1}君`); none names a reading. The PO files write them `*0`
+and `*1`, and `check` reports a translation that loses one. The defaults
+come from `CONFIG.INI` `[Player]`, in the `@` form rather than hex:
+`PlayerName00 = @遠野`, `PlayerName01 = @周平`, `PlayerName02 = @とおの`,
+`PlayerName03 = @しゅうへい`.
+
+Every voiced message that names the hero (603) has a take for a renamed
+hero (message argument 6), and the 16 that name him without a voice are
+the hero's own lines and the narration. Three more messages have such a
+take though their text does not name him, as the voice says his name past
+the written line: `13B_MEIKO/096` (`よかった！ありがとう！`), `5G/144`
+(`……私、神崎円は誓います！神崎哲平と………`) and `7G/174`
+(`土産を選ぶのも、苦労するよ……ハハハ。`). That makes the 606 of
+"Scripts". Test `lost_m_messages_that_name_the_hero`.

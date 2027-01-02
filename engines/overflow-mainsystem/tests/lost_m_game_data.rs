@@ -825,3 +825,142 @@ fn lost_m_function_calls_fit_their_handlers() {
         }
     }
 }
+
+/// The text of the scripts: an identity translation gives every file back
+/// byte for byte, and a full one that keeps the placeholders reads back
+/// (FORMATS.md, "ＬＯＳＴ−Ｍ" > "Text").
+#[test]
+fn lost_m_text_exports_and_applies() {
+    use overflow_mainsystem::text::{self, Progress, Role, Translation};
+    use vntools_po::Catalog;
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let mut roles = BTreeMap::new();
+    let (mut with_text, mut placeholders) = (0, BTreeMap::new());
+    let mut variables = BTreeSet::new();
+    for (stem, script) in lost_m_scripts(&dir) {
+        let name = format!("{stem}.XML");
+        let data = script.to_bytes();
+        let entries = text::analyze_xml(&script);
+        for entry in &entries {
+            *roles.entry(entry.role).or_insert(0) += 1;
+            if entry.text.starts_with('@') {
+                variables.insert((stem.clone(), entry.text.clone()));
+            }
+            for p in text::placeholders(&entry.text) {
+                *placeholders.entry(p).or_insert(0) += 1;
+            }
+        }
+        if entries.is_empty() {
+            continue;
+        }
+        with_text += 1;
+
+        let mut catalog = text::export_xml(&name, &script, "en");
+        assert_eq!(catalog.messages.len(), entries.len());
+        for m in &mut catalog.messages {
+            m.string = m.id.clone();
+        }
+        let mut same = Translation::new();
+        let issues = same.add_catalog("same.po", &Catalog::parse(&catalog.write()).unwrap());
+        assert!(issues.is_empty(), "{issues:?}");
+        let mut copy = script.clone();
+        let (progress, issues) = same.apply_xml(&name, &mut copy);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(progress.translated, entries.len());
+        assert!(copy.to_bytes() == data, "{name}: identity changed the file");
+
+        let mut t = Translation::new();
+        for entry in &entries {
+            let names: String = text::placeholders(&entry.text).concat();
+            t.insert(
+                &name,
+                entry.index,
+                entry.text.clone(),
+                format!("<{}> & {names}", entry.index),
+            );
+        }
+        let (progress, issues) = t.check_xml(&name, &script);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        let mut translated = script.clone();
+        assert_eq!(t.apply_xml(&name, &mut translated), (progress, Vec::new()));
+        assert_eq!(
+            progress,
+            Progress {
+                total: entries.len(),
+                translated: entries.len()
+            }
+        );
+        let back = XmlScript::parse(&translated.to_bytes()).unwrap();
+        assert_eq!(back, translated, "{name}");
+        let after = text::analyze_xml(&back);
+        assert_eq!(after.len(), entries.len());
+        for (a, b) in after.iter().zip(&entries) {
+            assert_eq!((a.index, a.role), (b.index, b.role));
+            assert!(a.text.starts_with(&format!("<{}> & ", b.index)), "{a:?}");
+            assert_eq!(
+                text::placeholders(&a.text),
+                text::placeholders(&b.text),
+                "{a:?}"
+            );
+        }
+    }
+    // 100 scripts show text (all but the date, the ending and START), as
+    // `ms text export` counts: 17 177 texts.
+    assert_eq!(with_text, 100);
+    assert_eq!(
+        roles,
+        BTreeMap::from([(Role::Dialogue, 17_133), (Role::Choice, 44)])
+    );
+    // The hero's family name (`*0`, 遠野) and given name (`*1`, 周平); no
+    // reading. No option names a local.
+    assert_eq!(
+        placeholders,
+        BTreeMap::from([("*0".to_owned(), 21), ("*1".to_owned(), 607)])
+    );
+    assert!(variables.is_empty(), "{variables:?}");
+}
+
+/// Every voiced message that names the hero has a take for a renamed hero;
+/// three more have one though their text does not name him (FORMATS.md,
+/// "ＬＯＳＴ−Ｍ" > "Text").
+#[test]
+fn lost_m_messages_that_name_the_hero() {
+    use overflow_mainsystem::xml_script::ResourceView;
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    // (names him, voiced, renamed take) -> messages
+    let mut census = BTreeMap::new();
+    let mut unnamed = Vec::new();
+    for (stem, script) in lost_m_scripts(&dir) {
+        for n in script.walk() {
+            if let Some(ResourceView::Message(m)) = n.resource_view() {
+                let names = m.text.chars().any(|c| matches!(c, '\u{f8f0}' | '\u{f8f1}'));
+                let voiced = m.voice.is_some_and(|v| !v.is_empty());
+                let renamed = m.renamed_voice.is_some_and(|v| !v.is_empty());
+                *census.entry((names, voiced, renamed)).or_insert(0) += 1;
+                if renamed && !names {
+                    unnamed.push(format!("{stem}:{}", m.voice.unwrap()));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        census,
+        BTreeMap::from([
+            ((false, false, false), 12_242),
+            ((false, true, false), 4_269),
+            ((false, true, true), 3),
+            ((true, false, false), 16),
+            ((true, true, true), 603),
+        ])
+    );
+    assert_eq!(
+        unnamed,
+        ["13B_MEIKO:13B_MEIKO/096", "5G:5G/144", "7G:7G/174"]
+    );
+}
