@@ -2739,7 +2739,7 @@ are in the module as loaded (image base `0x10000000`); the names are in
 | 13 | next stage after the last one played (1 → 8, … 4 → 11, 5 → 12) | |
 
 Every stage stops its music and closes when it ends; stage 4 (when won)
-and stage 5 first fade out the boss movie layer. Stage 5 is the epilogue,
+and stage 5 first fade the screen to black (`Stage_FadeMovieLayer`). Stage 5 is the epilogue,
 with no quiz.
 
 #### Stage tables
@@ -2762,9 +2762,9 @@ table):
 | 2 | scene, timed: the stage clock runs and may end it | scene |
 | 3 | scene, untimed (stops the stage clock) | scene |
 | 4 | battle | battle |
-| 5 | full-screen movie, `MOVIE\<name>.avi` (fades the music out, and a boss movie layer) | movie name |
-| 6 | boss movie, played on a layer behind the HUD, centred | movie name, sound effect |
-| 7 | voice, waited for (fades the music out, and a boss movie layer) | voice name |
+| 5 | full-screen movie, `MOVIE\<name>.avi` (fades the music out, and the screen) | movie name |
+| 6 | boss movie, centred in front of the HUD | movie name, sound effect |
+| 7 | voice, waited for (fades the music out, and the screen) | voice name |
 
 A scene is `{CHR name, BG name, line count, lines}`; `CHR` goes to
 `GRAPHIC/CHR/<name>.CHR` and `BG` to `GRAPHIC/BG/<name>.BGD`, either may be
@@ -2814,10 +2814,14 @@ How a scene is drawn (`Stage_PlayScene`, `Stage_DrawHud` `0x10003830`,
   function (`FUN_10006490`) calls `rand` each time, so the questions drawn
   depend on timing as well as on the `GetTickCount` seed.
 
-Codes 5 and 7 start a 500 ms fade of the music (`FUN_10007140`), fade a
-boss movie layer if one has played (`Stage_FadeMovieLayer`: the whole
-screen to black over 500 ms, then cleared), then stop the music
-(`FUN_10007080`): without a layer the music stops at once. The movie plays
+Codes 5 and 7 start a 500 ms fade of the music (`FUN_10007140`), fade the
+screen when the last transition is set (`Stage_FadeMovieLayer`: the whole
+screen to black over 500 ms, then every object of the layer goes, the
+last transition reset), then stop the music (`FUN_10007080`). Despite the
+name the test is not for a boss movie: any scene, battle or boss movie
+since the stage began or the last fade sets it, so only a stage's first
+command (stage 1's `prorogue`) plays without the fade; there the music
+stops at once. The movie plays
 full screen and cannot be skipped: the wait ends only when the game is
 asked to close (`FUN_10006490` returns 1 only then).
 
@@ -2966,6 +2970,82 @@ by its own offset.
   answer the module also places `CHIP.TEXB`'s red ring (100, 0x2e, 32 x
   29) on the right plate (`DAT_1001b070`) and shows it, but the quiz's
   layers, the ring's among them, are already down: it never appears.
+
+#### Battles
+
+`Stage_Run` code 4 (`0x10004930`). The enemy is a `GObj_Manpu` object
+(`Stage + 0xdc`) and its shadow a `CHR` object (`Stage + 0xe0`); in
+battle mode (`Stage + 0x48` = 2) `Stage_DrawHud` puts them at z 1000 and
+1001 (the shadow behind the enemy, both behind the quiz) and steps the
+enemy in every `Stage_TickTimers` that draws. A scene (mode 1) takes both
+down and unloads the enemy; so do `Stage_FadeMovieLayer` and
+`Stage_End`. After a battle the beaten enemy stays in mode 2 until one of
+those.
+
+1. Battle mode; hit points from word 4. `GRAPHIC/MANPU/<enemy>.MANP`
+   is loaded (message 4). The shadow sprite goes at word 2, 3 from its own
+   place (`kagezako` only in stages 1 and 3: elsewhere shadow 0 is none).
+2. The enemy stops (message 9) and starts sequence 0 (message 6); the
+   HUD is drawn, the "appears" sound plays on channel 1, and the 1 s mask
+   wipe runs (`FUN_100033c0` with code 4: `ALPMASK/0014` when the last
+   battle was the last transition, else `0030`). The enemy is not stepped
+   during the wipe, so it shows no frame in it, and its waits catch up
+   after.
+3. Until the enemy changes to sequence 1 at a rest (message 8); then the
+   "appears" voice, waited for.
+4. While it has hit points: at 0 lives the music fades over 1000 ms, the
+   "out of lives" voice is waited for and the stage is lost (3).
+   Otherwise `Quiz_Run`; see "After the answer" for the marks and sounds.
+   The enemy changes to sequence 3 (right) or 2 (wrong) at its next rest,
+   the voice is waited for, the voice and both sound channels stop; then,
+   with lives and hit points left, back to sequence 1 at the next rest;
+   then the mark goes.
+5. Beaten: one life back (up to 5); sequence 4 at the next rest; with a
+   "defeated" voice, the "defeated" sound on channel 0 and the voice,
+   waited for, then channel 0 stops (battles without that voice play no
+   sound either).
+
+The waits for a change return as soon as the new sequence starts, not
+when it ends: sequence 4 plays on under the next command.
+
+`GObj_Manpu.mod` of this game (the same file as Summer Radish's, not
+妹でいこう！'s) takes messages through the table at `0x1000c04c`, message
+`n` at entry `n`:
+
+| Message | Function | Does |
+|--:|---|---|
+| 2 | | the layer's draw functions (`0x1000c040`) |
+| 3 | `FUN_10001e50` | takes the object off its layer |
+| 4 | `FUN_10001f40` | loads a `MANP` from memory |
+| 5 | `FUN_10001ef0` | unloads |
+| 6 | `FUN_10001c60` | starts a sequence if none runs; true if it started |
+| 7 | `FUN_10001d40` | stops at the next rest and hides the frame |
+| 8 | `FUN_10001d90` | changes to a sequence at the next rest (starts it if none runs); true once changed. A third word, when not zero, restarts the waits from now: M-UNITY's wrapper (`FUN_1000b2c0`) leaves it out, so the word read is its return address and the waits restart |
+| 9 | `FUN_10001df0` | stops at once; the frame stays |
+| 11 | `FUN_10001880` | one step of the program ("`MANP` animations"); the rectangle to redraw |
+| 12 | `FUN_10001e10` | a flag (`+0x43`) for a redraw call on each new frame; M-UNITY sets 0 |
+
+The frame shown is drawn at its `CHR`'s own place plus the object's
+(0, 0), whether the program runs or not.
+
+**Boss movies** (code 6): the last transition is set to 6. A `GObj_Movie`
+object (`Stage + 0x134`) at z 100, in front of the HUD and the quiz,
+opens `MOVIE\<name>.avi`, goes to `((800 − w) / 2, (600 − h) / 2)`
+unscaled (the six clips are 512 x 384, 12 frames a second, 0.67 s or
+1.67 s, no sound), and plays while the command's sound plays on channel 1;
+the music goes on. Each frame the stage clock is checked (with no HUD
+step, so the enemy behind stands still) and the `TOPBAR` redrawn; when
+the clock has run out the movie stops and `Stage_TimeOver` follows. At
+its end the movie stops and the object leaves its layer (messages 7, 3,
+5 of `GObj_Movie`, the same numbering as `GObj_Manpu`'s).
+
+**Time over** (`Stage_TimeOver`, `0x10004800`): at the command the table
+names, the time-over scene plays untimed; then, except in stage 3, the
+music fades 500 ms, the screen fades (the scene set the last transition),
+the music stops and the stage counts as won (13). Otherwise, with the
+clock drawn once more, `timeover.CHR` goes at (0x55, 0xfb) from its own
+place, z 0 (in front of everything), the music fades over 1000 ms, and
+after one second the stage is lost (3); `Stage_End` takes the sign down.
 
 #### Endings
 
