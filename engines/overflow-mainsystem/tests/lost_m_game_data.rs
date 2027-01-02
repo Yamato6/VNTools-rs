@@ -1357,3 +1357,407 @@ fn lost_m_cg_mode_against_the_scripts() {
         .collect();
     assert_eq!(unread, ["CG0065:c41", "CG0086:c60e"]);
 }
+
+/// `opening.mpg` and `spmovie.mpg`, outside the packs, and the scripts that
+/// play them (FORMATS.md, "ＬＯＳＴ−Ｍ" > "Movies").
+#[test]
+fn lost_m_movies_read() {
+    let Some(dir) = std::env::var_os("LOST_M_GAME_DIR").map(PathBuf::from) else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    // (file, frame rate code, pictures, groups, (I, P, B), kbit/s)
+    let movies = [
+        ("opening.mpg", 4, 2_957, 173, (173, 835, 1_949), 320),
+        ("spmovie.mpg", 2, 1_347, 75, (75, 375, 897), 256),
+    ];
+    for (file, rate, pictures, gops, types, kbits) in movies {
+        let data = fs::read(dir.join(file)).unwrap();
+        let streams = mpeg1::ps::elementary_streams(&data).unwrap();
+        // Padding packets (0xBE) are left out.
+        assert_eq!(streams.keys().copied().collect::<Vec<_>>(), [0xC0, 0xE0]);
+
+        let v = mpeg1::video::summary(&streams[&0xE0]);
+        let seq = v.sequence.as_ref().unwrap();
+        assert_eq!(
+            (seq.width, seq.height, seq.frame_rate_code),
+            (640, 480, rate),
+            "{file}"
+        );
+        assert_eq!((v.pictures.len(), v.gops), (pictures, gops), "{file}");
+        assert_eq!(
+            (
+                v.count(mpeg1::PictureType::I),
+                v.count(mpeg1::PictureType::P),
+                v.count(mpeg1::PictureType::B)
+            ),
+            types,
+            "{file}"
+        );
+
+        let audio = &streams[&0xC0];
+        let h = mpeg1::AudioHeader::parse(audio[..4].try_into().unwrap()).unwrap();
+        assert_eq!(
+            (h.layer, h.sample_rate, h.bit_rate),
+            (2, 44_100, kbits * 1000)
+        );
+        assert_eq!(h.channels(), 2);
+        // Every frame is whole; `opening.mpg` ends with one byte more, which
+        // FFmpeg reports as invalid data and both decoders drop.
+        let (_, samples) = mpeg1::audio_samples(&data).unwrap().unwrap();
+        let frames = samples.len() / (1152 * 2);
+        assert_eq!(samples.len() % (1152 * 2), 0);
+        assert_eq!(frames, if file == "opening.mpg" { 3_778 } else { 2_149 });
+    }
+
+    // `0G` plays the opening after its last message; the title menu's
+    // `_SPMOVIE` button (shown once `$clear` is set) plays the other.
+    let mut played = BTreeSet::new();
+    for (file, script) in &lost_m_scripts(&dir.join("PACK")) {
+        for n in script.walk() {
+            if let Node::Function { name, args } = n
+                && name == "PLAYMOVIE"
+            {
+                let movie = args[0].value(ValueKind::Str).unwrap();
+                played.insert(format!("{file}: {movie}"));
+            }
+        }
+    }
+    assert_eq!(
+        played,
+        BTreeSet::from([
+            "0G: opening.mpg".to_owned(),
+            "START: spmovie.mpg".to_owned()
+        ])
+    );
+}
+
+/// What the scripts and the INIs the engine opens ask for, against the
+/// members of the packs it reads (`PackGroup`: the patch packs first),
+/// names compared in upper case; the stock Easy* screens as this game sets
+/// them up (FORMATS.md, "ＬＯＳＴ−Ｍ" > "Screens" and "Asset census").
+#[test]
+fn lost_m_asset_census() {
+    use overflow_mainsystem::ini::Profile;
+    use overflow_mainsystem::xml_script::{ResourceView, picture_suffix};
+    let Some(dir) = pack_dir() else {
+        eprintln!("LOST_M_GAME_DIR not set, skipping");
+        return;
+    };
+    let upper = |name| -> BTreeSet<String> {
+        let group = PackGroup::open(&dir, name).unwrap();
+        group.names().iter().map(|n| n.to_uppercase()).collect()
+    };
+    let (graphics, sounds, voices) = (upper("GRAPHIC"), upper("SOUND"), upper("VOICE"));
+    let script_names = upper("SCRIPT");
+    let scripts = lost_m_scripts(&dir);
+    let mut group = PackGroup::open(&dir, "INI").unwrap();
+    let mut inis = BTreeMap::new();
+    for name in group
+        .names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>()
+    {
+        let data = group.read(&name).unwrap().unwrap();
+        inis.insert(name.to_uppercase(), Profile::parse(&data));
+    }
+
+    let (mut graphic, mut sound, mut voice) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let mut missing: BTreeSet<String> = BTreeSet::new();
+    let mut need =
+        |set: &mut BTreeSet<String>, have: &BTreeSet<String>, name: String, who: &str| {
+            let name = name.to_uppercase();
+            if !have.contains(&name) {
+                missing.insert(format!("{who}: {name}"));
+            }
+            set.insert(name);
+        };
+
+    // Scripts. Per text colour set (the speaker): (with a file, without).
+    let mut by_speaker: BTreeMap<i32, (usize, usize)> = BTreeMap::new();
+    let mut silent: BTreeMap<(i32, String), usize> = BTreeMap::new();
+    let (mut messages, mut unnamed) = (0, 0);
+    // Globals the scripts set to 1.
+    let mut set_globals: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut masks = BTreeSet::new();
+    for (file, script) in &scripts {
+        for n in script.walk() {
+            if let Some(ResourceView::Message(m)) = n.resource_view() {
+                messages += 1;
+                let Some(v) = m.voice else {
+                    unnamed += 1;
+                    continue;
+                };
+                let v = format!("{v}.OGG").to_uppercase();
+                let speaker = m.style & 0xFFF;
+                let counts = by_speaker.entry(speaker).or_default();
+                if voices.contains(&v) {
+                    counts.0 += 1;
+                } else {
+                    counts.1 += 1;
+                    *silent.entry((speaker, file.clone())).or_default() += 1;
+                }
+                voice.insert(v);
+                if let Some(r) = m.renamed_voice {
+                    let r = format!("{r}.OGG").to_uppercase();
+                    voice.insert(r);
+                }
+            }
+            if let Node::Operator {
+                op: Operator::Assign,
+                args,
+            } = n
+                && let Some(var) = args[0].value(ValueKind::Global)
+                && args[1].value(ValueKind::Int) == Some("1")
+            {
+                set_globals
+                    .entry(var.to_owned())
+                    .or_default()
+                    .insert(file.clone());
+            }
+            let Node::Function { name, args } = n else {
+                continue;
+            };
+            if let Some(member) = common::scripts::sound_member(name, args) {
+                need(&mut sound, &sounds, member, file);
+            }
+            if name == "WIPE"
+                && let Some(kind) = args.first().and_then(|a| a.value(ValueKind::Int))
+                && let kind = kind.parse::<i32>().unwrap()
+                && (0x100..0x700).contains(&kind)
+            {
+                let mask = format!("ALPMASK/{:04}.ALP", kind & 0xFF);
+                masks.insert(mask.clone());
+                need(&mut graphic, &graphics, mask, file);
+            }
+        }
+    }
+    let hair = [0, 0x1_0000];
+    let set_by_modules = [
+        ("HAIR円", &hair[..]),
+        ("HAIR操子", &hair[..]),
+        ("HAIR美沙子", &hair[..]),
+    ];
+    for call in common::scripts::picture_calls(&scripts, &set_by_modules) {
+        for &s in call.suffixes.as_ref().unwrap() {
+            let member = format!("{}{}.{}", call.stem, picture_suffix(s), call.extension);
+            need(&mut graphic, &graphics, member, call.file);
+        }
+    }
+
+    // INIs: every path of GRAPHIC.cmp.
+    let mut ini_paths = BTreeMap::new();
+    for (file, profile) in &inis {
+        for section in profile.sections() {
+            for (_, value) in &section.entries {
+                if let Some(path) = value.strip_prefix("GRAPHIC/") {
+                    need(&mut graphic, &graphics, path.into(), file);
+                    *ini_paths.entry(file.as_str()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    let (cg_pictures, _) = cg_mode_pictures(&inis["CGMODE.INI"]);
+    for p in &cg_pictures {
+        need(&mut graphic, &graphics, format!("{p}.CGD"), "CGMODE.INI");
+    }
+    let sm = &inis["SOUNDMODE.INI"];
+    let rm = &inis["REPLAYMODE.INI"];
+    let tracks: Vec<&str> = (0..sm.int("TOTAL", "SOUNDMAX", 0))
+        .map(|i| sm.get(&format!("SOUND{i:03}"), "NAME").unwrap())
+        .chain(rm.get("TOTAL", "BGMNAME"))
+        .collect();
+    for t in &tracks {
+        need(&mut sound, &sounds, format!("BGM/{t}.OGG"), "mode INI");
+    }
+    let intros: Vec<String> = sound
+        .iter()
+        .map(|s| s.replacen("BGM/", "BGM/INTORO/", 1))
+        .filter(|s| sounds.contains(s))
+        .collect();
+    sound.extend(intros);
+    let mut replay_setters = Vec::new();
+    for i in 0..rm.int("TOTAL", "REPLAYMAX", 0) {
+        let section = format!("REPLAY{i:03}");
+        let script = rm.get(&section, "SCRIPT").unwrap();
+        assert!(
+            script_names.contains(&format!("{script}.XML").to_uppercase()),
+            "{script}"
+        );
+        let flag = rm.get(&section, "FLAG").unwrap().strip_prefix('$').unwrap();
+        let setters = &set_globals[flag];
+        assert_eq!(setters.len(), 1, "{flag}: {setters:?}");
+        replay_setters.push(setters.first().unwrap().clone());
+    }
+    let title = &inis["EASYTITLE.INI"];
+    let chips: Vec<String> = (0..title.int("TITLE000", "CHIPMAX", 0))
+        .map(|i| {
+            let s = format!("CHIP{i:03}");
+            format!(
+                "{}{}",
+                title.get(&s, "NAME").unwrap(),
+                title.get(&s, "FLAG").unwrap_or("")
+            )
+        })
+        .collect();
+
+    assert_eq!((messages, unnamed), (17_133, 12_258));
+    assert_eq!(
+        ini_paths,
+        BTreeMap::from([
+            ("CGMODE.INI", 3),
+            ("EASYCONFIG.INI", 3),
+            ("EASYSAVELOAD.INI", 6),
+            ("EASYTITLE.INI", 2),
+            ("MESSAGE.INI", 6),
+            ("REPLAYMODE.INI", 3),
+            ("SOUNDMODE.INI", 3),
+        ])
+    );
+    assert_eq!(cg_pictures.len(), 125);
+    // LM01 to LM17 and the title theme; the replay mode plays LM01.
+    assert_eq!(tracks.len(), 19);
+    assert_eq!(tracks.last(), Some(&"LM01"));
+    // 27 of the 29 masks: 0001 to 0028 but 0006 (not a member).
+    assert_eq!(masks.len(), 27);
+
+    // Per text colour set (`CHRnnn` of CONFIG.INI): the three heroines and
+    // 芽衣子 are voiced; 孝蔵 and その他 name a take on every line, but one
+    // take has a file. The lines without one: the hero `3G/108`, the
+    // monologue `6G/101` and `21MISAKO_008` (`_` for `/`, and no 008 take),
+    // 芽衣子 `13B_MISAKO/E_004` and 美沙子 `20MISAKO/500`, `502`, named
+    // only by its replay `REP006`.
+    assert_eq!(
+        by_speaker,
+        BTreeMap::from([
+            (1, (0, 1)),
+            (2, (0, 2)),
+            (3, (972, 1)),
+            (4, (1_038, 0)),
+            (5, (995, 0)),
+            (6, (1_364, 2)),
+            (7, (0, 226)),
+            (8, (1, 273)),
+        ])
+    );
+    let heroines: Vec<(i32, &str, usize)> = silent
+        .iter()
+        .filter(|((speaker, _), _)| *speaker < 7)
+        .map(|((speaker, file), n)| (*speaker, file.as_str(), *n))
+        .collect();
+    assert_eq!(
+        heroines,
+        [
+            (1, "3G", 1),
+            (2, "21MISAKO", 1),
+            (2, "6G", 1),
+            (3, "13B_MISAKO", 1),
+            (6, "REP006", 2)
+        ]
+    );
+
+    // Every picture and sound is a member but those of the scripts (see
+    // `lost_m_function_calls_fit_their_handlers`).
+    let logos =
+        ["ALL", "AYAKO", "MADOKA", "MEI", "MISAKO"].map(|l| format!("START: SE/LOGO_{l}.OGG"));
+    let mut expected: BTreeSet<String> = logos.into();
+    expected.insert("20MISAKO: SE/200.OGG".into());
+    expected.insert("REP006: SE/200.OGG".into());
+    assert_eq!(missing, expected);
+
+    // Each of the 24 replays is unlocked by one script; `13B_MEIKO` unlocks
+    // four (`rep020` to `rep023`).
+    assert_eq!(replay_setters.len(), 24);
+    assert_eq!(
+        replay_setters.iter().filter(|s| *s == "13B_MEIKO").count(),
+        4
+    );
+    // The title menu: the extras wait for `$clear`, which `ending` sets.
+    assert_eq!(
+        chips,
+        [
+            "START",
+            "LOAD",
+            "CONFIG",
+            "_CG$clear",
+            "_REPLAY$clear",
+            "_SOUND$clear",
+            "_SPMOVIE$clear",
+            "EXIT"
+        ]
+    );
+    assert_eq!(set_globals["clear"], BTreeSet::from(["ENDING".to_owned()]));
+
+    // Members nothing names.
+    let unused = |have: &BTreeSet<String>, used: &BTreeSet<String>| -> Vec<String> {
+        have.difference(used).cloned().collect()
+    };
+    let (sprites, others): (Vec<String>, Vec<String>) = unused(&graphics, &graphic)
+        .into_iter()
+        .partition(|m| m.starts_with("ST_"));
+    let others: Vec<&str> = others
+        .iter()
+        .map(|m| m.rsplit_once('.').unwrap().0)
+        .collect();
+    assert_eq!(
+        others.join(" "),
+        "ALPMASK/0029 ALPMASK/0030 BG02_1 BG03_0 BG03_1 BG03_2 BG10_1 BG10_2 BG13_2 \
+         BG14_2 BG15_1 BG16_2 BG17_1 BG17_2 BG18_2 BG19_1 BG19_2 BG20_1 BG20_2 BG21_0 \
+         BG21_1 BG22_2 BG23_1 BG23_2 BG24_1 BG25_1 BG25_2 BG26_1 BG27_0 BG27_1 BG31_1 \
+         BG31_2 BG32_1 BG32_2 BG33_1 BG33_2 BG35_1 BG35_2 BG36_2 BG37_0 BG37_1 BG38_2 \
+         C02A C21 C21A C27A_H C43_H C49A_H C49_H C60A C60C C60G C60H C60I C62B C62C \
+         C62D C62F C62H C87 C87A C87C C87D"
+    );
+    // Sprites, per character.
+    let mut per_character: BTreeMap<&str, usize> = BTreeMap::new();
+    for m in &sprites {
+        *per_character.entry(&m[3..6]).or_default() += 1;
+    }
+    assert_eq!(
+        per_character,
+        BTreeMap::from([
+            ("KMS", 42),
+            ("MAD", 19),
+            ("MEK", 8),
+            ("MPA", 1),
+            ("SMS", 66)
+        ])
+    );
+    // Sound: the effects of the two Summer Radish games (all of `SE/SR2/`,
+    // all of `SE/SR11/` but 149) and 16 of the game's own.
+    let (radish, own): (Vec<String>, Vec<String>) = unused(&sounds, &sound)
+        .into_iter()
+        .partition(|m| m.starts_with("SE/SR"));
+    assert_eq!(
+        (
+            radish.iter().filter(|m| m.starts_with("SE/SR2/")).count(),
+            radish.iter().filter(|m| m.starts_with("SE/SR11/")).count()
+        ),
+        (76, 131)
+    );
+    assert!(sound.contains("SE/SR11/149.OGG"));
+    let own: Vec<&str> = own
+        .iter()
+        .map(|m| m.strip_prefix("SE/").unwrap().strip_suffix(".OGG").unwrap())
+        .collect();
+    assert_eq!(
+        own.join(" "),
+        "118B 122 141 142 142B 145 167 16B 191B 1B 32 32B 58 60B 86 87"
+    );
+    assert_eq!(
+        unused(&voices, &voice),
+        [
+            "13B_MISAKO/003.OGG",
+            "17B_MISAKO/030.OGG",
+            "21AYAKO/094B.OGG",
+            "5G/086B.OGG",
+            "5G/154.OGG",
+            "7G/020B.OGG",
+            "9MADOKA/008.OGG",
+            "9MEIKO/062.OGG",
+            "9MEIKO/064.OGG",
+            "9MEIKO/066.OGG",
+        ]
+    );
+}

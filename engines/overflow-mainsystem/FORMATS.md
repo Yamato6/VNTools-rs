@@ -3206,7 +3206,7 @@ Lost-M.conf     Shift-JIS property file: ApplicationName = LOST-M,
                 CurrentDiscNo = 2, the INI-* lines, Module00 = Engine.sdll
 ENGINE.INI      plain UTF-16 profile
 opening.mpg     opening movie
-spmovie.mpg     second movie (the scripts call PLAYMOVIE twice)
+spmovie.mpg     extra movie, from the title menu once the game is cleared
 module\         Summer Radish 2's modules
 PACK\*.cmp      data packs and two patch packs
 SAVE\           GLOBAL.DAT, LOAST-M.INI (the profile's name as CONFIG.INI
@@ -3508,3 +3508,101 @@ Two flags are set but never read: `17B_AYAKO` (and its replay `rep009`)
 shows `c41` after `CG0065` where `11B_MISAKO` uses `CG0054`, the one the
 mode reads, so seen on that route alone `c41` stays locked; `13B_MEIKO`
 (`rep022`, `rep023`) sets `CG0086` for `c60e`, which the mode does not list.
+
+### Movies
+
+Two plain MPEG-1 program streams outside the packs, read unchanged by the
+`mpeg1` crate (test `lost_m_movies_read`). `0G.XML` plays `opening.mpg` after
+its last message, before it jumps to `1G`; the title menu plays
+`spmovie.mpg` for its `_SPMOVIE` button, with the music stopped first.
+
+| | `opening.mpg` | `spmovie.mpg` |
+|---|---|---|
+| Packs, mux rate | 38 747, 801 650 bytes/s | 28 796, 1 047 300 bytes/s |
+| `0xE0` video | 640×480, 29.97 fps, 2 957 pictures (173 I, 835 P, 1 949 B) in 173 groups, 98.7 s | 640×480, 24 fps, 1 347 pictures (75 I, 375 P, 897 B) in 75 groups, 56.1 s |
+| `0xC0` audio | Layer II, 44 100 Hz stereo, 320 kbit/s, 3 778 frames | Layer II, 44 100 Hz stereo, 256 kbit/s, 2 149 frames |
+| `0xBE` padding | 127 packets | 97 packets |
+
+The sound of `opening.mpg` ends with one byte past its last whole frame;
+FFmpeg reports it as invalid data, and both decoders drop it. Compared with
+FFmpeg 8.1.2 (`-idct int`, the `mpeg1` reference test): `opening.mpg`
+723 723 of 1 362 585 600 picture samples (0.053 %) differ, by at most 2,
+worst frame 70.5 dB; `spmovie.mpg` 143 862 of 620 697 600 (0.023 %), by
+at most 2, worst frame 80.3 dB. The sound differs by at most 8.7·10⁻⁷
+(opening) and 7.7·10⁻⁷ (spmovie). Playback is Summer Radish Vacation!!
+1.1's (the same `Graphic.sdll`, `Movie.mod` and `GObj_Movie.mod`).
+
+### Screens
+
+With no game module, the game runs on the stock screens as the INIs set
+them up (same modules as Summer Radish 2; `START.XML` calls them):
+
+- Title (`EASYTITLE.INI`, one screen, eight buttons): `START`, `LOAD`,
+  `CONFIG` and `EXIT` always; `_CG`, `_REPLAY`, `_SOUND` and `_SPMOVIE`
+  (the extras) only once `$clear` is set, which `ending.XML` does at the
+  end of every route. `START` runs `NAMEENTRY` and starts at `0G`.
+  `START` also computes `clear2` (all four `cMisako`, `cAyako`,
+  `cMadoka`, `cMeiko` route flags) and a local `clearFLG`, which nothing
+  reads.
+- CG mode (`CGMODE.INI`): see "The CG mode never fills".
+- Sound mode (`SOUNDMODE.INI`): 18 tracks, `LM01` to `LM17` and
+  `SleepInMyLove_Full`, none behind a flag.
+- Replay mode (`REPLAYMODE.INI`, music `LM01`): 24 scenes, `rep000` to
+  `rep023`, each its own script behind the global of the same name. Every
+  flag is set by one story script (`13B_MEIKO` sets four, `rep020` to
+  `rep023`). `REPLAY.XML` runs the chosen script through `SELUNI`, an
+  empty block (Summer Radish 2's uniform choice, `SELUNIORG`, is left but
+  never called).
+- Save and load (`EASYSAVELOAD.INI`): five pages of ten slots; settings
+  (`EASYCONFIG.INI`): nine groups.
+
+Every `GRAPHIC/` path of these INIs and of `MESSAGE.INI` (26) is a member.
+
+### Asset census
+
+The game test `lost_m_asset_census` sets every name the scripts and the
+INIs ask for against the members as `PackGroup` reads them (the patch pack
+first; names compared in upper case), as for Summer Radish 2 ("Asset
+census" there), with no game module to add: the wipe masks (27 of the 29
+members), the 125 CG mode pictures, the 19 tracks of the sound and replay
+modes, the 24 replay scripts. Every picture and sound is a member but
+`SE/200` and the five `SE/LOGO_*` (see "Scripts").
+
+Voices: 4 875 of the 17 133 messages name a take. Per text colour set
+(`CHRnnn` of `CONFIG.INI`):
+
+| Set | Speaker | With a file | Without |
+|--:|---|--:|--:|
+| 1 | 周平 (the hero) | 0 | 1 |
+| 2 | モノローグ | 0 | 2 |
+| 3 | 芽衣子 | 972 | 1 |
+| 4 | 円 | 1 038 | 0 |
+| 5 | 操子 | 995 | 0 |
+| 6 | 美沙子 | 1 364 | 2 |
+| 7 | 孝蔵 | 0 | 226 |
+| 8 | その他 | 1 | 273 |
+
+孝蔵 and the other speakers name a take on every line but were not
+recorded (`5G/014` is the one file). The seven other lines without a file:
+the hero `3G/108`, the monologue `6G/101` and `21MISAKO_008` (`_` for `/`;
+there is no `008` take either), 芽衣子 `13B_MISAKO/E_004`, and 美沙子
+`20MISAKO/500` and `502`, named only by the replay `REP006`. A missing
+voice is silent.
+
+Members nothing names:
+
+- `GRAPHIC` (199): masks `0029` and `0030`; 40 time-of-day variants of
+  backgrounds (`BG03` entirely; `_0`, `_1` or `_2` of 24 others); 21 event
+  pictures that neither the scripts nor the CG mode name: `c02a`, `c21`,
+  `c21a`, `c60a`, `c60c`, `c60g` to `c60i`, `c62b` to `c62d`, `c62f`,
+  `c62h`, `c87`, `c87a`, `c87c`, `c87d`, and the `_h` pictures of `c27a`,
+  `c43`, `c49`, `c49a` (on top of the eight of "The CG mode never fills");
+  136 sprites (`KMS` 42, `MAD` 19, `MEK` 8, `MPA` 1, `SMS` 66), mostly `d` and
+  `e` poses and their `_h`.
+- `SOUND` (223): all 76 of `SE/SR2/` and 131 of the 132 of `SE/SR11/` (the
+  Summer Radish effects; only `SR11/149` plays), and 16 of the game's own
+  (`SE/1B`, `16B`, `32`, `32B`, `58`, `60B`, `86`, `87`, `118B`, `122`,
+  `141`, `142`, `142B`, `145`, `167`, `191B`).
+- `VOICE` (10): `13B_MISAKO/003`, `17B_MISAKO/030`, `21AYAKO/094B`,
+  `5G/086B`, `5G/154`, `7G/020B`, `9MADOKA/008`, `9MEIKO/062`, `064`,
+  `066`.
