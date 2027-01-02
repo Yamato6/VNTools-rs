@@ -208,6 +208,7 @@ done.
 - [x] Profiles and saves: every profile and save back byte for byte, a complete save and three slots; the CG mode stops at 117 of 125 (eight pictures no script shows)
 - [x] Movies, the stock screens as this game sets them up, asset census: both movies match FFmpeg; the extras wait for the ending; 21 event pictures and 223 sounds nothing names
 - [x] Fuzz targets: the shared ones cover every format; seeds from this game, packs under the third key (5 min each clean)
+- [x] Crate README section and CLI help (the manual needs nothing new: the usual MainSystem commands)
 - [ ] VNRevival backend
 
 ### FlyingShine FS engine — CROSS†CHANNEL (`flyingshine-fs`, ported from VNTools)

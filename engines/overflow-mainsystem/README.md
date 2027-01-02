@@ -5,7 +5,7 @@ two generations.
 
 | | |
 |---|---|
-| **Tried with** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002); サマー・ラディッシュ・バケーション！！ Ver1.1 (Summer Radish Vacation!!, 2004) and サマーラディッシュ２ (Summer Radish Vacation!! 2, 2004), with XML scripts; マジカル★ユニティー (MagicalUNITy, 2003), a quiz game with no scripts |
+| **Tried with** | 妹でいこう！ (Imouto de Ikou!, PlentyOfPretty, 2002); サマー・ラディッシュ・バケーション！！ Ver1.1 (Summer Radish Vacation!!, 2004) and サマーラディッシュ２ (Summer Radish Vacation!! 2, 2004), with XML scripts; マジカル★ユニティー (MagicalUNITy, 2003), a quiz game with no scripts; ＬＯＳＴ−Ｍ (LOST-M, 2004), with XML scripts |
 | **Command** | `vntools mainsystem`, or `vntools ms` |
 | **Played by** | [VNRevival](https://github.com/Yamato6/VNRevival) |
 
@@ -56,6 +56,23 @@ stages, the scene lines and the quiz rules are code and tables in
 | Game flow, quiz rules, endings | ✅ documented from the module |
 | Profile and saves | nothing to read: the game keeps only the screen mode, in the registry |
 
+### ＬＯＳＴ−Ｍ
+
+Runs Summer Radish 2's modules with a newer `MainSystem.dll` and no module of
+its own: the title, CG, sound and replay screens are the stock ones. Its
+packs use a third key, and its empty patch pack `VOICE000.cmp` is skipped, as
+the engine does.
+
+| Format | Status |
+|---|---|
+| `.cmp` packs (the game's own key) and the patch packs | ✅ read and write |
+| Pictures (`.BGD`, `.CGD`, `.CHR`, ...) | ✅ decode, same readers as 妹でいこう！ |
+| Sound and voices (Ogg Vorbis) | ✅ checked page by page (CRC) |
+| XML scripts | ✅ parse, write back byte for byte, listing; every engine function checked against its handler |
+| Text and translations | ✅ export to PO, check and apply; the hero's name is a placeholder, and a renamed hero gets the takes that do not say it |
+| Profiles and saves (`SAVE\LOAST-M.INI`, `GLOBAL.DAT`, `LOCALnnnn.DAT`) | ✅ read, edit and write back |
+| Movies `opening.mpg` and `spmovie.mpg` | ✅ through the [`mpeg1`](../../codecs/mpeg1/) crate |
+
 ## Commands
 
 ```sh
@@ -103,13 +120,15 @@ MAINSYSTEM_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
 SUMMER_RADISH_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
 SUMMER_RADISH2_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
 MAGICAL_UNITY_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
+LOST_M_GAME_DIR="<game>" cargo test --release -p overflow-mainsystem
 ```
 
 The first variable is the folder of 妹でいこう！ with `pack\` and `SAVE\`; the
 second, that of Summer Radish Vacation!! with `PACK\` (and `SAVE\`, after a
 first run); the third, that of サマーラディッシュ２, whose `PACK\` also holds
 its update packs; the fourth, that of マジカル★ユニティー, with `PACK\`,
-`module\` and `MOVIE\`.
+`module\` and `MOVIE\`; the fifth, that of ＬＯＳＴ−Ｍ, with `PACK\`, `SAVE\`
+and the two movies.
 
 **Fuzz targets**: `pack`, `lz`, `graphic`, `script`, `save`, `xml_script`
 (`-max_len=16384`), `ini_utf16` (`-max_len=4096`), `xml_save`, and `quiz` and
